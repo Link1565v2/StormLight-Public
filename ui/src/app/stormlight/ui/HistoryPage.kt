@@ -1,6 +1,7 @@
 package app.stormlight.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,66 +26,66 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.stormlight.AppModel
-import app.stormlight.PlexClearing
 
-/** Incognito, and clearing what was watched: on this device, and Continue Watching on the Plex server. */
+/** Incognito and history for the viewer's own files. */
 @Composable
-internal fun HistoryPage(model: AppModel, signedOut: Boolean, serverName: String) {
+internal fun HistoryPage(model: AppModel) {
   val incognito by model.incognito.collectAsState()
-  val plex by model.plexClearing.collectAsState()
   var cleared by remember { mutableStateOf(false) }
-  LaunchedEffect(Unit) { model.forgetClearing() }
   Column(
       Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Label("History and incognito", size = 30, weight = FontWeight.Bold)
+    Label("File history and incognito", size = 30, weight = FontWeight.Bold)
     SettingRow(
-        "Incognito",
-        if (incognito) "On: what you watch isn't remembered" else "Off: your place in each video is remembered",
+        "Incognito for your own files",
+        if (incognito) "On: the files you play aren't remembered" else "Off: your place in each file is remembered",
         if (incognito) Icons.Default.VisibilityOff else Icons.Default.Visibility,
         state = if (incognito) "On" else "Off",
     ) {
       model.setIncognito(!incognito)
     }
     Label(
-        "While it's on, StormLight keeps no place in your videos and tells Plex and StormAmp nothing about what you " +
-            "watch or hear. It stays on until you switch it off. A video opened with it on stays private until you close it. " +
-            "People in a room with you still see what plays, and a server's owner can still see that it is in use.",
+        "This is for what you open under Files: this device, network shares and media servers. While it's on, StormLight " +
+            "keeps no place in them. It stays on until you switch it off, and a file opened with it on stays private until " +
+            "you close it. A share or media server may keep its own record.\n" +
+            "Plex and StormAmp aren't covered: they keep your history as usual.",
         Modifier.widthIn(max = 620.dp).padding(bottom = 8.dp), size = 15, color = Palette.Muted, lines = 8)
     Clearing(
-        "History on this device",
-        "Forgets your place in your own files, what they're marked as watched, your last search and saved posters. " +
-            "Your files, sign-ins and saved servers stay.",
-        "Clear this device's history",
+        "History of your own files",
+        "Forgets your place in them and which are marked as watched, on this device. The files themselves, your " +
+            "saved servers, and all of Plex and StormAmp stay as they are.",
+        "Clear file history",
         done = "Cleared.".takeIf { cleared },
     ) {
       model.clearHistory()
       cleared = true
     }
-    if (!signedOut) {
-      Clearing(
-          "Continue Watching on Plex",
-          "Empties that row on $serverName for your account, in all your Plex apps. What's marked as watched on Plex stays marked.",
-          "Clear Continue Watching",
-          done =
-              when (val now = plex) {
-                is PlexClearing.Done -> if (now.count == 0) "There was nothing in it." else "Cleared."
-                is PlexClearing.Busy -> "Clearing..."
-                else -> null
-              },
-          failed = (plex as? PlexClearing.Failed)?.message,
-      ) {
-        model.clearContinueWatching()
-      }
-    }
+  }
+}
+
+/** Said once to someone who had incognito on when it still covered Plex and StormAmp, along the bottom of the menu. */
+@Composable
+internal fun IncognitoNotice(model: AppModel) {
+  val changed by model.incognitoChanged.collectAsState()
+  if (!changed) return
+  Column(
+      Modifier.fillMaxWidth().padding(12.dp, 8.dp).clip(CardShape).background(Palette.Raised)
+          .border(1.dp, Palette.Bulb, CardShape).padding(16.dp, 10.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Label("Incognito now covers only your own files", size = 17, weight = FontWeight.SemiBold)
+    Label(
+        "It's still on for what you open under Files. Plex and StormAmp are told what you play again, and keep it in your history.",
+        size = 14, color = Palette.Muted, lines = 4)
+    Pill("OK", selected = true) { model.incognitoUnderstood() }
   }
 }
 
 /** Something that can't be undone, so it is asked twice. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Clearing(title: String, about: String, button: String, done: String?, failed: String? = null, onClear: () -> Unit) {
+private fun Clearing(title: String, about: String, button: String, done: String?, onClear: () -> Unit) {
   var asking by remember { mutableStateOf(false) }
   Column(
       Modifier.widthIn(max = 620.dp).fillMaxWidth().clip(CardShape).background(Palette.Raised).padding(16.dp),
@@ -93,7 +93,6 @@ private fun Clearing(title: String, about: String, button: String, done: String?
   ) {
     Label(title, size = 18, weight = FontWeight.Medium)
     Label(about, size = 14, color = Palette.Muted, lines = 5)
-    if (failed != null) Label(failed, size = 15, color = Palette.Alert, lines = 3)
     if (done != null) Label(done, size = 16, color = Palette.Bulb)
     else if (!asking) Pill(button) { asking = true }
     else {

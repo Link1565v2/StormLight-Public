@@ -18,6 +18,7 @@ import app.stormlight.files.ServerField
 import app.stormlight.files.ServerKind
 import app.stormlight.playback.DeviceCapabilities
 import app.stormlight.playback.PlaybackPlan
+import app.stormlight.plex.MediaItem
 import app.stormlight.plex.MediaStream
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -335,6 +336,7 @@ class FilesTest {
     files.start("b.HEIC")
     assertEquals(File(folder, "b.HEIC").path, screen.loads.last().url)
     assertTrue(model.playing.value!!.isPhoto)
+    assertTrue(model.playing.value!!.isOwnFile)
     assertEquals(1, model.photos.place.value.index)
     assertEquals(3, model.photos.place.value.count)
     // The skip keys and buttons go to the next, never to a video, and stop at the end.
@@ -456,6 +458,7 @@ class FilesTest {
     scope.runCurrent()
     assertEquals(120_000L, files.state.value.rows.first().positionMs)
     assertNotNull(store.get("file_places"))
+    val kept = store.get("file_places")
     store.set("file_servers", "kept")
 
     // Incognito goes on from the place there was, and leaves it as it was.
@@ -470,12 +473,32 @@ class FilesTest {
     assertEquals(120_000L, files.state.value.rows.first().positionMs)
     model.setIncognito(true)
     files.start("b.mp4")
+    assertTrue(model.playing.value!!.isOwnFile)
     screen.positionMs = 300_000
     scope.testScheduler.advanceTimeBy(600)
     model.closePlayer()
     scope.runCurrent()
     assertEquals(0L, files.state.value.rows.last().positionMs)
+    // Nothing at all was written about either.
+    assertEquals(kept, store.get("file_places"))
+    assertTrue(store.map.values.none { "b.mp4" in it })
     model.setIncognito(false)
+
+    // A video of StormAmp's is never put among them, incognito or not.
+    val before = store.get("file_places")
+    model.playOutside(
+        MediaItem(ratingKey = AppModel.OUTSIDE + "video/101/v9", type = "movie", title = "A clip"), "http://127.0.0.1:1/v", emptyMap(),
+        owner = object : Outside {
+          override fun ended() {}
+
+          override fun failed(message: String) {}
+        })
+    assertFalse(model.playing.value!!.isOwnFile)
+    screen.positionMs = 300_000
+    scope.testScheduler.advanceTimeBy(600)
+    model.closePlayer()
+    scope.runCurrent()
+    assertEquals(before, store.get("file_places"))
 
     model.clearHistory()
     scope.runCurrent()

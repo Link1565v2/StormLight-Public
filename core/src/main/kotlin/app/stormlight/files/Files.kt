@@ -456,7 +456,8 @@ class Files(
         images.map { image ->
           Photo(
               key(server, image.path), FileNames.title(image.name),
-              if (image.modified > 0) day.format(java.util.Date(image.modified)) else "", VideoFormats.detect(image.name)) {
+              if (image.modified > 0) day.format(java.util.Date(image.modified)) else "", VideoFormats.detect(image.name),
+              own = true) {
                 withContext(io) {
                   gate.clear()
                   val source = source(server)
@@ -507,7 +508,7 @@ class Files(
 
   private fun item(server: String?, video: Entry) =
       MediaItem(
-          ratingKey = AppModel.OUTSIDE + "file/" + key(server, video.path),
+          ratingKey = AppModel.OWN_FILE + key(server, video.path),
           // Straight from a camera: the player takes those a little differently (see MpvPlayer.load).
           type = if (video.path.split('/', '\\').any { it.equals("DCIM", ignoreCase = true) }) "clip" else "movie",
           title = FileNames.title(video.name))
@@ -540,7 +541,7 @@ class Files(
 
   override fun progress(item: MediaItem, positionMs: Long, durationMs: Long) {
     // (by the video itself: the next one may already be the one [playing] is about)
-    val key = item.ratingKey.removePrefix(AppModel.OUTSIDE + "file/")
+    val key = item.ratingKey.removePrefix(AppModel.OWN_FILE)
     if (durationMs <= 0) return
     val seen = positionMs >= durationMs * SEEN
     val old = places[key]

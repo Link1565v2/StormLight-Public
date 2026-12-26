@@ -12,7 +12,7 @@ New here? The [front page](../README.md) has the short version and how to get st
 - PC extras: [without a headset](#without-a-headset), [Steam and Virtual Desktop](#from-steam-or-virtual-desktop),
   [passthrough on Index](#passthrough-on-index)
 - Using it: [controls](#controls), [your own files](#play-your-own-files), [photos](#photos),
-  [more than one person](#more-than-one-person), [history and incognito](#history-and-incognito), [3D and VR file names](#3d-and-vr-file-names), [limits](#limits)
+  [more than one person](#more-than-one-person), [file history and incognito](#file-history-and-incognito), [3D and VR file names](#3d-and-vr-file-names), [limits](#limits)
 - [Watch together](#watch-together): [hosting](#hosting), [inviting friends](#inviting-friends),
   [rooms from your other devices](#rooms-from-your-other-devices), [nginx and Cloudflare](#nginx-and-cloudflare), [talking](#talking)
 - [Build it yourself](#build-it-yourself)
@@ -69,7 +69,8 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
 - Audio tracks, subtitles, skip intro and credits, and next episode.
 - **Files**, from the menu: play your own videos and look at your photos from this device, a network share or a media server, with no Plex
   account needed. See [Play your own files](#play-your-own-files).
-- **Incognito**, and clearing what you've watched. See [History and incognito](#history-and-incognito).
+- **Incognito** for your own files, and clearing what StormLight remembers of them. See
+  [File history and incognito](#file-history-and-incognito).
 - Volume boost for quiet films. On Quest, surround sound is mixed to stereo with clear voices.
 - Plays the original file when it can. Otherwise your Plex server converts only what it must.
 
@@ -384,17 +385,18 @@ if they have one: point at the keys, tap them, or type it on a PC.
 switch to you. [Files](#play-your-own-files) isn't part of Plex, so Plex's limits don't cover what is stored on the
 device itself.
 
-## History and incognito
+## File history and incognito
 
-**Settings › History and incognito** has three things:
+StormLight remembers your place in [your own files](#play-your-own-files), and which you've watched. **Settings › File history
+and incognito** is where you control that. It covers what you open under **Files**: this device, network shares and media servers.
 
-- **Incognito**: while it's on, StormLight keeps no place in your videos and tells Plex and StormAmp nothing about what
-  you watch or hear. The menu and the player bar say so, and it stays on until you switch it off. A video opened with it
-  on stays private until you close it. People in a room with you still see what plays, a server's owner can still see
-  that it is in use, and audio or subtitles you pick for a Plex film are still saved on the server.
-- **Clear this device's history**: forgets your place in your own files, your last search and saved posters.
-- **Clear Continue Watching**: empties that row on your Plex server, for your account, in all your Plex apps. It doesn't
-  change what Plex has marked as watched.
+- **Incognito for your own files**: while it's on, StormLight keeps no place in the files you play. The menu says **Files
+  incognito**, the player bar says so while one of your files plays, and it stays on until you switch it off. A file opened with
+  it on stays private until you close it. A network share or media server may keep its own record of what was opened.
+- **Clear file history**: forgets your place in your own files, and which are marked as watched, on this device.
+
+**Plex and StormAmp aren't covered by incognito.** They are told what you play as usual, so watched marks, Continue Watching and
+play counts keep working. Up to version 0.4.0 incognito covered them too; if you had it on, StormLight says once that this has changed.
 
 ## Watch together
 

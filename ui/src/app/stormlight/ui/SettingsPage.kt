@@ -119,8 +119,8 @@ internal fun SettingsPage(
     }
     val incognito by model.incognito.collectAsState()
     SettingRow(
-        "History and incognito",
-        if (incognito) "Incognito is on: what you watch isn't remembered" else "Clear what you've watched, or watch without a trace",
+        "File history and incognito",
+        if (incognito) "Incognito is on for your own files, not Plex or StormAmp" else "What StormLight remembers of your own files",
         if (incognito) Icons.Default.VisibilityOff else Icons.Default.History) {
           onOpen(SidePage.History)
         }

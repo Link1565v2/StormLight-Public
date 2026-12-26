@@ -171,6 +171,25 @@ class MusicTest {
   }
 
   @Test
+  fun `StormAmp hears of songs and books with incognito on`() = connected { music, model, _, _ ->
+    model.setIncognito(true)
+    music.go(MusicPage.AlbumOf("200", "Album"))
+    val album = withTimeout(5000) { music.state.first { it.album != null } }.album!!
+    music.play(album.tracks, 2, "Album")
+    music.toggle()
+    withTimeout(5000) { while (timelines.none { "1003" in it && "\"paused\"" in it }) delay(20) }
+    music.toggle()
+    withTimeout(5000) { while (timelines.none { "1003" in it && "\"playing\"" in it }) delay(20) }
+    model.onEnded()
+    withTimeout(5000) { while (timelines.none { "1003" in it && "\"stopped\"" in it }) delay(20) }
+    // A book too, its end included.
+    music.go(MusicPage.BookOf("b1", "Book"))
+    music.playBook(withTimeout(5000) { music.state.first { it.book != null } }.book!!)
+    repeat(3) { if (music.state.value.now != null) model.onEnded() }
+    withTimeout(5000) { while (asked.none { "/api/books/finished/b1" in it }) delay(20) }
+  }
+
+  @Test
   fun anAlbumPlaysThroughAndTellsStormAmp() = connected { music, model, player, server ->
     music.go(MusicPage.AlbumOf("200", "Album"))
     val album = withTimeout(5000) { music.state.first { it.album != null } }.album!!

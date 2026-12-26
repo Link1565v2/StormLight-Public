@@ -20,6 +20,8 @@ class Photo(
     /** When it was taken, say. */
     val detail: String = "",
     val format: VideoFormat = VideoFormat(),
+    /** The viewer's own, from Files, and not Plex's. */
+    val own: Boolean = false,
     /** Where the player gets it: asked for only when it is to be shown. Fails with an [IOException]. */
     val address: suspend () -> Address,
 ) {
@@ -130,18 +132,18 @@ class PhotoShow(private val scope: CoroutineScope, private val model: AppModel, 
         }
         val photo = photos[index]
         title = photo.title
-        val item = item(photo.key, photo.title, photo.detail)
+        val item = item((if (photo.own) AppModel.OWN_FILE else PLEX) + photo.key, photo.title, photo.detail)
         model.photoComing(item, this@PhotoShow)
         val address = photo.address()
         model.showPhoto(item, address.url, address.headers, photo.format)
       } catch (e: IOException) {
-        model.photoFailed(item("", title, ""), reason() ?: e.message?.takeIf { it.endsWith('.') } ?: FAILED, this@PhotoShow)
+        model.photoFailed(item(PLEX, title, ""), reason() ?: e.message?.takeIf { it.endsWith('.') } ?: FAILED, this@PhotoShow)
       }
     }
   }
 
   private fun item(key: String, title: String, detail: String) =
-      MediaItem(ratingKey = AppModel.OUTSIDE + "photo/" + key, type = "photo", title = title, summary = detail)
+      MediaItem(ratingKey = key, type = "photo", title = title, summary = detail)
 
   // ---- Told by the player ----
 
@@ -165,6 +167,7 @@ class PhotoShow(private val scope: CoroutineScope, private val model: AppModel, 
   companion object {
     /** How long a photo may stay in a slideshow. */
     val SECONDS = listOf(3, 5, 10, 30)
+    private const val PLEX = AppModel.OUTSIDE + "photo/"
     private const val KEY_SECONDS = "slideshow_seconds"
     private const val FAILED =
         "This photo couldn't be shown. The connection may have dropped, or it is damaged or of a kind StormLight can't read here."

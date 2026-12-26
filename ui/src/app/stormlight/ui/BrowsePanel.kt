@@ -186,7 +186,7 @@ fun BrowsePanel(
               else if (side == SidePage.Sound && sound != null) SoundPage(sound)
               else if (side == SidePage.Libraries) LibrariesPage(state, model)
               else if (side == SidePage.PlayerBar) PlayerBarPage(model)
-              else if (side == SidePage.History) HistoryPage(model, signedOut, state.serverName)
+              else if (side == SidePage.History) HistoryPage(model)
               else if (side == SidePage.Buttons) ButtonsPage(model)
               else if (side == SidePage.Cinema && environments.isNotEmpty()) {
                 // On a PC, a click on the page beside the places closes it, as with a Windows menu.
@@ -210,6 +210,7 @@ fun BrowsePanel(
               Status(state, Modifier.align(Alignment.BottomCenter))
               together?.let { InviteBanner(it, Modifier.align(Alignment.TopCenter).padding(16.dp)) }
             }
+            IncognitoNotice(model)
             updates?.let { UpdateNotice(it) }
             if (keyboard && side == null) TypingKeys(state, model, together)
             if (keyboard && side == SidePage.Files && files != null) {
@@ -452,7 +453,7 @@ private fun Sidebar(
       }
     }
     // (never on without saying so)
-    if (incognito) SidebarRow("Incognito is on", Icons.Default.VisibilityOff, side == SidePage.History) { if (side != SidePage.History) onSide(SidePage.History) }
+    if (incognito) SidebarRow("Files incognito", Icons.Default.VisibilityOff, side == SidePage.History) { if (side != SidePage.History) onSide(SidePage.History) }
     SidebarRow("Settings", Icons.Default.Settings, side in SettingsPages && !(incognito && side == SidePage.History)) { onSide(SidePage.Settings) }
   }
 }
@@ -486,7 +487,7 @@ private fun TopStrip(
       verticalAlignment = Alignment.CenterVertically,
   ) {
     val incognito by model.incognito.collectAsState()
-    if (incognito) Pill("Incognito", icon = Icons.Default.VisibilityOff, selected = side == SidePage.History) { if (side != SidePage.History) onSide(SidePage.History) }
+    if (incognito) Pill("Files incognito", icon = Icons.Default.VisibilityOff, selected = side == SidePage.History) { if (side != SidePage.History) onSide(SidePage.History) }
     if (signedOut) Pill(if (route is Route.Who) "Who's watching?" else "Sign in to Plex", icon = Icons.Default.Home, selected = !covered) { onLeave() }
     else {
       Pill("Home", icon = Icons.Default.Home, selected = route is Route.Home && !covered) { onLeave(); model.openHome() }

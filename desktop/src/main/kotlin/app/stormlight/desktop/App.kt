@@ -322,7 +322,6 @@ class App(options: Options, quit: () -> Unit) {
               )
           music = Music(scope, model, stormAmp)
           files = app.stormlight.files.Files(scope, model, store, PcFiles)
-          model.onClearHistory { posters.forget() }
           updates =
               Updates(
                   scope, store, VERSION, PcSystem.current.updateKind, PcSystem.current.updater(options, quit),

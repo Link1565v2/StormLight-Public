@@ -1,5 +1,8 @@
 package app.stormlight
 
+import app.stormlight.files.Files
+import app.stormlight.files.LocalFiles
+import app.stormlight.files.LocalRoot
 import app.stormlight.playback.DeviceCapabilities
 import app.stormlight.playback.PlaybackPlan
 import app.stormlight.plex.MediaItem
@@ -8,6 +11,7 @@ import app.stormlight.plex.PlexAccount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -30,6 +34,8 @@ class ModelTest {
   /** Path (without its query) to what the stand-in answers; anything else gets an empty container. */
   private val replies = HashMap<String, MockResponse>()
   private val asked = ArrayList<String>()
+  /** What Plex was told a film was doing, in order. */
+  private val states = ArrayList<String>()
 
   private class MemoryStore : Store {
     val map = HashMap<String, String>()
@@ -84,6 +90,7 @@ class ModelTest {
           override fun dispatch(request: RecordedRequest): MockResponse {
             val path = request.requestUrl!!.encodedPath
             synchronized(asked) { asked += path }
+            if (path == "/:/timeline") request.requestUrl!!.queryParameter("state")?.let { synchronized(states) { states += it } }
             return synchronized(replies) { replies[path] } ?: MockResponse().setBody("""{"MediaContainer":{}}""")
           }
         }
@@ -128,57 +135,67 @@ class ModelTest {
   private fun told(what: String) = synchronized(asked) { asked.count { it == what } }
 
   @Test
-  fun `incognito tells Plex nothing about a film, even once switched off, until it is closed`() = signedIn { model, player, store ->
+  fun `incognito leaves Plex told of a film from start to end, and keeps nothing of it here`() = signedIn { model, player, store ->
+    val files = Files(CoroutineScope(currentCoroutineContext()), model, store, NoFiles)
     model.setIncognito(true)
     assertEquals("true", store.get("incognito"))
-    val film = MediaItem(ratingKey = "42", type = "movie", title = "A film")
-    model.play(film)
+    model.play(MediaItem(ratingKey = "42", type = "movie", title = "A film"))
     model.playingWith(1, player)
+    assertEquals("the player bar says nothing of incognito", false, model.playing.value!!.isOwnFile)
+    until { "playing" in timelines() || "buffering" in timelines() }
     model.setPlaying(false)
-    model.setIncognito(false)
-    model.setPlaying(true)
-    delay(300)
-    // (loaded again, as for other subtitles)
-    model.retry()
-    model.playingWith(2, player)
+    until { "paused" in timelines() }
     model.closePlayer()
-    delay(300)
-    assertEquals(0, told("/:/timeline"))
-    // The next time it is opened is a time of its own.
-    model.play(film)
-    model.playingWith(3, player)
-    delay(300)
-    assertEquals(true, told("/:/timeline") > 0)
-    // Switched on partway: nothing more from here, its end included.
-    model.setIncognito(true)
-    val before = told("/:/timeline")
-    model.setPlaying(false)
-    model.closePlayer()
-    delay(300)
-    assertEquals(before, told("/:/timeline"))
+    until { "stopped" in timelines() }
+    // Clearing the files' history says nothing to Plex, and leaves its search as it was.
+    model.search("film")
+    val before = synchronized(asked) { asked.count { "Continue" in it || "scrobble" in it } }
+    model.clearHistory()
+    assertEquals("film", model.browse.value.query)
+    assertEquals(before, synchronized(asked) { asked.count { "Continue" in it || "scrobble" in it } })
+    assertNull(store.get("file_places"))
+    files.close()
   }
+
+  private object NoFiles : LocalFiles {
+    override val label = "This PC"
+
+    override fun roots() = emptyList<LocalRoot>()
+  }
+
+  private fun timelines() = synchronized(states) { states.toList() }
+
+  private suspend fun until(what: () -> Boolean) = withTimeout(5000) { while (!what()) delay(20) }
 
   @Test
   fun `incognito is still on the next time the app starts`() {
     val store = MemoryStore().apply { set("incognito", "true") }
-    val model = AppModel(CoroutineScope(Job()), store, Everything, "Test", "Test", "1", FakePlayer())
+    fun start() = AppModel(CoroutineScope(Job()), store, Everything, "Test", "Test", "1", FakePlayer())
+    val model = start()
     assertEquals(true, model.incognito.value)
     model.setIncognito(false)
     assertNull(store.get("incognito"))
   }
 
   @Test
-  fun `clearing Continue Watching takes out each of them once`() = signedIn { model, _, _ ->
-    reply("/hubs/continueWatching", """{"MediaContainer":{"Hub":[{"title":"Continue Watching","Metadata":[
-        {"ratingKey":"42","type":"movie"},{"ratingKey":"43","type":"episode"}]}]}}""")
-    model.clearContinueWatching()
-    val end = withTimeout(5000) { model.plexClearing.first { it is PlexClearing.Done || it is PlexClearing.Failed } }
-    assertEquals(PlexClearing.Done(2), end)
-    assertEquals(2, told("/actions/removeFromContinueWatching"))
-    assertEquals(0, told("/:/unscrobble"))
-    synchronized(replies) { replies["/actions/removeFromContinueWatching"] = MockResponse().setResponseCode(500) }
-    model.clearContinueWatching()
-    assertEquals(true, withTimeout(5000) { model.plexClearing.first { it is PlexClearing.Failed } } is PlexClearing.Failed)
+  fun `someone with incognito on from before is told once that it covers only files now`() {
+    val store = MemoryStore().apply { set("incognito", "true") }
+    fun start() = AppModel(CoroutineScope(Job()), store, Everything, "Test", "Test", "1", FakePlayer())
+    assertEquals(true, start().incognitoChanged.value)
+    // (until it is read)
+    val model = start()
+    assertEquals(true, model.incognitoChanged.value)
+    model.incognitoUnderstood()
+    assertEquals(false, model.incognitoChanged.value)
+    assertEquals(true, model.incognito.value)
+    assertEquals(false, start().incognitoChanged.value)
+    // Nobody who switches it on themselves is, nor anyone who never had it.
+    model.setIncognito(false)
+    model.setIncognito(true)
+    assertEquals(false, model.incognitoChanged.value)
+    assertEquals(false, start().incognitoChanged.value)
+    model.setIncognito(false)
+    assertEquals(false, start().incognitoChanged.value)
   }
 
   private suspend fun AppModel.playingWith(loads: Int, player: FakePlayer) =

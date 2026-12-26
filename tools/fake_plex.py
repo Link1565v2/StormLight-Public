@@ -294,9 +294,6 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/hubs/continueWatching":
             items = [everything[k] for k in progress if k in everything]
             return self.container(Hub=[{"title": "Continue Watching", "Metadata": items}])
-        if path == "/actions/removeFromContinueWatching":
-            progress.pop(q["ratingKey"], None)
-            return self.reply(b"")
         if path == "/hubs/promoted":
             return self.container(Hub=[{"title": "Recently Added Films", "Metadata": films[:12]},
                                        {"title": "Recently Added TV", "Metadata": seen([SHOW])},

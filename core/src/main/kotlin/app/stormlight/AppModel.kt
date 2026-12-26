@@ -237,6 +237,10 @@ data class PlayingState(
   val isOutside
     get() = item.ratingKey.startsWith(AppModel.OUTSIDE)
 
+  /** The viewer's own, from Files: a video or a photo. All that incognito and this device's history are about. */
+  val isOwnFile
+    get() = item.ratingKey.startsWith(AppModel.OWN_FILE)
+
   /** A picture that stays, shown by [PhotoShow]. */
   val isPhoto
     get() = item.type == "photo"
@@ -248,17 +252,6 @@ data class PlayingState(
           (it.type == "intro" || it.type == "credits") &&
               positionMs in it.startTimeOffset until it.endTimeOffset
         }
-}
-
-/** How clearing Plex's Continue Watching goes. */
-sealed interface PlexClearing {
-  data object Idle : PlexClearing
-
-  data object Busy : PlexClearing
-
-  data class Done(val count: Int) : PlexClearing
-
-  data class Failed(val message: String) : PlexClearing
 }
 
 /** All app state and behaviour that doesn't depend on a headset or an operating system. */
@@ -405,14 +398,20 @@ class AppModel(
   val plainFilm: StateFlow<Boolean> = _plainFilm.asStateFlow()
 
   private val _incognito = MutableStateFlow(mine.get(KEY_INCOGNITO) == "true")
-  /** While on, nothing of what is watched is kept here or told to Plex or StormAmp. Stays on until switched off. */
+  /**
+   * While on, nothing is kept of what is watched of the viewer's own files. Plex and StormAmp are told what plays
+   * as always: their history is theirs. Stays on until switched off.
+   */
   val incognito: StateFlow<Boolean> = _incognito.asStateFlow()
 
-  /** The key of the video open that began, or went on, in incognito: it stays unrecorded until it is closed. */
-  private var unrecorded: String? = null
+  private val _incognitoChanged = MutableStateFlow(incognitoIsOld())
+  /** Incognito was switched on in a version (0.4.0 and before) where it covered Plex and StormAmp too: to be said once. */
+  val incognitoChanged: StateFlow<Boolean> = _incognitoChanged.asStateFlow()
 
-  private val _plexClearing = MutableStateFlow<PlexClearing>(PlexClearing.Idle)
-  val plexClearing: StateFlow<PlexClearing> = _plexClearing.asStateFlow()
+  private fun incognitoIsOld() = mine.get(KEY_INCOGNITO) == "true" && mine.get(KEY_INCOGNITO_FILES) == null
+
+  /** The key of the viewer's own video open that began, or went on, in incognito: it stays unrecorded until it is closed. */
+  private var unrecorded: String? = null
 
   private val _pads = MutableStateFlow(PadMap.parse(store.get(KEY_PADS)))
   /** What the controllers' buttons do. */
@@ -514,7 +513,6 @@ class AppModel(
     server = null
     pin = ""
     backStack.clear()
-    _plexClearing.value = PlexClearing.Idle
     _browse.value = BrowseState()
   }
 
@@ -522,6 +520,7 @@ class AppModel(
   private fun nowPerson(name: String) {
     person = name
     _incognito.value = mine.get(KEY_INCOGNITO) == "true"
+    _incognitoChanged.value = incognitoIsOld()
     personHooks.forEach { runCatching(it) }
   }
 
@@ -959,53 +958,35 @@ class AppModel(
   fun setIncognito(on: Boolean) {
     _incognito.value = on
     mine.set(KEY_INCOGNITO, if (on) "true" else null)
+    incognitoUnderstood()
     if (on) unrecorded = _playing.value?.item?.ratingKey
   }
 
-  /** Whether how far the open video has got may be kept or told to anyone. */
-  private val recording
-    get() = !_incognito.value && unrecorded.let { it == null || it != _playing.value?.item?.ratingKey }
+  /** The viewer has read what incognito covers now ([incognitoChanged]), or has just set it themselves. */
+  fun incognitoUnderstood() {
+    mine.set(KEY_INCOGNITO_FILES, if (_incognito.value) "true" else null)
+    _incognitoChanged.value = false
+  }
+
+  /** Whether how far the open video that isn't Plex's has got may be kept. Only the viewer's own files are ever private. */
+  private val recording: Boolean
+    get() {
+      val state = _playing.value ?: return true
+      return !state.isOwnFile || (!_incognito.value && unrecorded != state.item.ratingKey)
+    }
 
   /** A video starts, or starts again: one that was private stays so. */
   private fun beginRecord(item: MediaItem) {
     unrecorded = item.ratingKey.takeIf { _incognito.value || it == unrecorded }
   }
 
-  /** Has [hook] run when the viewer clears this device's history: for whatever else remembers what was watched. */
+  /** Has [hook] run when the viewer clears their files' history: for whatever remembers what was watched of them. */
   fun onClearHistory(hook: () -> Unit) {
     historyHooks += hook
   }
 
-  /** Forgets what was watched and searched for on this device. Nothing on a Plex server changes. */
-  fun clearHistory() {
-    historyHooks.forEach { runCatching(it) }
-    searchJob?.cancel()
-    _browse.update { it.copy(query = "", results = emptyList()) }
-  }
-
-  /**
-   * Empties this account's Continue Watching on the server, for all its Plex apps. What is marked watched, and
-   * how far each film got, stay with the films.
-   */
-  fun clearContinueWatching() {
-    val server = server ?: return
-    if (_plexClearing.value == PlexClearing.Busy) return
-    _plexClearing.value = PlexClearing.Busy
-    personal.launch {
-      _plexClearing.value =
-          try {
-            PlexClearing.Done(server.clearContinueWatching())
-          } catch (e: IOException) {
-            PlexClearing.Failed(e.userMessage())
-          }
-      loadHome()
-    }
-  }
-
-  /** The page that shows how clearing went is opened afresh. */
-  fun forgetClearing() {
-    if (_plexClearing.value != PlexClearing.Busy) _plexClearing.value = PlexClearing.Idle
-  }
+  /** Forgets what was watched of the viewer's own files. Nothing of Plex's or StormAmp's changes, here or there. */
+  fun clearHistory() = historyHooks.forEach { runCatching(it) }
 
   // ---- Playback ----
 
@@ -1196,7 +1177,6 @@ class AppModel(
         }
     try {
       if (plan.isHls) server.keepConversionAlive(plan.session)
-      if (!recording) return
       val ended =
           server.timeline(plan.item, timeline, state.positionMs, state.durationMs, plan.session)
       if (ended != null) {
@@ -1229,12 +1209,11 @@ class AppModel(
       return
     }
     val server = server ?: return
-    val recorded = recording
     player.stop()
     scope.launch {
       withContext(NonCancellable) {
         try {
-          if (recorded) server.timeline(
+          server.timeline(
               plan.item,
               TimelineState.Stopped,
               state.positionMs,
@@ -1712,6 +1691,8 @@ class AppModel(
   companion object {
     /** How the key of something that isn't Plex's begins ([playOutside]). */
     const val OUTSIDE = "outside:"
+    /** How the key of one of the viewer's own files begins. */
+    const val OWN_FILE = OUTSIDE + "file/"
     private const val KEY_CLIENT = "client_id"
     private const val KEY_TOKEN = "token"
     private const val KEY_SERVER = "server"
@@ -1737,6 +1718,8 @@ class AppModel(
     private const val KEY_PADS = "controller_buttons"
     private const val KEY_PLAIN_FILM = "just_the_film"
     private const val KEY_INCOGNITO = "incognito"
+    /** Incognito was switched on, or read about, since it covers only the viewer's own files. */
+    private const val KEY_INCOGNITO_FILES = "incognito_files_only"
     private const val KEY_LIBRARIES = "libraries_"
     private val HEX = Regex("#[0-9a-f]{6}")
 

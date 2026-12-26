@@ -183,7 +183,8 @@ private fun Transport(
 ) {
   // A guest in a room watches what the host plays, as the host plays it.
   val guest by model.roomGuest.collectAsState()
-  val incognito by model.incognito.collectAsState()
+  // (Plex and StormAmp are told what plays all the same, so nothing is said over theirs)
+  val unkept = model.incognito.collectAsState().value && state.isOwnFile
   val photo by model.photos.place.collectAsState()
   Column(
       Modifier.fillMaxWidth()
@@ -202,9 +203,9 @@ private fun Transport(
         else {
           val conversion = state.plan?.conversion
           Label(
-              if (state.isPhoto) listOf("Incognito".takeIf { incognito }.orEmpty(), "${photo.index + 1} of ${photo.count}", state.item.summary).filter { it.isNotEmpty() }.joinToString("   ")
+              if (state.isPhoto) listOf("Incognito".takeIf { unkept }.orEmpty(), "${photo.index + 1} of ${photo.count}", state.item.summary).filter { it.isNotEmpty() }.joinToString("   ")
               else listOfNotNull(
-                      "Incognito".takeIf { incognito },
+                      "Incognito: your place isn't kept".takeIf { unkept },
                       state.item.subline.takeIf { it.isNotEmpty() },
                       conversion?.let { "Converting: $it" },
                       state.note,

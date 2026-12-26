@@ -443,7 +443,7 @@ class Music(private val scope: CoroutineScope, private val model: AppModel, priv
     val api = api ?: return
     val now = _state.value.now ?: return
     val track = now.track
-    if (now.error != null || !(track.inLibrary || track.book != null) || isPrivate(track)) return
+    if (now.error != null || !(track.inLibrary || track.book != null)) return
     scope.launch {
       try {
         api.timeline(track, what, now.positionMs, now.durationMs, link.deviceKey, link.deviceName)
@@ -451,14 +451,6 @@ class Music(private val scope: CoroutineScope, private val model: AppModel, priv
         // It hears again in a few seconds.
       }
     }
-  }
-
-  /** The song or book last played in incognito: the rest of it isn't told either, once that is switched off. */
-  private var unrecorded: String? = null
-
-  private fun isPrivate(track: Track): Boolean {
-    if (model.incognito.value) unrecorded = track.ratingKey else if (unrecorded != track.ratingKey) unrecorded = null
-    return unrecorded != null
   }
 
   fun toggle() {
@@ -778,7 +770,7 @@ class Music(private val scope: CoroutineScope, private val model: AppModel, priv
     val book = now.book
     if (now.hasNext) return step(1)
     report("stopped")
-    if (book != null && !isPrivate(now.track)) api?.let { api -> scope.launch { attempt { api.bookFinished(book.id) } } }
+    if (book != null) api?.let { api -> scope.launch { attempt { api.bookFinished(book.id) } } }
     stop()
   }
 

@@ -99,23 +99,6 @@ class PlexServer(
     )
   }
 
-  /**
-   * Takes everything out of this account's Continue Watching, hidden libraries' too, and says how many there
-   * were. The server only lists some at a time, so it is asked until nothing new is left.
-   */
-  suspend fun clearContinueWatching(): Int {
-    val done = HashSet<String>()
-    repeat(MOST_ROUNDS) {
-      val left = get("/hubs/continueWatching", "count" to "100").hubs.flatMap { it.metadata }.map { it.ratingKey }.filter { it !in done }
-      if (left.isEmpty()) return done.size
-      left.distinct().forEach {
-        http.send(url("/actions/removeFromContinueWatching", "ratingKey" to it), token, "PUT")
-        done += it
-      }
-    }
-    return done.size
-  }
-
   /** Reports progress. Returns a message if the server has ended the session. */
   suspend fun timeline(
       item: MediaItem,
@@ -216,9 +199,6 @@ class PlexServer(
  * True for a film, show or episode from one of [libraries]. Something whose library Plex didn't
  * say is kept unless it's a clip, the kind of video photo libraries hold.
  */
-/** A list that always has something new would otherwise be asked for ever. */
-private const val MOST_ROUNDS = 20
-
 /** Photo files that every version of the app reads. */
 private val PLAIN_PHOTOS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
 

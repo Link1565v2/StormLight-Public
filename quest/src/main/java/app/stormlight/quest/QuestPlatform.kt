@@ -31,7 +31,6 @@ import app.stormlight.ui.StormLightTheme
 import coil.annotation.ExperimentalCoilApi
 import coil.compose.AsyncImage
 import coil.imageLoader
-import coil.request.CachePolicy
 import coil.request.ImageRequest
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -181,7 +180,6 @@ fun createModel(
         .also {
           player.model = it
           // (posters are kept on the device, and say what was looked at)
-          it.onClearHistory { forgetPictures(context.applicationContext) }
           it.onSignOut { forgetPictures(context.applicationContext) }
         }
 
@@ -198,7 +196,6 @@ fun QuestUi(model: AppModel, content: @Composable () -> Unit) {
           { url, modifier ->
             val request =
                 ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).apply {
-                  if (model.incognito.value) diskCachePolicy(CachePolicy.READ_ONLY)
                   // Each picture goes with the sign-in of the server it is on, and no other's.
                   model.pictureHeaders(url).forEach { (name, value) -> addHeader(name, value) }
                   // Kept apart for each person in the Plex Home: one asked for by the last of them may still arrive.
