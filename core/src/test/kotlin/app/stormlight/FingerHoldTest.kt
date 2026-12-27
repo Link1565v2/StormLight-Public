@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FingerHoldTest {
-  private val hold = FingerHold(2_000)
+  private val hold = FingerHold { 2_000 }
   private var now = 50_000L
 
   /** What came of [ms] of a hand like this, at about 72 frames a second. */
@@ -45,10 +45,16 @@ class FingerHoldTest {
   }
 
   @Test
-  fun `hands lock after three seconds`() {
-    val lock = FingerHold(FingerHold.LOCK_MS)
-    val held = (0L..4_000L step 10).first { lock.update(true, now + it) == Result.Held }
-    assertEquals(3_000f, held.toFloat(), 20f)
+  fun `hands lock after one second and unlock after two`() {
+    var locked = false
+    val lock = FingerHold { FingerHold.lockMs(locked) }
+    fun held(from: Long) = (0L..4_000L step 10).first { lock.update(true, from + it) == Result.Held }
+    assertEquals(1_000f, held(now).toFloat(), 20f)
+    locked = true
+    // Still held after it locked: that is no start of unlocking.
+    assertTrue((0L..5_000L step 10).all { lock.update(true, now + 1_100 + it) == Result.None })
+    (0L..200L step 10).forEach { lock.update(false, now + 6_200 + it) }
+    assertEquals(2_000f, held(now + 6_500).toFloat(), 20f)
   }
 
   @Test

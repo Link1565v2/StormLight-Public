@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Chair
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsBaseball
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -82,6 +84,8 @@ import app.stormlight.party.Together
 import app.stormlight.cinema.Environment
 import app.stormlight.plex.PhotoKind
 import app.stormlight.plex.MediaItem
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * True on a phone's screen, which is too narrow for the sidebar beside the pages, or (held sideways) too low for
@@ -116,6 +120,8 @@ fun BrowsePanel(
     view: ViewSwitch? = null,
     /** Newer versions of the app: a notice under the pages, and a part of Settings. */
     updates: app.stormlight.update.Updates? = null,
+    /** Puts the menu away, where there is a cinema behind it to look at. */
+    onClose: (() -> Unit)? = null,
 ) {
   val state by model.browse.collectAsState()
   FollowMenuColour(model)
@@ -146,6 +152,7 @@ fun BrowsePanel(
   // StormAmp's page of connections, over its library, while the viewer asks for it or none is connected.
   var connection by remember { mutableStateOf(false) }
   val songs = music?.state?.collectAsState()?.value
+  val watching by remember(model) { model.playing.map { it != null }.distinctUntilChanged() }.collectAsState(model.playing.value != null)
   // A song carries on when the viewer leaves StormAmp's part of the menu; only what is typed stops going there.
   LaunchedEffect(side) {
     if (side != SidePage.StormAmp && !(side == SidePage.Cinema && before == SidePage.StormAmp)) music?.leave()
@@ -159,6 +166,7 @@ fun BrowsePanel(
     views = false
     if (side == SidePage.Cinema) side = before
   }
+  ItemsAsked(model.items.askedInMenu) { side = if (side == SidePage.Items) null else SidePage.Items }
   androidx.compose.runtime.SideEffect { view?.menuOpen = views || side == SidePage.Cinema }
   androidx.compose.runtime.DisposableEffect(view) { onDispose { view?.menuOpen = false } }
   BoxWithConstraints(
@@ -186,6 +194,8 @@ fun BrowsePanel(
               else if (side == SidePage.Libraries) LibrariesPage(state, model)
               else if (side == SidePage.PlayerBar) PlayerBarPage(model)
               else if (side == SidePage.HeadHeight) HeadHeightPage(model)
+              else if (side == SidePage.PanelSizes) PanelSizesPage(model, mouse = plain)
+              else if (side == SidePage.Reps) RepsPage(model)
               else if (side == SidePage.History) HistoryPage(model)
               else if (side == SidePage.Buttons) ButtonsPage(model)
               else if (side == SidePage.Cinema && environments.isNotEmpty()) {
@@ -193,6 +203,11 @@ fun BrowsePanel(
                 Box(Modifier.fillMaxSize().clickBeside(view != null) { side = before }) {
                   CinemaPage(model, environments) { side = before }
                 }
+              }
+              else if (side == SidePage.Items && environments.isNotEmpty()) ItemsPage(model, mouse = view != null) {
+                // Out of the way, to throw it.
+                side = null
+                onClose?.invoke()
               }
               else if (side == SidePage.StormAmp && stormAmp != null) {
                 if (music != null && songs?.connected == true && !connection) MusicSection(music, onFull = view?.let { { it.pick(ViewMode.FilmFull) } }) { connection = true }
@@ -233,7 +248,7 @@ fun BrowsePanel(
             }
           } else {
             Row(Modifier.fillMaxSize()) {
-              Sidebar(state, model, environments.isNotEmpty(), together != null, files != null, signedOut, stormAmp, view, views, viewMenu, { views = it }, side, { side = null }, open)
+              Sidebar(state, model, environments.isNotEmpty(), together != null, files != null, signedOut, stormAmp, view, views, viewMenu, { views = it }, watching || songs?.now != null, side, { side = null }, onClose, open)
               pages(Modifier.weight(1f).fillMaxHeight())
             }
           }
@@ -256,10 +271,10 @@ private fun TypingKeys(state: BrowseState, model: AppModel, together: Together?)
 }
 
 /** Pages of the app's own, opened from the sidebar over the Plex pages. */
-internal enum class SidePage { Settings, Sound, Colours, Libraries, StormAmp, PlayerBar, HeadHeight, Buttons, Cinema, Files, History }
+internal enum class SidePage { Settings, Sound, Colours, Libraries, StormAmp, PlayerBar, HeadHeight, Buttons, Cinema, Files, History, PanelSizes, Reps, Items }
 
 /** The pages reached through Settings, which stays lit in the sidebar while one of them is open. */
-private val SettingsPages = SidePage.entries.toSet() - SidePage.StormAmp - SidePage.Cinema - SidePage.Files
+private val SettingsPages = SidePage.entries.toSet() - SidePage.StormAmp - SidePage.Cinema - SidePage.Files - SidePage.Items
 
 
 // ---- Signing in ----
@@ -385,8 +400,10 @@ private fun Sidebar(
     views: Boolean,
     viewMenu: MenuBounds,
     onViews: (Boolean) -> Unit,
+    playing: Boolean,
     side: SidePage?,
     onLeave: () -> Unit,
+    onClose: (() -> Unit)?,
     onSide: (SidePage) -> Unit,
 ) {
   val covered = side != null
@@ -445,6 +462,11 @@ private fun Sidebar(
     if (places) {
       SidebarRow(cinema.environment.label, Icons.Default.Chair, side == SidePage.Cinema) { onSide(SidePage.Cinema) }
     }
+    // Not over just the film or the visualiser, which have no room to throw things about in.
+    val filling = view?.mode?.collectAsState()?.value == ViewMode.FilmFull && playing
+    if (places && !filling) {
+      SidebarRow("Items", Icons.Default.SportsBaseball, side == SidePage.Items) { if (side != SidePage.Items) onSide(SidePage.Items) }
+    }
     if (view != null) {
       Column(Modifier.menuPart(viewMenu, 0), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (views) ViewOptions(view, compact = true) { onViews(false) }
@@ -452,6 +474,7 @@ private fun Sidebar(
       }
     }
     SidebarRow("Settings", Icons.Default.Settings, side in SettingsPages) { onSide(SidePage.Settings) }
+    if (onClose != null) SidebarRow("Close menu", Icons.Default.Close, false, onClose)
   }
 }
 
@@ -514,6 +537,9 @@ private fun TopStrip(
       Pill(cinema.environment.label, icon = Icons.Default.Chair, selected = side == SidePage.Cinema) {
         onSide(SidePage.Cinema)
       }
+    }
+    if (places) {
+      Pill("Items", icon = Icons.Default.SportsBaseball, selected = side == SidePage.Items) { if (side != SidePage.Items) onSide(SidePage.Items) }
     }
     Pill("Settings", icon = Icons.Default.Settings, selected = side in SettingsPages) { onSide(SidePage.Settings) }
   }

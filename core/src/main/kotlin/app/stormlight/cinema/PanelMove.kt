@@ -4,22 +4,29 @@ import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.sqrt
 
-/** Where a panel floats: its middle, and in degrees its turn to the right and how far its top leans away. */
-class PanelPose(val centre: V3, val yaw: Float, val tilt: Float)
+/**
+ * Where a panel floats: its middle, and in degrees its turn to the right and how far its top leans away.
+ * [size] is how big it is, against its usual size.
+ */
+class PanelPose(val centre: V3, val yaw: Float, val tilt: Float, val size: Float = 1f)
 
 /**
  * Moving the menu (0) and the player bar (1) by the grab bar under each, as with the Quest's own
- * windows: a panel goes round the viewer with the pointer that holds its bar, always facing them, and
- * the stick pushes it away or pulls it closer. Where each was left is kept with [save], and is
- * measured from its usual place, so it holds in every cinema and seat.
+ * windows: a panel goes round the viewer with the pointer that holds its bar, always facing them. The
+ * stick makes it bigger or smaller meanwhile, and so do two hands moved apart or together. Its bar stays
+ * where it is held, so it grows upwards, never through the floor. Where each was left, and how big, is
+ * kept with [save], and is measured from its usual place, so it holds in every cinema and seat.
  */
 class PanelMove(read: (String) -> String?, private val save: (String, String?) -> Unit) {
   private class Shift(val key: String) {
     @Volatile var yaw = 0f
     @Volatile var pitch = 0f
+    /** How far away it was once pushed, in an earlier version, where the stick did that. */
     @Volatile var away = 1f
+    val size = PanelSize()
     /** Where the pointer wants it, which it follows gently enough to hide a tremble. */
     var goalYaw = 0f
     var goalPitch = 0f
@@ -32,10 +39,11 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
   init {
     for (shift in shifts) {
       val saved = read(shift.key)?.split(',')?.mapNotNull { it.toFloatOrNull()?.takeIf(Float::isFinite) }
-      if (saved?.size != 3) continue
+      if (saved?.size != 3 && saved?.size != 4) continue
       shift.yaw = saved[0]
       shift.pitch = saved[1].coerceIn(-180f, 180f)
       shift.away = saved[2].coerceIn(NEAREST, FURTHEST)
+      saved.getOrNull(3)?.let(shift.size::restore)
     }
   }
 
@@ -46,20 +54,32 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
   private var radius = 1f
   private var lastYaw = 0f
   private var lastPitch = 0f
+  /** How far apart the two hands that resize the held panel were. */
+  private var lastApart: Float? = null
+  private var resized = false
 
-  /** Panel [index], usually at [offset] from the viewer's [eye] with that [yaw] and [tilt], where it has been moved to. */
-  fun pose(index: Int, eye: V3, offset: V3, yaw: Float, tilt: Float): PanelPose {
+  /**
+   * Panel [index], usually at [offset] from the viewer's [eye] with that [yaw] and [tilt] and [width] by [height] metres,
+   * where it has been moved to and as big as it has been made.
+   */
+  fun pose(index: Int, eye: V3, offset: V3, yaw: Float, tilt: Float, width: Float, height: Float): PanelPose {
     val shift = shifts[index]
     val at = CinemaLayout.turn(offset, -yaw, 0f)
     shift.usual = atan2(at.y, at.z) / DEGREES
-    if (shift.yaw == 0f && shift.pitch == 0f && shift.away == 1f) return PanelPose(eye + offset, yaw, tilt)
+    shift.size.limits = PanelSize.worn(width, at.length() * shift.away)
+    val size = shift.size.shown
+    if (shift.yaw == 0f && shift.pitch == 0f && shift.away == 1f && size == 1f) return PanelPose(eye + offset, yaw, tilt)
     val up = (shift.usual + shift.pitch).coerceIn(-STEEPEST, STEEPEST) - shift.usual
-    return PanelPose(eye + CinemaLayout.turn(at * shift.away, yaw + shift.yaw, up), yaw + shift.yaw, tilt - up)
+    val centre = eye + CinemaLayout.turn(at * shift.away, yaw + shift.yaw, up)
+    val rise = CinemaLayout.turn(V3(0f, (size - 1) * below(width, height), 0f), yaw + shift.yaw, up - tilt)
+    return PanelPose(centre + rise, yaw + shift.yaw, tilt - up, size)
   }
 
   /** A pointer from [origin] along [direction] takes hold of panel [index] at [point], its bar. */
   fun take(index: Int, eye: V3, point: V3, origin: V3, direction: V3) {
     held = index
+    lastApart = null
+    resized = false
     radius = (point - eye).length().coerceAtLeast(0.1f)
     val (yaw, pitch) = aim(eye, origin, direction)
     lastYaw = yaw
@@ -70,16 +90,23 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
     }
   }
 
-  /** The held panel follows the pointer, and goes further away for a positive [push]. */
-  fun drag(eye: V3, origin: V3, direction: V3, push: Float, seconds: Float) {
+  /**
+   * The held panel follows the pointer, and gets bigger for a positive [grow]. With a second hand on it, [apart] metres
+   * from the first, it stays where it is and goes by how far apart they are instead.
+   */
+  fun drag(eye: V3, origin: V3, direction: V3, grow: Float, apart: Float?, seconds: Float) {
     val shift = shifts[held ?: return]
-    val away = (shift.away * exp(push)).coerceIn(NEAREST, FURTHEST)
-    radius *= away / shift.away
-    shift.away = away
+    val stretch = apart?.coerceAtLeast(CLOSEST)
+    val amount = if (stretch == null) grow else lastApart?.let { ln(stretch / it) } ?: 0f
+    lastApart = stretch
+    if (amount != 0f) {
+      shift.size.grow(amount)
+      resized = true
+    }
     val (yaw, pitch) = aim(eye, origin, direction)
     // Straight up or down there is no left or right.
-    if (pitch in -85f..85f) shift.goalYaw += wrapped(yaw - lastYaw)
-    shift.goalPitch = (shift.goalPitch + pitch - lastPitch).coerceIn(-STEEPEST - shift.usual, STEEPEST - shift.usual)
+    if (stretch == null && pitch in -85f..85f) shift.goalYaw += wrapped(yaw - lastYaw)
+    if (stretch == null) shift.goalPitch = (shift.goalPitch + pitch - lastPitch).coerceIn(-STEEPEST - shift.usual, STEEPEST - shift.usual)
     lastYaw = yaw
     lastPitch = pitch
     val ease = 1 - exp(-seconds * 25)
@@ -87,21 +114,52 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
     shift.pitch += (shift.goalPitch - shift.pitch) * ease
   }
 
+  /** The held panel gets a step bigger (1) or smaller (-1): the thumb of the other hand swiped. */
+  fun swipe(way: Int) {
+    shifts[held ?: return].size.grow(way * SWIPE)
+    resized = true
+  }
+
+  /** Lets the sizes follow what was asked for, every frame. True while either still changes. */
+  fun step(seconds: Float): Boolean = shifts.count { it.size.step(seconds) } > 0
+
+  /** Heeds what was picked in Settings, and shows there how things are. True when something was picked. */
+  fun heed(sizes: PanelSizes): Boolean {
+    var picked = false
+    sizes.take(
+        set = { index, size ->
+          shifts[index].size.set(size)
+          keep(shifts[index])
+          picked = true
+        },
+        reset = {
+          reset()
+          picked = true
+        })
+    sizes.show(shifts[0].size.asked, shifts[1].size.asked)
+    return picked
+  }
+
   /** The bar is let go: its panel stays there. */
   fun release() {
     val shift = shifts[held ?: return]
     held = null
     shift.yaw = wrapped(shift.yaw)
-    save(shift.key, "${shift.yaw},${shift.pitch},${shift.away}")
+    // (It stops where the hand left it, rather than catching up.)
+    if (resized) shift.size.set(shift.size.shown)
+    keep(shift)
   }
 
-  /** Puts both back in their usual places. */
+  private fun keep(shift: Shift) = save(shift.key, "${shift.yaw},${shift.pitch},${shift.away},${shift.size.asked}")
+
+  /** Puts both back in their usual places, at their usual sizes. */
   fun reset() {
     held = null
     for (shift in shifts) {
       shift.yaw = 0f
       shift.pitch = 0f
       shift.away = 1f
+      shift.size.set(1f)
       save(shift.key, null)
     }
   }
@@ -117,18 +175,27 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
   }
 
   companion object {
+    /** How much one swipe of a thumb grows or shrinks what the other hand holds: about an eighth. */
+    const val SWIPE = 0.12f
+
     private const val DEGREES = PI.toFloat() / 180
     private const val STEEPEST = 75f
     private const val NEAREST = 0.4f
     private const val FURTHEST = 3f
+    /** Hands any closer together than this count as this close, in metres. */
+    private const val CLOSEST = 0.03f
 
     private fun wrapped(degrees: Float): Float = (degrees % 360f + 540f) % 360f - 180f
+
+    /** How far the middle of the bar is below the middle of a panel [width] by [height] metres. */
+    fun below(width: Float, height: Float, share: Float = 0.2f): Float =
+        height / 2 + width * share / CinemaLayout.HANDLE_ASPECT * 1.6f
 
     /** The bar under a panel at [pose], [width] by [height] metres: as long as [share] of its width. */
     fun bar(pose: PanelPose, width: Float, height: Float, share: Float = 0.2f): CinemaLayout.Handle {
       val long = width * share
       val tall = long / CinemaLayout.HANDLE_ASPECT
-      val below = CinemaLayout.turn(V3(0f, -(height / 2 + tall * 1.6f), 0f), pose.yaw, -pose.tilt)
+      val below = CinemaLayout.turn(V3(0f, -below(width, height, share), 0f), pose.yaw, -pose.tilt)
       return CinemaLayout.Handle(pose.centre + below, long, tall, pose.yaw, -pose.tilt)
     }
 

@@ -567,7 +567,7 @@ object LivingRoom :
   private fun stool() =
       MeshBuilder().apply {
         openness = { 0.5f + 0.5f * ease(0f, 0.6f, it.y) }
-        lathe(V3(0f, 0f, 0f), listOf(0f to 0.62f, 0.17f to 0.62f, 0.19f to 0.64f, 0.185f to 0.68f, 0.15f to 0.7f, 0f to 0.695f), Surface.Leather, 22)
+        lathe(V3(0f, 0f, 0f), listOf(0f to 0.62f, 0.17f to 0.62f, 0.19f to 0.64f, 0.185f to 0.68f, 0.15f to 0.7f, 0f to 0.703f), Surface.Leather, 22)
         for (i in 0 until 4) {
           val a = (i + 0.5f) * TURN / 4
           tube(1, 0.016f, Surface.Oak, 7) { V3(cos(a), 0f, sin(a)) * (0.22f - 0.08f * it) + V3(0f, 0.625f * it, 0f) }
@@ -597,7 +597,7 @@ object LivingRoom :
     // A little round table between the armchairs.
     val side = V3(2.95f, 0f, -2.3f)
     openness = { 0.6f + 0.4f * ease(0f, 0.5f, it.y) }
-    lathe(side, listOf(0f to 0.47f, 0.2f to 0.47f, 0.21f to 0.48f, 0.21f to 0.495f, 0.2f to 0.505f, 0f to 0.505f), Surface.Oak, 22)
+    lathe(side, listOf(0f to 0.47f, 0.2f to 0.47f, 0.21f to 0.48f, 0.21f to 0.495f, 0.2f to 0.505f, 0f to 0.507f), Surface.Oak, 22)
     lathe(side, listOf(0.13f to 0f, 0.13f to 0.015f, 0.02f to 0.03f, 0.02f to 0.47f), Surface.Trim, 16)
     openness = { 0.95f }
     mug(side + V3(-0.06f, 0.506f, 0.06f))

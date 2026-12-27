@@ -25,6 +25,8 @@ class Look(
             Surface.Ribbed to Surface.Acoustic,
             Surface.Lane to Surface.Ground,
             Surface.WornFloor to Surface.Concrete,
+            Surface.Slate to Surface.SeatFrame,
+            Surface.Scallop to Surface.Carpet,
         )
 
     fun of(environment: Environment) =
@@ -32,12 +34,16 @@ class Look(
           Environment.Theatre -> Look(dimmed = 0.05f)
           Environment.Palace -> Look(dimmed = 0.05f)
           Environment.Giant -> Look(dimmed = 0.06f)
+          Environment.Premiere -> Look(dimmed = 0.05f)
+          Environment.Colossus -> Look(dimmed = 0.06f, detail = 0.96f)
           Environment.Lounge -> Look(dimmed = 0.07f)
           Environment.LivingRoom -> Look(dimmed = 0.05f)
           Environment.Club -> Look(dimmed = 0.07f)
           // The Sun doesn't go out, but it steps back.
           Environment.Moon -> Look(dimmed = 0.13f)
           Environment.Station -> Look(dimmed = 0.13f)
+          // The city outside goes down with them, by the same number (sea.glsl).
+          Environment.DeepSea -> Look(dimmed = 0.06f)
           // Night never gets darker than the moon allows.
           Environment.DriveIn, Environment.Rooftop, Environment.Starlight -> Look(dimmed = 0.25f)
           Environment.Void, Environment.StarVoid, Environment.Room -> Look(shadows = false)

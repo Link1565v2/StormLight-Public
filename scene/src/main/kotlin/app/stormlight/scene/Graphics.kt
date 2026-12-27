@@ -97,6 +97,12 @@ class VertexBuffer(private vararg val sizes: Int) {
     }
   }
 
+  /** New places for the same corners, in the same order. */
+  fun refill(vertices: FloatArray) {
+    glBindBuffer(GL_ARRAY_BUFFER, buffer)
+    glBufferData(GL_ARRAY_BUFFER, vertices, GL_DYNAMIC_DRAW)
+  }
+
   fun draw(mode: Int = GL_TRIANGLES) {
     glBindVertexArray(array)
     if (indexed) glDrawElements(mode, count, GL_UNSIGNED_INT, 0L) else glDrawArrays(mode, 0, count)

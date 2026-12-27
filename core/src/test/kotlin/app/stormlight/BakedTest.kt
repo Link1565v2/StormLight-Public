@@ -13,17 +13,18 @@ import org.junit.Test
 /**
  * The stored light of the places has to match their shapes and lamps. To make the files again after a change, run
  * the tests with STORMLIGHT_BAKE set to 1: `./gradlew :core:test --tests '*BakedTest' --rerun-tasks`
+ * With the name of a place instead, such as DeepSea, only that place's file is made, and the rest stay as they are.
  */
 class BakedTest {
   private val files = File("src/main/resources/baked")
 
   /** Worked out anew, by classes of their own: places remember what they have built. */
-  private fun everything(every: Int): Map<String, ByteArray> {
+  private fun everything(every: Int, only: String? = null): Map<String, ByteArray> {
     val paths = System.getProperty("java.class.path").split(File.pathSeparator).map { File(it).toURI().toURL() }
     URLClassLoader(paths.toTypedArray(), ClassLoader.getPlatformClassLoader()).use { own ->
       val baked = own.loadClass("app.stormlight.cinema.Baked")
       @Suppress("UNCHECKED_CAST")
-      return baked.getMethod("everything", Int::class.java).invoke(null, every) as Map<String, ByteArray>
+      return baked.getMethod("everything", Int::class.java, String::class.java).invoke(null, every, only) as Map<String, ByteArray>
     }
   }
 
@@ -33,13 +34,15 @@ class BakedTest {
 
   @Test
   fun `the stored light belongs to the places as they are`() {
-    val baking = System.getenv("STORMLIGHT_BAKE") == "1"
+    val asked = System.getenv("STORMLIGHT_BAKE")
+    val baking = !asked.isNullOrEmpty()
+    val only = asked.takeIf { baking && it != "1" }
     // One corner in 41 is enough to notice a change.
     val every = if (baking) 1 else 41
-    val fresh = everything(every)
+    val fresh = everything(every, only)
     if (baking) {
       files.mkdirs()
-      files.listFiles().orEmpty().forEach { it.delete() }
+      if (only == null) files.listFiles().orEmpty().forEach { it.delete() }
       for ((place, parts) in fresh.entries.groupBy { it.key.substringBefore('/') }) {
         ZipOutputStream(File(files, "$place.zip").outputStream()).use { zip ->
           zip.setLevel(9)
@@ -52,7 +55,7 @@ class BakedTest {
       }
     }
     val stored = HashMap<String, ByteArray>()
-    for (file in files.listFiles().orEmpty()) ZipInputStream(file.inputStream()).use { zip ->
+    for (file in files.listFiles().orEmpty().filter { only == null || it.nameWithoutExtension == only }) ZipInputStream(file.inputStream()).use { zip ->
       while (true) stored["${file.nameWithoutExtension}/${(zip.nextEntry ?: break).name}"] = zip.readBytes()
     }
     assertEquals("Make the stored light again, as this test's comment says", fresh.keys, stored.keys)

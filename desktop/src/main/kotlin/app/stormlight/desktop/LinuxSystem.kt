@@ -270,6 +270,8 @@ internal object LinuxSystem : PcSystem {
   /** What this copy came as: the packages say so in a file beside the launcher, which passes it on. */
   private val packed = System.getProperty("stormlight.package")
 
+  override fun discord(standIn: String?) = if (standIn == null) UnixDiscordPipe.all() else UnixDiscordPipe.all(listOf(File(standIn)))
+
   override val updateKind =
       when (packed) {
         "deb" -> UpdateKind.LinuxDeb

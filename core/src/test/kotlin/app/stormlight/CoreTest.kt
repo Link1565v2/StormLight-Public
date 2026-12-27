@@ -407,6 +407,14 @@ class CoreTest {
     }
   }
 
+  /** Points on the menu and the controls, from the eyes: [u] and [v] go from -1 to 1 across and up them. */
+  private fun panels(settings: CinemaSettings, u: Float, v: Float): List<Pair<String, V3>> {
+    val place = CinemaLayout.panels(settings)
+    val menu = place.menu + V3(u * 0.975f, v * 0.61f, 0f) * place.menuScale
+    val controls = place.tray + V3(u * 0.4f, v * 0.23f, v * 0.093f) * place.trayScale
+    return listOf("menu" to menu, "controls" to controls)
+  }
+
   /** The menu and the controls are drawn inside the room, so furniture must stay clear of them. */
   @Test
   fun nothingCoversThePanels() {
@@ -415,9 +423,7 @@ class CoreTest {
       val (x, y, z) = CinemaLayout.seat(settings)
       val eye = V3(x, y + CinemaLayout.eyeHeight(settings), z)
       for (u in listOf(-1f, -0.5f, 0f, 0.5f, 1f)) for (v in listOf(-1f, 0f, 1f)) {
-        val menu = V3(u * 0.975f, CinemaLayout.menuHeight(settings) + v * 0.61f, 1.75f)
-        val controls = V3(u * 0.4f, -0.36f + v * 0.23f, 0.66f + v * 0.093f)
-        for ((name, at) in listOf("menu" to menu, "controls" to controls)) {
+        for ((name, at) in panels(settings, u, v)) {
           val hit = firstHit(scenes.getValue(place), eye, eye + at)
           assertNull("$place $seat $name at $u $v: $hit", hit)
         }
@@ -431,16 +437,15 @@ class CoreTest {
     val covered = ArrayList<String>()
     for (place in cinemas) {
       val chairs = Venue.of(place)!!.chairs
-      for (chair in chairs.indices step 5) {
+      // Each car stands a little differently, with its doors close by.
+      for (chair in chairs.indices step if (place == Environment.DriveIn) 1 else 5) {
         val settings = CinemaSettings(place, chair = chair)
         val floor = CinemaLayout.floor(settings)
         // Only the car the viewer sits in is open.
         val scene = if (place == Environment.DriveIn) scenery(place, chair)!!.mesh else scenes.getValue(place)
         val eye = floor + V3(0f, CinemaLayout.eyeHeight(settings), 0f)
         for (u in listOf(-1f, 0f, 1f)) for (v in listOf(-1f, 0f, 1f)) {
-          val menu = V3(u * 0.975f, CinemaLayout.menuHeight(settings) + v * 0.61f, 1.75f)
-          val controls = V3(u * 0.4f, -0.36f + v * 0.23f, 0.66f + v * 0.093f)
-          for ((name, at) in listOf("menu" to menu, "controls" to controls)) {
+          for ((name, at) in panels(settings, u, v)) {
             val hit = firstHit(scene, eye, eye + CinemaLayout.turn(settings, at))
             if (hit != null) covered += "$place chair $chair (${floor.x}, ${floor.z}) $name at $u $v: $hit"
           }
@@ -448,6 +453,41 @@ class CoreTest {
       }
     }
     assertTrue(covered.joinToString("\n"), covered.isEmpty())
+  }
+
+  /** The ute has a roof, so it is parked where the picture fits in the windscreen. */
+  @Test
+  fun thePictureIsSeenFromTheUtesFrontSeats() {
+    val venue = Venue.of(Environment.DriveIn)!!
+    val cab = venue.chairs.indices.filter(venue::modelledFor)
+    assertEquals(2, cab.size)
+    for (chair in cab) {
+      val settings = CinemaSettings(Environment.DriveIn, chair = chair)
+      val mesh = scenery(Environment.DriveIn, chair)!!.mesh
+      val eye = CinemaLayout.floor(settings) + V3(0f, CinemaLayout.eyeHeight(settings), 0f)
+      val screen = CinemaLayout.screen(settings, 1.78f)
+      val hidden = ArrayList<String>()
+      for (u in 0..8) for (v in 0..5) {
+        val to = screen.wrap((u / 8f - 0.5f) * 0.98f * screen.width, screen.y + (v / 5f - 0.5f) * 0.98f * screen.height, 0.05f)
+        firstHit(mesh, eye, to)?.let { hidden += "$u $v $it" }
+      }
+      println("chair $chair: ${hidden.size} of 54 hidden: $hidden")
+      // The mirror covers a little.
+      assertTrue("chair $chair: ${hidden.size} of 54 hidden: $hidden", hidden.size <= 4)
+    }
+  }
+
+  /** Every car has two front seats side by side, which share one model of the place. */
+  @Test
+  fun carsHaveADriversAndAPassengersSeat() {
+    val venue = Venue.of(Environment.DriveIn)!!
+    val cars = venue.chairs.indices.groupBy(venue::modelAt)
+    assertEquals(1, cars.values.count { it.size == 1 }) // The camp chair in the ute's tray.
+    for ((_, seats) in cars) if (seats.size > 1) {
+      assertEquals(2, seats.size)
+      assertEquals(0.74f, (venue.chairs[seats[0]] - venue.chairs[seats[1]]).length(), 0.01f)
+      assertEquals(venue.chairYaw(seats[0]), venue.chairYaw(seats[1]), 0f)
+    }
   }
 
   @Test
@@ -581,6 +621,47 @@ class CoreTest {
     assertTrue("rolled to ${at.z - bowl.z}", (at - bowl).length() < 2.5f)
   }
 
+  /** Popcorn lands on the film, thrown by hand or with the mouse, from anywhere in the smaller places. */
+  @Test
+  fun popcornReachesTheScreen() {
+    val short = ArrayList<String>()
+    for (place in listOf(Environment.Club, Environment.LivingRoom, Environment.Lounge, Environment.Moon)) {
+      val chairs = Venue.of(place)!!.chairs
+      val room = Collider(lit.getValue(place))
+      for (chair in chairs.indices) for (byHand in listOf(true, false)) {
+        val settings = CinemaSettings(place, chair = chair)
+        val snacks = Snacks()
+        snacks.tray = Snacks.tray(settings)
+        val film = CinemaLayout.screen(settings, 1.78f)
+        snacks.collider = room
+        snacks.screen = film
+        val eye = CinemaLayout.floor(settings) + V3(0f, CinemaLayout.eyeHeight(settings), 0f)
+        val middle = V3(film.x, film.y, film.z)
+        val look = (middle - eye).normalized()
+        snacks.look = look
+        val tub = snacks.tray!!.second.at + V3(0f, 0.08f, 0f)
+        val hand = eye + V3(0.15f, 0.05f, 0.25f)
+        snacks.step(listOf(Hand(0, tub, false)), 1 / 72f)
+        snacks.step(listOf(Hand(0, tub, true)), 1 / 72f)
+        if (byHand) {
+          for (i in 0..30) snacks.step(listOf(Hand(0, hand - look * 0.5f, true)), 1 / 72f)
+          for (i in 1..8) snacks.step(listOf(Hand(0, hand + look * (i / 8f * 0.6f - 0.5f), true)), 1 / 72f) // 5.4 m/s.
+          snacks.step(listOf(Hand(0, hand + look * 0.1f, false)), 1 / 72f)
+        } else {
+          for (i in 0..30) snacks.step(listOf(Hand(0, hand, true)), 1 / 72f)
+          snacks.fling(0, Snacks.lob(Snack.Popcorn, hand, middle))
+        }
+        var most = 0
+        repeat(72 * 3) {
+          snacks.step(emptyList(), 1 / 72f)
+          most = kotlin.math.max(most, snacks.shown().count { it.kind == Snack.Popcorn && it.at.z > film.z - 0.35f && it.at.y > film.y - film.height / 2 })
+        }
+        if (most < 2) short += "$place $chair ${if (byHand) "hand" else "mouse"}: $most"
+      }
+    }
+    assertTrue("$short", short.isEmpty())
+  }
+
   @Test
   fun popcornSettlesOnTheFloorOrSeats() {
     for (place in cinemas) {
@@ -592,7 +673,9 @@ class CoreTest {
       assertTrue("$place: ${pieces.size} pieces", pieces.size >= 5)
       val floor = CinemaLayout.floor(settings).y
       for (piece in pieces) {
-        assertTrue("$place popcorn fell through to ${piece.at.y}", piece.at.y > floor - 2f)
+        // It may roll down the steps, but never through them: something solid is right under it.
+        val under = snacks.collider!!.hit(piece.at + V3(0f, 0.05f, 0f), piece.at - V3(0f, 0.15f, 0f))
+        assertTrue("$place popcorn over nothing at ${piece.at.x} ${piece.at.y} ${piece.at.z}", under != null)
         assertTrue("$place popcorn floating at ${piece.at.y}", piece.at.y < floor + 1.5f)
       }
     }

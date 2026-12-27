@@ -59,6 +59,10 @@ class RepSettings(saved: String? = null, private val save: (String) -> Unit = {}
   /** Whether the counter has ever shown itself: until then Settings doesn't give it away. */
   val found: StateFlow<Boolean> = _found.asStateFlow()
 
+  private val _hidden = MutableStateFlow(parts.getOrNull(3) != SHOWN)
+  /** Hide NSFW, which is on until the viewer switches it off: then nothing is counted, and no finale comes. */
+  val hidden: StateFlow<Boolean> = _hidden.asStateFlow()
+
   /** Only the headset versions with bare hands have it, and switch this on. */
   val offered = MutableStateFlow(false)
 
@@ -72,13 +76,18 @@ class RepSettings(saved: String? = null, private val save: (String) -> Unit = {}
     keep()
   }
 
+  fun hide(on: Boolean) {
+    _hidden.value = on
+    keep()
+  }
+
   fun find() {
     if (_found.value) return
     _found.value = true
     keep()
   }
 
-  private fun keep() = save("${_finale.value.id} ${_seconds.value} ${if (_found.value) FOUND else "-"}")
+  private fun keep() = save("${_finale.value.id} ${_seconds.value} ${if (_found.value) FOUND else "-"} ${if (_hidden.value) "-" else SHOWN}")
 
   companion object {
     /** (Any sooner, and it would come between two slow reps.) */
@@ -86,6 +95,7 @@ class RepSettings(saved: String? = null, private val save: (String) -> Unit = {}
     const val MOST = 30
     const val USUAL = 2
     private const val FOUND = "found"
+    private const val SHOWN = "shown"
   }
 }
 
@@ -98,10 +108,12 @@ class ChosenFinale(private val settings: RepSettings) {
 
   fun start(eye: V3, look: V3, beside: Shown?, collider: Collider?) {
     clear()
+    if (settings.hidden.value) return
     now = settings.finale.value.make?.invoke()?.also { it.start(eye, look, beside, collider) }
   }
 
   fun step(seconds: Float, collider: Collider?) {
+    if (settings.hidden.value) return clear()
     now?.step(seconds, collider)
   }
 

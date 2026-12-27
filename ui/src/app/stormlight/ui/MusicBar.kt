@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SportsBaseball
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
@@ -49,8 +52,8 @@ import kotlinx.coroutines.flow.map
 
 /**
  * The player bar for a song of StormAmp's, where a film has its own ([ControlsPanel] shows this one while a song
- * is on and no film is). StormAmp's visualiser menu opens above it, as a film's sheets do. [onFull]: on a PC's
- * monitor, just the visualiser filling the window. The rest is as for [ControlsPanel].
+ * is on and no film is). StormAmp's visualiser menu opens above it, as a film's sheets do, and so do the Items. The rest
+ * is as for [ControlsPanel].
  */
 @Composable
 internal fun MusicBar(
@@ -59,14 +62,25 @@ internal fun MusicBar(
     together: Together?,
     onSheet: (Boolean) -> Unit,
     onFilled: (Float) -> Unit,
-    onFull: (() -> Unit)?,
+    view: ViewSwitch?,
+    cinema: Boolean,
     onHide: () -> Unit,
 ) {
   val state by music.state.collectAsState()
   val now = state.now ?: return
   val track = now.track
   val open = state.vizMenuOpen
-  LaunchedEffect(open) { onSheet(open) }
+  // On a PC's monitor: just the visualiser, filling the window. Nothing is thrown there.
+  val onFull: (() -> Unit)? = view?.let { { it.pick(ViewMode.FilmFull) } }
+  val throwing = cinema && view?.mode?.collectAsState()?.value != ViewMode.FilmFull
+  var items by remember { mutableStateOf(false) }
+  val toggleItems = {
+    items = throwing && !items
+    if (items) music.vizMenuClose()
+  }
+  ItemsAsked(model.items.askedOnBar, toggleItems)
+  if (items && (open || !throwing)) items = false // One at a time.
+  LaunchedEffect(open, items) { onSheet(open || items) }
   // While the slider is held, it shows where it is held, not where the song is.
   var held by remember { mutableStateOf<Float?>(null) }
   BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -77,6 +91,15 @@ internal fun MusicBar(
     ) {
       together?.let { InviteBanner(it) }
       if (open) VizMenuPage(state, music, onFull, Modifier.weight(1f, fill = false).fillMaxWidth().clip(PanelShape))
+      if (items) Column(
+          Modifier.weight(1f, fill = false).fillMaxWidth().clip(PanelShape).background(Palette.Background).verticalScroll(rememberScrollState()).padding(24.dp),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        ItemsSheet(model, mouse = view != null) {
+          items = false
+          onHide()
+        }
+      }
       Column(Modifier.fillMaxWidth().clip(PanelShape).background(Palette.Background).padding(20.dp, 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           Art((track.albumKey ?: now.book?.let { "abs-" + it.id })?.let { music.site?.cover(it, 120) }, Modifier.size(52.dp))
@@ -123,6 +146,7 @@ internal fun MusicBar(
             RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous visualiser", size = 44.dp) { music.vizPrevious() }
             RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next visualiser", size = 44.dp) { music.vizNext() }
           }
+          if (throwing) Pill("Items", selected = items, icon = Icons.Default.SportsBaseball, onClick = toggleItems)
           Spacer(Modifier.weight(1f))
           RoundButton(Icons.Default.SkipPrevious, "Previous") { music.previous() }
           if (now.buffering && now.error == null) {

@@ -86,9 +86,9 @@ To watch as a managed user or anyone else in your Plex Home, pick them when Stor
 
 ## What you can do
 
-- **Choose your cinema:** a modern hall, a 1920s picture palace, a giant curved screen, a private lounge, a drive-in, a city rooftop, a living room with a 100-inch TV, a small music club where you stand by the stage, a terrace on the Moon or a space station above the Earth. Sit in any seat, or float the screen in a black or starry void.
+- **Choose your cinema:** a modern hall, a 1920s picture palace, a giant curved screen, a private lounge, a drive-in, a city rooftop, a living room with a 100-inch TV, a small music club where you stand by the stage, a terrace on the Moon, a space station above the Earth or a glass room at the bottom of the sea. Sit in any seat, or float the screen in a black or starry void.
 - **Watch together:** up to seven friends join you, see and hear each other, and the film stays in step for everyone.
-- **Throw tomatoes and popcorn** at the screen, or at your friends.
+- **Throw tomatoes and popcorn** at the screen, or at your friends. Or a paper plane, a cream pie, a rubber duck and more, from **Items** in the menu.
 - **Watch 3D, 180° and 360° videos.**
 - **Play your own files:** videos and photos from this device, a network share, FTP or DLNA. [How](docs/GUIDE.md#play-your-own-files).
 - **Look at photos,** as a slideshow on the big screen.

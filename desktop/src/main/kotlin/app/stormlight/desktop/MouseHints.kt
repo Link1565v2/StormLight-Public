@@ -126,19 +126,22 @@ fun MouseHints(modifier: Modifier, gap: Dp) {
       verticalArrangement = Arrangement.spacedBy(gap),
   ) {
     Text("Mouse and keyboard", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    Hint("Click", "Menus, buttons and seats (while something plays, click a seat to mark it, again to sit there)")
+    Hint("Click", "Menus, buttons and seats (with the menu closed, click a seat to mark it, again to sit there)")
     Hint("Right-drag", "Look around (or W A S D, or the arrow keys)")
-    Hint("T", "Pick up a tomato, then click to throw it where you point")
-    Hint("P", "Pick up popcorn, then click to throw it where you point")
-    Hint("Middle-click", "Show or hide the player bar")
-    Hint("Esc", "Show or hide the player bar, or go back in the menus")
-    Hint("Right-click", "Hide the jump line, then the player bar")
+    Hint("I", "Items: pick something to hold, then click to throw it where you point (right-click puts it away)")
+    Hint("Click a thing", "Knock something you threw up in the air again")
+    Hint("T, P", "Pick up a tomato or popcorn, then click to throw it where you point")
+    Hint("Middle-click", "Show or hide the player bar, or the menu while nothing plays")
+    Hint("Esc", "Go back in the menus and close them, or show or hide the player bar")
+    Hint("Right-click", "Put away what you hold, then hide the jump line and the player bar")
     Hint("Space", "Play or pause (photos: the slideshow)")
     Hint("J", "Skip back 10 seconds, or to the photo before")
     Hint("L", "Skip ahead 30 seconds, or to the next photo")
+    Hint("Left, right", "With the player bar open: skip back or ahead 10 seconds, or a photo")
     Hint("Drag the bar", "Under the menu or the player bar: move it (Home puts it back)")
+    Hint("Bar + wheel", "Hold that bar and scroll: up for smaller, down for bigger (Home undoes it)")
     Hint("Middle-drag", "Move the menu, the player bar or a floating screen; Home puts them back")
-    Hint("Wheel", "Resize a floating screen, or scroll a menu")
+    Hint("Wheel", "Resize a floating screen (up for smaller), or scroll a menu")
     Hint("M", "Mute or unmute your microphone in a room")
     Hint("F", "Just the film (or a song's visualiser), full screen; F again for the cinema")
     Hint("F11", "Full screen")
@@ -153,5 +156,15 @@ private fun Hint(keys: String, what: String) {
   Row {
     Text(keys, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(170.dp))
     Text(what, color = Muted, fontSize = 17.sp)
+  }
+}
+
+/** The label beside the bar under a panel. */
+@Composable
+fun BarTip(text: String) {
+  Row(Modifier.fillMaxSize()) {
+    Text(
+        text, color = Color.White, fontSize = 15.sp, maxLines = 1,
+        modifier = Modifier.background(Color(0xE61A1410), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp))
   }
 }

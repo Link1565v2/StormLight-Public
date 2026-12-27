@@ -3,6 +3,10 @@ package app.stormlight
 import app.stormlight.files.Files
 import app.stormlight.files.LocalFiles
 import app.stormlight.files.LocalRoot
+import app.stormlight.cinema.Snack
+import app.stormlight.cinema.Thrown
+import app.stormlight.cinema.V3
+import app.stormlight.party.Relay
 import app.stormlight.party.RoomMode
 import app.stormlight.party.Together
 import app.stormlight.playback.DeviceCapabilities
@@ -397,6 +401,46 @@ class HomeTest {
       assertEquals(1, files.state.value.servers.size)
       assertEquals("ABCDEF", together.state.value.code6)
       files.close()
+    }
+  }
+
+  /** Two whole apps in one room: what one throws arrives at the other as it was, and nonsense is left out. */
+  @Test
+  fun `what is thrown reaches the other app`() {
+    run(linked()) { model, _ ->
+      Relay(0, "ABC234", "secret", bindAddress = "127.0.0.1").use { relay ->
+        val (one, two) = List(2) { Together(model, this, Memory(), OkHttpClient()) }
+        for (app in listOf(one, two)) app.join("127.0.0.1:${relay.port}", "ABC234")
+        withTimeout(8000) { for (app in listOf(one, two)) app.state.first { it.mode == RoomMode.Guest && it.people.size == 2 } }
+        val at = V3(0f, 1.2f, 0f)
+        one.threw(listOf(Thrown(Snack.Pie, at, V3(Float.NaN, 0f, 0f)), Thrown(Snack.Splat, at, at)))
+        one.threw(listOf(Thrown(Snack.Pie, at, V3(0f, 3f, 8f)), Thrown(Snack.Duck, at, at)))
+        val got = ArrayList<Thrown>()
+        withTimeout(8000) {
+          while (got.size < 2) {
+            got += two.takeThrown()
+            delay(20)
+          }
+        }
+        assertEquals(listOf(Snack.Pie, Snack.Duck), got.map { it.kind })
+        assertEquals(8f, got[0].velocity.z, 0.01f)
+        assertEquals(0, one.takeThrown().size)
+        // The other hits it, and then takes it in hand: the first hears which one that was.
+        val hit = Thrown(Snack.Duck, V3(0f, 1.5f, 0f), V3(0f, 4f, 1f), got[1])
+        two.threw(listOf(hit))
+        two.threw(listOf(Thrown(Snack.Duck, hit.at, hit.velocity, gone = true)))
+        val heard = ArrayList<Thrown>()
+        withTimeout(8000) {
+          while (heard.size < 2) {
+            heard += one.takeThrown()
+            delay(20)
+          }
+        }
+        assertTrue(Thrown(Snack.Duck, at, at).same(heard[0].was))
+        assertTrue(heard[1].gone && heard[1].same(hit))
+        one.leave()
+        two.leave()
+      }
     }
   }
 

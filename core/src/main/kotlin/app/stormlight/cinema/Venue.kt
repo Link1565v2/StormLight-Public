@@ -76,6 +76,9 @@ abstract class Venue(
   /** True for a chair that has its own model of the place, as the halls do for every chair. */
   open fun modelledFor(index: Int): Boolean = false
 
+  /** The chair whose model of the place chair [index] uses: its own, unless they share one. */
+  open fun modelAt(index: Int): Int = index
+
   /** The floor under the viewer. */
   fun seat(seat: Seat): V3 = chairs[chairOf(seat)]
 
@@ -173,6 +176,9 @@ abstract class Venue(
           Environment.Club -> Club
           Environment.Moon -> Moon
           Environment.Station -> Station
+          Environment.Premiere -> Premiere
+          Environment.Colossus -> Colossus
+          Environment.DeepSea -> DeepSea
           else -> null
         }
   }

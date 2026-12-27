@@ -1,6 +1,7 @@
 package app.stormlight.quest
 
 import android.util.Log
+import app.stormlight.cinema.FistShape
 import app.stormlight.cinema.MiddlePinch
 import com.meta.spatial.core.SpatialSDKExperimentalAPI
 import com.meta.spatial.runtime.Scene
@@ -15,12 +16,17 @@ internal object HandReader {
   private val values = FloatArray(5)
   private val pinches = List(2) { MiddlePinch() }
 
+  /** Each hand's joints as [middle] last saw them, for [FistShape], in the room rather than the cinema. */
+  val joints = List(2) { FloatArray(FistShape.JOINTS * FistShape.STRIDE) }
+  /** Where the head was then, and 1 when that is known. */
+  val head = FloatArray(4)
+
   /** Whether the middle finger of the left (0) or right (1) hand pinches, or null while the hand can't be seen. */
   @OptIn(SpatialSDKExperimentalAPI::class)
   fun middle(scene: Scene, hand: Int): Boolean? {
     if (!loaded) return null
     val seen =
-        read(scene.getOpenXrInstanceHandle(), scene.getOpenXrSessionHandle(), scene.getOpenXrGetInstanceProcAddrHandle(), hand, values)
+        read(scene.getOpenXrInstanceHandle(), scene.getOpenXrSessionHandle(), scene.getOpenXrGetInstanceProcAddrHandle(), hand, values, joints[hand], head)
     val pinch = pinches[hand]
     if (!seen) {
       pinch.reset()
@@ -35,7 +41,7 @@ internal object HandReader {
     return pinch.update(values[0], values[1], values[2], values[3], seen = said and MIDDLE_PINCHING != 0)
   }
 
-  private external fun read(instance: Long, session: Long, find: Long, hand: Int, out: FloatArray): Boolean
+  private external fun read(instance: Long, session: Long, find: Long, hand: Int, out: FloatArray, joints: FloatArray, head: FloatArray): Boolean
 
   // OpenXR's XR_FB_hand_tracking_aim.
   private const val MIDDLE_PINCHING = 0x8

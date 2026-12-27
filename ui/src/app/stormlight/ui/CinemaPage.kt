@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Water
 import androidx.compose.material.icons.filled.Weekend
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -118,6 +119,7 @@ private val Environment.icon
         Environment.LivingRoom -> Icons.Default.Tv
         Environment.Moon -> Icons.Default.Landscape
         Environment.Station -> Icons.Default.RocketLaunch
+        Environment.DeepSea -> Icons.Default.Water
         Environment.Starlight -> Icons.Default.NightsStay
         Environment.Void -> Icons.Default.DarkMode
         Environment.StarVoid -> Icons.Default.AutoAwesome
@@ -138,6 +140,9 @@ private val Environment.about
         Environment.LivingRoom -> "At home on the couch, with a 100-inch TV"
         Environment.Moon -> "A terrace among the craters, with the Earth in the sky"
         Environment.Station -> "A glass dome in orbit, high above the Earth"
+        Environment.Premiere -> "A new, dark cinema with folded walls"
+        Environment.Colossus -> "The largest screen, between walls of layered timber"
+        Environment.DeepSea -> "A glass room on the sea floor, by a glowing city"
         Environment.Starlight -> "A screen on a grassy hillside at night"
         Environment.Void -> "Just the screen, in the dark"
         Environment.StarVoid -> "Just the screen, with stars all round you"

@@ -103,6 +103,8 @@ internal object WindowsSystem : PcSystem {
   override fun isRunning(program: String) =
       ProcessHandle.allProcesses().anyMatch { it.info().command().orElse("").endsWith("\\$program.exe", ignoreCase = true) }
 
+  override fun discord(standIn: String?) = if (standIn == null) WindowsDiscordPipe.all() else WindowsDiscordPipe.all(standIn)
+
   override val updateKind = UpdateKind.Pc
 
   override fun updater(options: Options, quit: () -> Unit) = PcUpdate(options.data, quit)

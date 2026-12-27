@@ -28,10 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.stormlight.AppModel
+import app.stormlight.cinema.Finales
 import app.stormlight.cinema.HeadHeight
+import app.stormlight.cinema.RepSettings
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PadButton
 import app.stormlight.cinema.PadMap
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -51,6 +54,49 @@ internal fun PlayerBarPage(model: AppModel) =
       Label("During a film, the player bar and any settings open on it go away once you leave them alone for a while. The bar stays while the film is paused.",
           size = 15, color = Palette.Muted, lines = 3)
       BarHideChoices(model)
+    }
+
+/** How big the menu and the player bar are. [mouse]: this is the PC, where a mouse can do it as well. */
+@Composable
+internal fun PanelSizesPage(model: AppModel, mouse: Boolean) =
+    Page("Menu and player bar size") {
+      val sizes = model.panelSizes
+      val asked by sizes.asked.collectAsState()
+      if (mouse) Label("Mouse: hold the bar under the menu or the player bar and turn the wheel, up for smaller and down for bigger.",
+          size = 15, color = Palette.Muted, lines = 3)
+      Label("Controllers: hold that bar with the trigger or grip and push the stick up for smaller, down for bigger.", size = 15, color = Palette.Muted, lines = 3)
+      Label(if (mouse) "Two controllers: hold the bar with one, press the other's trigger too, and move them apart or together."
+          else "Bare hands: pinch the bar, pinch with your other hand too, and move your hands apart or together. Two controllers' triggers do the same.",
+          size = 15, color = Palette.Muted, lines = 3)
+      for ((index, name) in listOf("Menu", "Player bar").withIndex()) {
+        val now = asked[index]
+        Choices("$name: ${(now * 100).roundToInt()}%", SIZES, SIZES.find { abs(it - now) < 0.005f },
+            { if (it == 1f) "Usual" else "${(it * 100).roundToInt()}%" }) { sizes.pick(index, it) }
+      }
+      Label("Each stops where it would no longer fit in view, or be too small to read.", size = 15, color = Palette.Muted, lines = 2)
+      Pill("Put both back, place and size") { sizes.pickUsual() }
+    }
+
+private val SIZES = listOf(0.8f, 1f, 1.2f, 1.4f)
+
+/** How the hidden rep counter ends. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RepsPage(model: AppModel) =
+    Page("Rep counter") {
+      val reps = model.reps
+      val finale by reps.finale.collectAsState()
+      val seconds by reps.seconds.collectAsState()
+      Label("Pump a closed fist up and down with bare hands, or lift something like a ball between both, and it counts. When you stop, the finale comes.",
+          size = 15, color = Palette.Muted, lines = 3)
+      Choices("Finale", Finales.all, finale, { it.name }) { reps.choose(it) }
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Label("Comes after: $seconds seconds", Modifier.align(Alignment.CenterVertically).widthIn(min = 200.dp), color = Palette.Muted)
+        Pill("Sooner") { reps.wait(seconds - 1) }
+        Pill("Later") { reps.wait(seconds + 1) }
+        if (seconds != RepSettings.USUAL) Pill("Reset") { reps.wait(RepSettings.USUAL) }
+      }
+      Label("Counted from your last rep, from ${RepSettings.LEAST} to ${RepSettings.MOST} seconds.", size = 15, color = Palette.Muted, lines = 2)
     }
 
 /** How high the viewer's head is. */
@@ -95,8 +141,19 @@ internal fun ButtonsPage(model: AppModel) =
       Label("Press one to change it. One button always selects.", size = 15, color = Palette.Muted, lines = 2)
       Label("Bare hands: pinch to select, or with the middle finger for the player bar. To turn, pinch at nothing " +
           "and pull sideways, or swipe your thumb left or right along your index finger. Hold a middle-finger pinch " +
-          "for 3 seconds to lock your hands, and again to unlock them. Locked hands press nothing on the menus: they " +
-          "only pick up and throw popcorn and tomatoes.", size = 15, color = Palette.Muted, lines = 4)
+          "for 1 second to lock your hands, and for 2 to unlock them. Locked hands press nothing on the menus: they " +
+          "only pick up and throw popcorn and tomatoes, and what they hold already.", size = 15, color = Palette.Muted, lines = 5)
+      Label("Items, on the menu and the player bar, puts something in your hand to throw. Take hold of it (grip button, pinch or " +
+          "fist), swing and let go. Pressing for the player bar, or going back, puts it away. Swing a hand into what is in the air to hit it, " +
+          "or take hold to catch it.", size = 15, color = Palette.Muted, lines = 4)
+      Label("While the player bar is open, the stick left or right skips back or ahead 10 seconds instead of turning you, and so " +
+          "does a thumb swipe.", size = 15, color = Palette.Muted, lines = 3)
+      Label("In the main menu with bare hands: swipe your thumb forward or back along your index finger to scroll, and tap it " +
+          "there to press what you point at.", size = 15, color = Palette.Muted, lines = 3)
+      Label("The bar under the menu and the player bar: hold it to move them. Meanwhile the stick up makes them smaller " +
+          "and down bigger. With bare hands, pinch the bar and swipe the other thumb forward (smaller) or back (bigger) along its index finger. Or press with " +
+          "the other hand too (a pinch, or the trigger) and move your hands apart or together. A floating screen's bar works the same way with bare hands.",
+          size = 15, color = Palette.Muted, lines = 7)
       HandLockChoice(model)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f))

@@ -1,5 +1,6 @@
 package app.stormlight.scene
 
+import app.stormlight.cinema.BarHands
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.PanelPose
@@ -13,12 +14,15 @@ import org.joml.Vector3f
  */
 class PanelBars(val move: PanelMove) {
   private val bars = arrayOfNulls<CinemaLayout.Handle>(2)
-  private val closed = BooleanArray(2)
+  private val holding = BarHands<HandInput>()
   private var eye = V3(0f, 0f, 0f)
 
   /** The hand that holds a bar. */
-  var hand: HandInput? = null
-    private set
+  val hand: HandInput?
+    get() = holding.holder
+
+  /** Whether what [hand] presses is for a panel it moves or resizes, and for nothing else. */
+  fun owns(hand: HandInput) = holding.owns(hand)
 
   /** The bar a pointer is on, which lights up. */
   var hovered: Int? = null
@@ -27,13 +31,16 @@ class PanelBars(val move: PanelMove) {
   val shown: List<Pair<CinemaLayout.Handle, Boolean>>
     get() = bars.mapIndexedNotNull { i, bar -> bar?.let { it to (i == (move.held ?: hovered)) } }
 
-  /** Moves panel [index], usually at [board], to where the viewer has put it, with its bar under it. */
+  /** The bar under panel [index], while it shows. */
+  fun of(index: Int): CinemaLayout.Handle? = bars[index]
+
+  /** Moves panel [index], usually at [board], to where the viewer has put it, as big as they made it, with its bar under it. */
   fun place(index: Int, board: Board?, eye: Vector3f): Board? {
     this.eye = eye.v3()
     val moved =
         board?.let {
-          val at = move.pose(index, this.eye, it.centre.v3() - this.eye, degrees(it.yaw), degrees(it.tilt))
-          Board(Vector3f(at.centre.x, at.centre.y, at.centre.z), it.width, it.height, radians(at.tilt), radians(at.yaw))
+          val at = move.pose(index, this.eye, it.centre.v3() - this.eye, degrees(it.yaw), degrees(it.tilt), it.width, it.height)
+          Board(Vector3f(at.centre.x, at.centre.y, at.centre.z), it.width * at.size, it.height * at.size, radians(at.tilt), radians(at.yaw))
         }
     under(index, moved)
     return moved
@@ -52,42 +59,65 @@ class PanelBars(val move: PanelMove) {
           .minByOrNull { it.second }
 
   /**
-   * A trigger, pinch or grip that starts on a bar holds it until let go. The hand that does so has
-   * nothing else pressed, as far as the rest of the app can tell. [locked]: bare hands may not.
+   * A trigger, pinch or grip that starts on a bar holds it until let go: the stick then resizes the panel, and so does the
+   * other hand, by pressing as well and moving apart or together ([BarHands]), or, bare, by swiping its thumb forward or back. The hands that do so have nothing else
+   * pressed, as far as the rest of the app can tell. [locked]: bare hands may not.
    * [gripped]: the panel itself that a grip takes hold of, where that is allowed too.
    */
   fun hands(input: List<HandInput>, seconds: Float, locked: Boolean = false, gripped: (Ray) -> Int? = { null }) {
-    input.forEachIndexed { i, hand ->
-      val ray = hand.ray
-      val now = ray != null && (hand.select || hand.grip)
-      val began = now && !closed[i]
-      closed[i] = now
-      if (hand === this.hand && !now) {
-        move.release()
-        this.hand = null
-      }
-      if (began && this.hand == null && !(hand.bare && locked)) {
-        val index = at(ray!!)?.first ?: if (hand.grip) gripped(ray) else null
-        val bar = index?.let { bars[it] }
-        if (bar != null) {
-          move.take(index, eye, bar.centre, ray.origin.v3(), ray.direction.v3())
-          this.hand = hand
-        }
+    holding.nextFrame()
+    // (Twice, so that it doesn't matter which of two hands that press at once is asked first.)
+    repeat(2) {
+      for (hand in input) {
+        val ray = hand.ray
+        holding.follow(
+            hand, ray != null && (hand.select || hand.grip), allowed = !(hand.bare && locked),
+            take = { ray != null && take(hand, ray, gripped) }, release = move::release)
       }
     }
-    val hand = hand ?: return
-    val ray = hand.ray ?: return
+    val hand = holding.holder
+    val ray = hand?.ray
+    var resizing = false
     // (A panel that went away while held stays where it was.)
-    if (move.held?.let { bars[it] } != null) {
-      val push = if (abs(hand.y) > 0.25f) hand.y * seconds * 0.9f else 0f
-      move.drag(eye, ray.origin.v3(), ray.direction.v3(), push, seconds)
+    if (hand != null && ray != null && move.held?.let { bars[it] } != null) {
+      // (Up or forward pushes it away, so it gets smaller; down or back brings it in.)
+      val grow = if (abs(hand.y) > 0.25f) -hand.y * seconds * 0.9f else 0f
+      val apart = holding.helper?.let(::at)?.let { other -> at(hand)?.distance(other) }
+      resizing = grow != 0f || apart != null
+      move.drag(eye, ray.origin.v3(), ray.direction.v3(), grow, apart, seconds)
+      for (other in input) {
+        // (A thumb that slides over a pinching finger isn't a swipe.)
+        if (other === hand || holding.owns(other) || other.select || other.grip || other.bare && locked) continue
+        if (other.swiped and HandInput.FORWARD != 0) move.swipe(-1) else if (other.swiped and HandInput.BACK != 0) move.swipe(1)
+      }
     }
-    hand.select = false
-    hand.selectPressed = false
-    hand.grip = false
-    hand.x = 0f
-    hand.y = 0f
+    move.step(seconds)
+    for (one in input) {
+      val owned = holding.owns(one)
+      if (owned) {
+        one.select = false
+        one.selectPressed = false
+        one.grip = false
+      }
+      // No other stick turns or scrolls anything while a panel is being resized.
+      if (owned || resizing) {
+        one.x = 0f
+        one.y = 0f
+      }
+      // While a bar is held, a thumb does nothing else.
+      if (hand != null) one.swiped = 0
+    }
   }
+
+  private fun take(hand: HandInput, ray: Ray, gripped: (Ray) -> Int?): Boolean {
+    val index = at(ray)?.first ?: (if (hand.grip) gripped(ray) else null) ?: return false
+    val bar = bars[index] ?: return false
+    move.take(index, eye, bar.centre, ray.origin.v3(), ray.direction.v3())
+    return true
+  }
+
+  /** Where a hand is: a bare one's pinch, or its controller. */
+  private fun at(hand: HandInput): Vector3f? = hand.fingers ?: hand.ray?.origin
 
   private fun Vector3f.v3() = V3(x, y, z)
   private fun degrees(radians: Float) = Math.toDegrees(radians.toDouble()).toFloat()

@@ -22,6 +22,25 @@ enum class Snack(val radius: Float) {
   Basket(0.12f),
   /** A tub that hands out popcorn. */
   Tub(0.1f),
+  // Rooms send a thing as its number, so new ones go last. An older app takes no notice of a number it doesn't know.
+  FoamBall(0.042f),
+  PaperPlane(0.028f),
+  BeachBall(0.15f),
+  Duck(0.045f),
+  Cushion(0.05f),
+  Pie(0.036f),
+  WaterBalloon(0.048f),
+  Confetti(0.006f),
+  GlowStick(0.011f),
+  Cup(0.041f),
+  /** What a pie leaves, and a water balloon, and the drops that fly off it. */
+  Cream(0f),
+  Wet(0f),
+  Drop(0.008f);
+
+  /** A mark, flat against whatever was hit. */
+  val isMark
+    get() = this == Splat || this == Cream || this == Wet
 }
 
 /**
@@ -51,6 +70,9 @@ class Shown(
 
 private const val DEGREES = PI.toFloat() / 180
 private const val TURN = 2 * PI.toFloat()
+/** A ball that comes down slower than this, in metres a second, stays down and rolls, and loses this much speed each second. */
+private const val LANDS = 0.5f
+private const val ROLL_SLOWS = 0.3f
 
 /** The models, each around its own origin. A splat faces +Z; the basket and tub stand on y = 0. */
 object SnackModels {
@@ -69,10 +91,10 @@ object SnackModels {
     MeshBuilder()
         .apply {
           openness = { 1f }
-          ball(V3(0f, 0f, 0f), V3(0.009f, 0.008f, 0.009f), Surface.Popcorn, 5)
-          ball(V3(0.006f, 0.004f, 0.002f), V3(0.007f, 0.006f, 0.007f), Surface.Popcorn, 4)
-          ball(V3(-0.004f, 0.005f, -0.004f), V3(0.0065f, 0.006f, 0.006f), Surface.Popcorn, 4)
-          ball(V3(0.001f, -0.005f, 0.005f), V3(0.006f, 0.005f, 0.006f), Surface.Popcorn, 4)
+          ball(V3(0f, 0f, 0f), V3(0.009f, 0.008f, 0.009f), Surface.Popcorn, 4)
+          ball(V3(0.006f, 0.004f, 0.002f), V3(0.007f, 0.006f, 0.007f), Surface.Popcorn, 3)
+          ball(V3(-0.004f, 0.005f, -0.004f), V3(0.0065f, 0.006f, 0.006f), Surface.Popcorn, 3)
+          ball(V3(0.001f, -0.005f, 0.005f), V3(0.006f, 0.005f, 0.006f), Surface.Popcorn, 3)
         }
         .build(emptyList(), ambient)
   }
@@ -140,6 +162,19 @@ object SnackModels {
         Snack.Splat -> splat
         Snack.Basket -> basket
         Snack.Tub -> tub
+        Snack.FoamBall -> ItemModels.foamBall
+        Snack.PaperPlane -> ItemModels.paperPlane
+        Snack.BeachBall -> ItemModels.beachBall
+        Snack.Duck -> ItemModels.duck
+        Snack.Cushion -> ItemModels.cushion
+        Snack.Pie -> ItemModels.pie
+        Snack.WaterBalloon -> ItemModels.waterBalloon
+        Snack.Confetti -> ItemModels.confetti
+        Snack.GlowStick -> ItemModels.glowStick
+        Snack.Cup -> ItemModels.cup
+        Snack.Cream -> ItemModels.cream
+        Snack.Wet -> ItemModels.wet
+        Snack.Drop -> ItemModels.drop
       }
 
   private fun MeshBuilder.tomato(at: V3, size: Float) {
@@ -227,6 +262,65 @@ class Collider(mesh: Mesh3, private val cell: Float = 0.6f) {
     return best
   }
 
+  /** The nearest surface less than [radius] from [centre], with its normal towards it, or null. */
+  fun touch(centre: V3, radius: Float): Contact? {
+    var best = radius * radius
+    var point: V3? = null
+    var side = V3(0f, 1f, 0f)
+    for (x in index(centre.x - radius)..index(centre.x + radius))
+      for (y in index(centre.y - radius)..index(centre.y + radius))
+        for (z in index(centre.z - radius)..index(centre.z + radius)) {
+          val triangles = cells[key(x, y, z)] ?: continue
+          for (t in triangles) {
+            if (apart(centre, t, radius)) continue
+            val near = nearest(centre, t)
+            val away = centre - near
+            val far = away.dot(away)
+            if (far >= best) continue
+            best = far
+            point = near
+            // (Right on the surface there is no way to it, but the surface has one of its own.)
+            side = if (far > 1e-10f) away.normalized() else normal(t, V3(0f, -1f, 0f))
+          }
+        }
+    return point?.let { Contact(it, side, 0f) }
+  }
+
+  /** Whether triangle [t] is further than [radius] from [p] along any axis, which most are. */
+  private fun apart(p: V3, t: Int, radius: Float): Boolean {
+    val a = corner(t, 0)
+    val b = corner(t, 1)
+    val c = corner(t, 2)
+    fun beyond(at: Float, k: Int): Boolean {
+      val low = min(positions[a + k], min(positions[b + k], positions[c + k]))
+      val high = max(positions[a + k], max(positions[b + k], positions[c + k]))
+      return at < low - radius || at > high + radius
+    }
+    return beyond(p.x, 0) || beyond(p.y, 1) || beyond(p.z, 2)
+  }
+
+  private fun at(i: Int) = V3(positions[i], positions[i + 1], positions[i + 2])
+
+  /** The point of triangle [t] nearest to [p]. */
+  private fun nearest(p: V3, t: Int): V3 {
+    val a = at(corner(t, 0))
+    val b = at(corner(t, 1))
+    val c = at(corner(t, 2))
+    val n = (b - a).cross(c - a)
+    val size = n.dot(n)
+    if (size > 1e-14f) {
+      val flat = p - n * ((p - a).dot(n) / size)
+      if ((b - a).cross(flat - a).dot(n) >= 0 && (c - b).cross(flat - b).dot(n) >= 0 && (a - c).cross(flat - c).dot(n) >= 0) return flat
+    }
+    fun edge(from: V3, to: V3): V3 {
+      val way = to - from
+      return from + way * ((p - from).dot(way) / max(way.dot(way), 1e-12f)).coerceIn(0f, 1f)
+    }
+    var best = edge(a, b)
+    for (other in listOf(edge(b, c), edge(c, a))) if ((p - other).length() < (p - best).length()) best = other
+    return best
+  }
+
   private fun corner(t: Int, k: Int) = indices[t + k] * 3
 
   private fun normal(t: Int, way: V3): V3 {
@@ -287,6 +381,13 @@ class Collider(mesh: Mesh3, private val cell: Float = 0.6f) {
 
 /** Where the path from [from] to [to] meets the front of the film, or null. */
 fun ScreenPlacement.hit(from: V3, to: V3): Contact? {
+  if (yaw != 0f || pitch != 0f) {
+    // Moved by the viewer, where it floats: met as if it were straight ahead, and turned back.
+    val centre = V3(x, y, z)
+    fun straight(p: V3) = CinemaLayout.turn(CinemaLayout.turn(p - centre, -yaw, 0f), 0f, -pitch)
+    val met = copy(x = 0f, y = 0f, z = 0f, yaw = 0f, pitch = 0f).hit(straight(from), straight(to)) ?: return null
+    return Contact(centre + CinemaLayout.turn(met.point, yaw, pitch), CinemaLayout.turn(met.normal, yaw, pitch), met.along)
+  }
   val way = to - from
   val radius = radius
   if (radius == null) {
@@ -320,14 +421,35 @@ fun ScreenPlacement.hit(from: V3, to: V3): Contact? {
  * so it reaches a little further. [tracked]: its fingers are only seen by the headset's cameras,
  * which notice them open late and lose sight of them at times.
  */
-class Hand(val id: Int, val at: V3, val grip: Boolean, val bare: Boolean = false, val tracked: Boolean = false)
-
-/** Something let go of: what it is, where, and how fast it went. */
-class Thrown(val kind: Snack, val at: V3, val velocity: V3)
+class Hand(
+    val id: Int,
+    val at: V3,
+    val grip: Boolean,
+    val bare: Boolean = false,
+    val tracked: Boolean = false,
+    /** Things in the air bounce off it. (A mouse's hand isn't really anywhere: it hits what it clicks.) */
+    val solid: Boolean = true,
+)
 
 /**
- * Tomatoes and popcorn: picked up with the grip button, thrown by letting go. Tomatoes splat on
- * whatever they hit hard, popcorn bounces and settles. Nothing here ever touches the film.
+ * Something let go of: what it is, where, and how fast it went. Everyone in a room knows it by this, so [was] tells which
+ * one a hand hit, and now flies like this instead; and one that is [gone] was taken in someone's hand.
+ */
+class Thrown(val kind: Snack, val at: V3, val velocity: V3, val was: Thrown? = null, val gone: Boolean = false) {
+  fun same(other: Thrown?) = other != null && alike(at, other.at) && alike(velocity, other.velocity)
+
+  /** Two people hit it at the same moment: whose hit counts, the same for everyone. */
+  fun beats(other: Thrown?) = other == null || score() > other.score()
+
+  private fun score() = ((velocity.x * 31 + velocity.y) * 31 + velocity.z) * 31 + at.x
+
+  private fun alike(a: V3, b: V3) = a.x == b.x && a.y == b.y && a.z == b.z
+}
+
+/**
+ * Tomatoes, popcorn and what else the Items menu has ([Items]): picked up with the grip button, or put in a hand by the
+ * menu ([give]), and thrown by letting go. How each flies and lands is its [Motion]: some leave a mark on what they hit
+ * hard, others bounce and settle. Nothing here ever touches the film.
  */
 class Snacks(private val random: Random = Random(11)) {
   private class Piece(val kind: Snack, var at: V3) {
@@ -345,8 +467,19 @@ class Snacks(private val random: Random = Random(11)) {
     var size = 1f
     /** Where it was let go, which a splat on the far-off film is made bigger for. */
     var thrownFrom = V3(0f, 0f, 0f)
-    /** Thrown by someone else in the room: only they can pick it up. */
+    /** Thrown by someone else in the room. */
     var remote = false
+    /** What the room knows it by, and knew it by before the last hit. Null for one the room hasn't seen fly. */
+    var origin: Thrown? = null
+    var before: Thrown? = null
+    /** When a hand last hit it or let go of it, and when the room was last told. */
+    var struck = -1f
+    var told = -1f
+    val motion = Motion.of(kind)
+    /** For a mark: on the film, which can move or go away. */
+    var onScreen = false
+    /** Which way it curves or sways, the same for everyone who sees it thrown. */
+    var sway = 0f
 
     companion object {
       private val angleRandom = Random(3)
@@ -367,33 +500,275 @@ class Snacks(private val random: Random = Random(11)) {
   /** When each hand last closed on something. */
   private val grabbed = HashMap<Int, Float>()
 
+  /** Hands the menu put something in that haven't closed on it yet, and how long each has been open since, in seconds. */
+  private val given = HashMap<Int, Float>()
+  /** Since when such a hand is out of sight. What it holds is too, until it is back. */
+  private val hidden = HashMap<Int, Float>()
+
+  /** How fast the last thing let go of here went, in metres a second. */
+  var lastThrow = 0f
+    private set
+
+  /** Whether anything looks different from when [figures] was last made. */
+  private var changed = true
+
   /** The way the viewer looks, which throws are helped towards. */
   var look: V3? = null
 
   /** The basket and the tub, beside the viewer. Null where there are none. */
   var tray: Pair<Shown, Shown>? = null
+    set(value) {
+      if (value !== field) changed = true
+      field = value
+    }
 
   /** The surfaces things land on. Null until the place is ready, and while it is, nothing flies. */
   var collider: Collider? = null
 
+  /** How high the floor is where there is nothing else to land on: in the voids, and the viewer's own room. */
+  var floor: Float? = null
+
   /** The film, which tomatoes splat on. */
   var screen: ScreenPlacement? = null
+    set(value) {
+      if (value != field && pieces.removeAll { it.onScreen }) changed = true // They would hang in the air.
+      field = value
+    }
+
+  /** Whether things can fly here now. */
+  private val ready
+    get() = on && (collider != null || floor != null)
+
+  private var on = true
+  private var cinema: CinemaSettings? = null
+
+  /**
+   * Once a frame, before [step]: the place as it is now, the same in every version. [shows]: the place itself is seen,
+   * rather than a 180 or 360 degree film or just the film.
+   */
+  fun arrange(settings: CinemaSettings, shows: Boolean, collider: Collider?, screen: ScreenPlacement?) {
+    val old = cinema
+    val moved = old == null || old.environment != settings.environment
+    if (moved || (old!!.snacks && !settings.snacks)) clear()
+    // Whatever was held stays where it was.
+    if (moved || old!!.chair != settings.chair || old.seat != settings.seat) drop()
+    val placed = Venue.of(settings.environment) != null
+    if (settings !== old || (tray != null) != (shows && settings.snacks && placed)) {
+      tray = if (shows && settings.snacks && placed) tray(settings) else null
+    }
+    if (on != shows) changed = true
+    on = shows
+    cinema = settings
+    this.collider = collider
+    floor = if (settings.environment.hasScenery) null else CinemaLayout.floor(settings).y
+    this.screen = screen
+  }
 
   /** Told about everything thrown here, so others in the room see it fly. */
   var onThrow: ((List<Thrown>) -> Unit)? = null
 
   /** Throws what someone else threw. */
   fun launch(thrown: List<Thrown>) {
-    if (collider == null) return
+    if (!ready || cinema?.snacks == false) return
     for (t in thrown) {
-      if (t.kind != Snack.Tomato && t.kind != Snack.Popcorn) continue
+      if (t.gone) {
+        if (pieces.removeAll { it.hand == null && t.same(it.origin) }) changed = true
+        continue
+      }
+      if (!Items.throwable(t.kind)) continue
+      val was = t.was
+      if (was != null) {
+        val hit = pieces.find { it.kind == t.kind && was.same(it.origin) }
+        // Hit here as well, before this was heard.
+        val both = if (hit == null) pieces.find { it.kind == t.kind && was.same(it.before) } else null
+        if (hit?.hand != null || (both != null && (both.hand != null || !t.beats(both.origin)))) continue
+        val piece = hit ?: both
+        if (piece != null) {
+          piece.before = was
+          piece.origin = t
+          send(piece, t.at, t.velocity)
+          continue
+        }
+      }
       val piece = add(t.kind, t.at)
       piece.remote = true
+      piece.origin = t
       piece.thrownFrom = t.at
-      piece.velocity = t.velocity
-      piece.spin = V3(spread(500f), spread(500f), spread(500f)) * if (t.velocity.length() > 1f) 1f else 0.2f
+      set(piece, t.velocity, t.velocity.length() > 1f)
     }
   }
+
+  // ---- Hitting what is in the air ----
+
+  /** Something that lies or flies goes off again from [at] at [velocity]. */
+  private fun send(piece: Piece, at: V3, velocity: V3) {
+    changed = true
+    piece.at = at
+    piece.thrownFrom = at
+    piece.resting = false
+    piece.still = 0f
+    piece.age = 0f
+    piece.struck = time
+    set(piece, velocity, velocity.length() > 2.5f)
+  }
+
+  /** The same, by a hand here, which the room hears about. */
+  private fun strike(piece: Piece, at: V3, velocity: V3) {
+    send(piece, at, velocity)
+    val was = piece.origin
+    val now = Thrown(piece.kind, at, velocity, was)
+    piece.before = was
+    piece.origin = now
+    piece.told = time
+    onThrow?.invoke(listOf(now))
+  }
+
+  private fun hittable(piece: Piece) =
+      piece.hand == null && piece.motion.handful == 1 && !piece.kind.isMark && piece.kind != Snack.Drop
+
+  /** How far from its middle a hand meets it: flat things are met at about their edge. */
+  private fun girth(kind: Snack) = max(kind.radius, Items.reach(kind) * 0.7f)
+
+  /** Bats away what [hand], or what it holds, runs into. */
+  private fun hit(hand: Hand, dt: Float) {
+    val trail = trails[hand.id] ?: return
+    if (!hand.solid || trail.size < 3) return
+    val (since, from) = trail[trail.size - 2]
+    if (time - since > 0.1f) return // Only just seen again, maybe somewhere else.
+    var way: V3? = null
+    var size = 0f
+    for (i in pieces.indices) {
+      val piece = pieces[i]
+      if (!hittable(piece) || time - piece.struck < AGAIN) continue
+      val start = piece.at - from
+      if (start.length() > 1.5f) continue
+      val v = way ?: velocity(trail, span = 0.05f).also {
+        way = it
+        size = holding(hand.id)?.let { held -> max(PALM, girth(held) * 0.8f) } ?: PALM
+      }
+      val swing = v.length()
+      // A hand that reaches for something lying there doesn't push it away.
+      if (piece.resting && swing < 1.2f) continue
+      val reach = size + girth(piece.kind)
+      // Both move during the frame: where they first touch.
+      val path = piece.velocity * dt - (hand.at - from)
+      val met = meets(start, path, reach) ?: continue
+      val apart = start + path * met
+      val n = if (apart.length() > 1e-3f) apart.normalized() else V3(0f, 1f, 0f)
+      val into = (piece.velocity - v).dot(n)
+      if (into > -0.05f) continue
+      var out = piece.velocity - n * (into * (1 + max(0.3f, piece.motion.bounce)))
+      // It goes where the hand swings, more than where it happened to be touched.
+      val fast = out.length()
+      if (swing > 0.8f && fast > 0.1f) {
+        val turned = out * (0.6f / fast) + v * (0.4f / swing)
+        if (turned.length() > 0.1f) out = turned.normalized() * fast
+      }
+      if (fast > MAX_HIT) out = out * (MAX_HIT / fast)
+      val clear = hand.at + n * (reach * 1.02f)
+      val at = if (collider?.hit(piece.at, clear) == null) clear else piece.at
+      if (into < -0.6f || time - piece.told > 0.5f) strike(piece, at, out)
+      else {
+        // It only lies on the hand, more or less: nothing to tell every time.
+        changed = true
+        piece.at = at
+        piece.velocity = out
+        piece.resting = false
+        piece.age = 0f
+      }
+    }
+  }
+
+  /** How far along [path], from 0 to 1, something at [start] comes within [reach], or null when it doesn't. */
+  private fun meets(start: V3, path: V3, reach: Float): Float? {
+    val c = start.dot(start) - reach * reach
+    if (c <= 0f) return 0f
+    val a = path.dot(path)
+    val b = start.dot(path)
+    if (a < 1e-9f || b >= 0f) return null
+    val root = b * b - a * c
+    if (root < 0f) return null
+    return ((-b - sqrt(root)) / a).takeIf { it <= 1f }
+  }
+
+  /** What a pointer from [from] along [way] is on, of all that can be hit. */
+  private fun pointed(from: V3, way: V3): Piece? {
+    if (!ready) return null
+    var best: Piece? = null
+    var nearest = POINT_FAR
+    for (i in pieces.indices) {
+      val piece = pieces[i]
+      if (!hittable(piece) || time - piece.struck < AGAIN) continue
+      val along = (piece.at - from).dot(way)
+      if (along < 0.2f || along > nearest) continue
+      // Easier to hit in the air, when it is small and moving.
+      val loose = girth(piece.kind) + if (piece.resting) 0f else 0.02f + along * 0.012f
+      if ((from + way * along - piece.at).length() > loose) continue
+      if (collider?.hit(from, from + way * (along - girth(piece.kind)).coerceAtLeast(0f)) != null) continue
+      best = piece
+      nearest = along
+    }
+    return best
+  }
+
+  /** Whether a click there would hit something: see [tap]. */
+  fun canTap(from: V3, way: V3) = pointed(from, way) != null
+
+  /** A mouse clicks on something, which knocks it up into the air, and to the side away from where it was clicked. */
+  fun tap(from: V3, way: V3): Boolean {
+    val piece = pointed(from, way) ?: return false
+    val motion = piece.motion
+    if (motion.glides) {
+      strike(piece, piece.at, V3(way.x, 0f, way.z).normalized() * 6f + V3(0f, 1.5f, 0f))
+      return true
+    }
+    val up = sqrt(2 * 9.8f * motion.gravity * RISE) * (1 + motion.drag * 1.5f)
+    val off = piece.at - (from + way * (piece.at - from).dot(way))
+    val side = V3(off.x, 0f, off.z) * (1 / girth(piece.kind))
+    val push = V3(way.x, 0f, way.z) * 0.25f + side * (0.6f / max(1f, side.length()))
+    strike(piece, piece.at, push * (up * 0.5f) + V3(0f, up, 0f))
+    return true
+  }
+
+  /** Sends [piece] off at [velocity], spinning unless it was only dropped. */
+  private fun set(piece: Piece, velocity: V3, hard: Boolean) {
+    piece.velocity = velocity
+    piece.spin = V3(spread(500f), spread(500f), spread(500f)) * if (hard) 1f else 0.2f
+    // From where it starts, which everyone in a room is told, so that it curves the same for all.
+    piece.sway = sin((piece.at.x + piece.at.y * 3 + velocity.x * 5 + velocity.z) * 40)
+    if (piece.motion.glides) piece.spin = V3(0f, 0f, 0f)
+  }
+
+  /** Puts [kind] from the menu in [hand]. It stays there, however open the hand, until it grips and lets go. */
+  fun give(kind: Snack, hand: Hand) {
+    if (!ready) return
+    takeAway(hand.id)
+    val motion = Motion.of(kind)
+    repeat(motion.handful) {
+      // (Something big lies on the hand, not round it.)
+      val offset =
+          if (motion.handful == 1) V3(0f, if (kind.radius > 0.045f) kind.radius * 0.7f else 0f, 0f)
+          else V3(spread(0.03f), spread(0.02f), spread(0.03f))
+      val piece = add(kind, hand.at + offset)
+      // Side on, so that something long shows what it is.
+      piece.angles = V3(0f, (look?.let { atan2(it.x, it.z) / DEGREES } ?: 0f) + 65f, 0f)
+      hold(piece, hand, offset)
+    }
+    given[hand.id] = 0f
+  }
+
+  /** Whether hand [id] has something from the menu that it hasn't closed on yet. */
+  fun waits(id: Int) = given.containsKey(id)
+
+  /** What hand [id] holds is gone, unthrown. */
+  fun takeAway(id: Int) {
+    if (pieces.removeAll { it.hand == id }) changed = true
+    given.remove(id)
+    hidden.remove(id)
+  }
+
+  /** Whether a bare hand that closes at [at] takes hold of something, or has done already, rather than pointing. */
+  fun takes(id: Int, at: V3) = waits(id) || gripping(id) || canGrab(at, bare = true)
 
   /** What hand [id] holds, if anything. */
   fun holding(id: Int): Snack? =
@@ -404,23 +779,28 @@ class Snacks(private val random: Random = Random(11)) {
     get() = pieces.isEmpty()
 
   fun clear() {
+    changed = true
     pieces.clear()
+    given.clear()
+    hidden.clear()
   }
 
-  /** Lets go of everything held, without throwing it. */
+  /** Lets go of everything held, without throwing it. (What the menu put in a hand goes along with it.) */
   fun drop() {
-    for (piece in pieces) piece.hand = null
+    changed = true
+    for (piece in pieces) if (piece.hand?.let(::waits) != true) piece.hand = null
   }
 
   /** Moves everything on by [seconds], with the hands as they are now. */
   fun step(hands: List<Hand>, seconds: Float) {
     val dt = seconds.coerceIn(0f, 0.05f)
     time += dt
-    for (hand in hands) handle(hand)
+    for (hand in hands) handle(hand, dt)
+    if (given.isNotEmpty()) keepHidden(hands)
     // A hand that goes out of sight mid-throw, as tracked hands do, throws at the speed it last had.
     // It gets a moment to come back first: hands are often lost behind the head as they wind up.
     for (id in gripping.keys.toList()) {
-      if (hands.any { it.id == id }) continue
+      if (hands.any { it.id == id } || waits(id)) continue
       if (id in tracked && holding(id) != null && time - lost.getOrPut(id) { time } < LOST) continue
       lost.remove(id)
       opened.remove(id)
@@ -432,25 +812,46 @@ class Snacks(private val random: Random = Random(11)) {
       }
       release(id, v, aims = true)
     }
+    if (ready) for (hand in hands) hit(hand, dt)
     // One step a frame on the headset: paths are checked from end to end, so nothing slips through.
     val steps = max(1, (dt / 0.015f).toInt())
     repeat(steps) { move(dt / steps) }
     age(dt)
   }
 
-  private fun handle(hand: Hand) {
+  /** A hand with something from the menu that isn't seen takes it out of sight, and after a while away. */
+  private fun keepHidden(hands: List<Hand>) {
+    for (id in given.keys.toList()) {
+      if (hands.any { it.id == id }) {
+        if (hidden.remove(id) != null) changed = true
+      } else if (time - hidden.getOrPut(id) { changed = true; time } > AWAY) takeAway(id)
+    }
+  }
+
+  private fun handle(hand: Hand, dt: Float) {
     lost.remove(hand.id)
     if (hand.tracked) tracked += hand.id else tracked -= hand.id
     val trail = trails.getOrPut(hand.id) { ArrayDeque() }
     trail.addLast(time to hand.at)
     while (trail.size > 2 && time - trail.first().first > MEMORY) trail.removeFirst()
-    val was = gripping[hand.id] ?: false
-    if (hand.grip) {
+    var was = gripping[hand.id] ?: false
+    val open = given[hand.id]
+    var grips = hand.grip
+    if (open != null) {
+      // The press that chose it doesn't take hold as well, nor one so soon that it is the same one flickering.
+      was = false
+      if (open < SETTLED) {
+        given[hand.id] = if (grips) 0f else open + dt
+        grips = false
+      }
+      gripping[hand.id] = false
+    }
+    if (grips) {
       opened.remove(hand.id)
       gripping[hand.id] = true
       if (!was) {
         grabbed[hand.id] = time
-        grab(hand)
+        if (given.remove(hand.id) == null) grab(hand)
       } else if (hand.tracked && swung(hand.id, trail) && holding(hand.id) != null) {
         // Fingers are seen to open well after they do, so a swing that is over has thrown.
         release(hand.id, throwing(hand.id, trail), aims = true)
@@ -464,10 +865,15 @@ class Snacks(private val random: Random = Random(11)) {
         gripping[hand.id] = false
       }
     }
-    for (piece in pieces) if (piece.hand == hand.id) {
+    for (i in pieces.indices) {
+      val piece = pieces[i]
+      if (piece.hand != hand.id) continue
+      changed = true
       piece.at = hand.at + piece.grip
       piece.resting = false
       piece.still = 0f
+      val look = look
+      if (piece.motion.posed && look != null) piece.angles = V3(0f, atan2(look.x, look.z) / DEGREES, 0f)
     }
   }
 
@@ -525,51 +931,65 @@ class Snacks(private val random: Random = Random(11)) {
     val along = V3(v.x, 0f, v.z)
     if (speed < 1.2f || along.dot(ahead) < along.length() * 0.3f) return v
     val way = (along.normalized() + ahead).normalized()
+    val motion = Motion.of(kind)
     val aim = asin(look.y.coerceIn(-1f, 1f)) + 8 * DEGREES // Things fall on the way.
     var rise = max((atan2(v.y, along.length()) + aim) / 2, aim - 12 * DEGREES)
     var fast = speed * if (kind == Snack.Popcorn) 1.15f else 1.3f
+    if (motion.glides) {
+      // A wing needs little help, and stalls when it is thrown at the ceiling.
+      rise = (aim - 4 * DEGREES).coerceIn(-0.6f, 0.5f)
+      fast = fast.coerceIn(5f, motion.fastest)
+    }
     // Arms are weaker than cinemas are long: a real throw at the film gets the speed to reach it.
-    val spot = if (kind == Snack.Tomato && speed > REAL_THROW) screen?.hit(from, from + look * 60f)?.point else null
+    val spot = if (speed > REAL_THROW && motion.reaches) screen?.hit(from, from + look * 60f)?.point else null
     if (spot != null) {
       val far = V3(spot.x - from.x, 0f, spot.z - from.z).length()
       val high = spot.y - from.y
       rise = rise.coerceIn(atan2(high, far) + 6 * DEGREES, atan2(high, far) + 25 * DEGREES)
-      val climb = far * sin(rise) / cos(rise) - high
-      val needed = far / cos(rise) * sqrt(-GRAVITY.y / (2 * climb)) * (1 + far * 0.012f) // (The air slows it.)
-      fast = max(fast, min(needed, speed * 4f))
+      fast = max(fast, min(speedTo(kind, far, high, rise), speed * if (motion.drag > 0.05f) 6f else 4f))
     }
     return way * (cos(rise) * fast) + V3(0f, sin(rise) * fast, 0f)
   }
 
   /** Whether a hand at [at] would pick something up if it closed now. */
   fun canGrab(at: V3, bare: Boolean): Boolean {
-    val (basket, tub) = tray ?: return false
-    if (collider == null) return false
+    if (!ready) return false
     val more = if (bare) BARE else 1f
-    return pieces.any { loose(it) && (it.at - at).length() < REACH * more } ||
-        (at - top(basket)).length() < TRAY_REACH * more ||
-        (at - top(tub)).length() < TRAY_REACH * more
+    for (i in pieces.indices) if (within(pieces[i], at, more)) return true
+    val (basket, tub) = tray ?: return false
+    return (at - top(basket)).length() < TRAY_REACH * more || (at - top(tub)).length() < TRAY_REACH * more
   }
+
+  private fun within(piece: Piece, at: V3, more: Float) =
+      loose(piece) && (piece.at - at).length() < REACH * more + max(0f, piece.kind.radius - 0.045f)
 
   /** Whether [id] is holding on, even with nothing in it. */
   fun gripping(id: Int) = gripping[id] == true
 
-  private fun loose(piece: Piece) = piece.hand == null && !piece.remote && piece.kind != Snack.Splat
+  /** (A handful is only for whoever threw it: a friend's popcorn stays theirs.) */
+  private fun loose(piece: Piece) = piece.hand == null && (!piece.remote || piece.motion.handful == 1) && !piece.kind.isMark && piece.kind != Snack.Drop
 
   private fun grab(hand: Hand) {
-    val (basket, tub) = tray ?: return
-    if (collider == null) return
+    if (!ready) return
     val more = if (hand.bare) BARE else 1f
     // Something already lying there comes first, then the tray.
-    val near = pieces.filter { loose(it) && (it.at - hand.at).length() < REACH * more }
-    val tomato = near.filter { it.kind == Snack.Tomato }.minByOrNull { (it.at - hand.at).length() }
+    val near = pieces.filter { within(it, hand.at, more) }
+    val one = near.filter { it.motion.handful == 1 }.minByOrNull { (it.at - hand.at).length() }
+    val (basket, tub) = tray ?: (null to null)
     when {
-      tomato != null -> hold(tomato, hand, V3(0f, 0f, 0f))
+      one != null -> {
+        // The others don't go on seeing it where it was.
+        one.origin?.let { onThrow?.invoke(listOf(Thrown(one.kind, it.at, it.velocity, gone = true))) }
+        one.origin = null
+        one.before = null
+        one.remote = false
+        hold(one, hand, V3(0f, 0f, 0f))
+      }
       near.isNotEmpty() -> near.take(HANDFUL).forEach { hold(it, hand, it.at - hand.at) }
-      (hand.at - top(basket)).length() < TRAY_REACH * more -> {
+      basket != null && (hand.at - top(basket)).length() < TRAY_REACH * more -> {
         hold(add(Snack.Tomato, hand.at), hand, V3(0f, 0f, 0f))
       }
-      (hand.at - top(tub)).length() < TRAY_REACH * more -> {
+      tub != null && (hand.at - top(tub)).length() < TRAY_REACH * more -> {
         repeat(HANDFUL) {
           val offset = V3(spread(0.03f), spread(0.02f), spread(0.03f))
           hold(add(Snack.Popcorn, hand.at + offset), hand, offset)
@@ -599,11 +1019,29 @@ class Snacks(private val random: Random = Random(11)) {
     return piece
   }
 
-  /** Too many slow the headset down, so the oldest go first. */
+  /** Too many slow the headset down, so the oldest go first: of their own kind, and then of all. */
   private fun trim(kind: Snack) {
-    val limit = if (kind == Snack.Popcorn) MAX_POPCORN else if (kind == Snack.Tomato) MAX_TOMATOES else MAX_SPLATS
-    val same = pieces.filter { it.kind == kind && it.hand == null }
-    if (same.size > limit) pieces.removeAll(same.sortedByDescending { it.age }.take(same.size - limit).toSet())
+    changed = true
+    val marks = kind.isMark
+    var same = 0
+    var all = 0
+    for (i in pieces.indices) {
+      val piece = pieces[i]
+      if (piece.hand != null) continue
+      all++
+      if (if (marks) piece.kind.isMark else piece.kind == kind) same++
+    }
+    val limit = if (marks) MAX_SPLATS else Motion.of(kind).most
+    repeat(same - limit) { removeOldest { if (marks) it.isMark else it == kind } }
+    repeat(all - max(0, same - limit) - MAX_ALL) { removeOldest { true } }
+  }
+
+  private inline fun removeOldest(which: (Snack) -> Boolean) {
+    var oldest = -1
+    for (i in pieces.indices) {
+      if (pieces[i].hand == null && which(pieces[i].kind) && (oldest < 0 || pieces[i].age > pieces[oldest].age)) oldest = i
+    }
+    if (oldest >= 0) pieces.removeAt(oldest)
   }
 
   /**
@@ -611,7 +1049,8 @@ class Snacks(private val random: Random = Random(11)) {
    * flick a hand would add is taken off, so things leave at [velocity].
    */
   fun fling(id: Int, velocity: V3) {
-    val boost = if (holding(id) == Snack.Popcorn) 1.1f else 1.25f
+    val boost = holding(id)?.let { Motion.of(it).boost } ?: 1f
+    given.remove(id)
     release(id, velocity * (1 / boost))
   }
 
@@ -623,87 +1062,248 @@ class Snacks(private val random: Random = Random(11)) {
       piece.hand = null
       piece.thrownFrom = piece.at
       // A flick sends things further than the hand alone would.
-      val boost = if (piece.kind == Snack.Popcorn) 1.1f else 1.25f
-      val scatter = if (piece.kind == Snack.Popcorn) velocity.length() * 0.12f else 0f
+      val boost = piece.motion.boost
+      val scatter = velocity.length() * piece.motion.scatter
       val v = if (aims) aimed(velocity * boost, piece.kind, piece.at) else velocity * boost
-      piece.velocity = v + V3(spread(scatter), spread(scatter), spread(scatter))
-      piece.spin = V3(spread(500f), spread(500f), spread(500f)) * if (velocity.length() > 1f) 1f else 0.2f
-      thrown += Thrown(piece.kind, piece.at, piece.velocity)
+      set(piece, v + V3(spread(scatter), spread(scatter), spread(scatter)), velocity.length() > 1f)
+      piece.struck = time + LEAVES // (It is still in that hand for a moment.)
+      piece.told = time
+      thrown += Thrown(piece.kind, piece.at, piece.velocity).also { piece.origin = it }
     }
-    if (thrown.isNotEmpty()) onThrow?.invoke(thrown)
-    trim(Snack.Popcorn)
-    trim(Snack.Tomato)
+    if (thrown.isEmpty()) return
+    lastThrow = velocity.length()
+    onThrow?.invoke(thrown)
+    trim(thrown[0].kind)
   }
 
   private fun move(dt: Float) {
-    val collider = collider ?: return
-    val splats = ArrayList<Piece>()
-    for (piece in pieces) {
-      if (piece.hand != null || piece.resting || piece.kind == Snack.Splat) continue
-      val v = piece.velocity
-      // Popcorn is light, so the air slows it a lot.
-      val drag = if (piece.kind == Snack.Popcorn) 0.9f else 0.02f
-      val speed = v.length()
+    if (!ready) return
+    var broken: ArrayList<Piece>? = null
+    for (i in pieces.indices) {
+      val piece = pieces[i]
+      if (piece.hand != null || piece.resting || piece.kind.isMark) continue
+      changed = true
+      val motion = piece.motion
+      if (motion.rolls) {
+        roll(piece, dt)
+        continue
+      }
       // Worked out so that it slows things down however fast they go, and never flips them round.
-      var next = (v + GRAVITY * dt) * (1 / (1 + drag * speed * dt))
+      var next = flown(piece, dt)
       val from = piece.at
       var to = from + next * dt
-      val hitScreen = screen?.hit(from, to)
-      val hitRoom = collider.hit(from, to + next.normalized() * piece.kind.radius)
-      val contact = listOfNotNull(hitScreen, hitRoom).minByOrNull { it.along }
+      val ahead = to + next.normalized() * piece.kind.radius
+      val hitScreen = screen?.hit(from, ahead)
+      val hitRoom = collider.let { if (it != null) it.hit(from, ahead) else hitFloor(from, ahead) }
+      val contact = if (hitRoom == null || (hitScreen != null && hitScreen.along <= hitRoom.along)) hitScreen else hitRoom
       if (contact != null) {
         val n = contact.normal
         val into = -next.dot(n)
-        if (piece.kind == Snack.Tomato && into > SPLAT_SPEED) {
-          splats += piece
-          // Clear of the surface, so the two never fight over which is in front.
-          piece.at = contact.point + n * if (contact === hitScreen) SCREEN_GAP else 0.012f
-          piece.facing = n
-          // Bigger on the film the further it went, or it would be a dot from the seats.
-          piece.size = if (contact === hitScreen) (1f + (piece.at - piece.thrownFrom).length() / 5f).coerceAtMost(4f) else 1.5f
+        if (piece.kind == Snack.Drop) {
+          piece.age = Float.MAX_VALUE
           continue
         }
-        val bounce = if (piece.kind == Snack.Popcorn) 0.35f else 0.25f
+        if (motion.mark != null && into > motion.breaks) {
+          broken = (broken ?: ArrayList()).also { it += piece }
+          piece.onScreen = contact === hitScreen
+          // Clear of the surface, so the two never fight over which is in front.
+          piece.at = contact.point + n * if (piece.onScreen) SCREEN_GAP else 0.012f
+          piece.facing = n
+          piece.velocity = next
+          // Bigger on the film the further it went, or it would be a dot from the seats.
+          piece.size =
+              if (piece.onScreen) ((1f + (piece.at - piece.thrownFrom).length() / 5f) * sqrt(motion.markSize)).coerceAtMost(4f)
+              else 1.5f * motion.markSize
+          continue
+        }
         val normal = n * next.dot(n)
         val along = next - normal
-        next = along * 0.7f - normal * bounce
+        // (A ball that hardly bounces any more lies still.)
+        next = along * motion.slide - normal * if (into < 0.5f && motion.bounce > 0.4f) 0f else motion.bounce
         to = contact.point + n * piece.kind.radius
         piece.spin = piece.spin * 0.6f
+        if (motion.posed) settle(piece, 0.3f)
       }
       piece.velocity = next
       piece.at = to
-      piece.angles = piece.angles + piece.spin * dt
+      if (motion.glides && next.length() > 0.5f) {
+        val bank = piece.sway * sin(piece.age * 1.3f + piece.sway * 3) * -35f
+        piece.angles = V3(asin((next.y / next.length()).coerceIn(-1f, 1f)) / DEGREES, atan2(next.x, next.z) / DEGREES, bank)
+      } else piece.angles = piece.angles + piece.spin * dt
       // At rest once it has hardly moved for a moment.
-      if (next.length() < 0.12f) piece.still += dt else piece.still = 0f
+      if (next.length() < 0.12f) {
+        piece.still += dt
+        if (motion.posed) settle(piece, 0.12f)
+      } else piece.still = 0f
       if (piece.still > 0.4f) {
         piece.resting = true
         piece.velocity = V3(0f, 0f, 0f)
+        if (motion.posed || motion.flutters) piece.angles = V3(0f, piece.angles.y, 0f)
       }
       if (piece.at.y < -20f) piece.age = Float.MAX_VALUE
     }
-    for (piece in splats) {
-      pieces.remove(piece)
-      val splat = add(Snack.Splat, piece.at)
-      splat.facing = piece.facing
-      splat.size = piece.size
-      splat.angles = V3(0f, 0f, random.nextFloat() * 360f)
+    broken?.forEach(::burst)
+  }
+
+  /** Moves a ball. It touches things with all of its round side, bounces off them, and rolls along what it lies on. */
+  private fun roll(piece: Piece, dt: Float) {
+    val radius = piece.kind.radius
+    val from = piece.at
+    var next = flown(piece, dt)
+    var to = from + next * dt
+
+    fun meet(point: V3, n: V3) {
+      // Moved straight out, so that it neither sinks in nor jumps ahead.
+      to = to + n * (radius - (to - point).dot(n)).coerceAtLeast(0f)
+      val into = -next.dot(n)
+      if (into < 0) return
+      val bounces = into >= LANDS
+      var along = next + n * into
+      val speed = along.length()
+      along =
+          if (bounces) along * piece.motion.slide
+          else along * (if (speed < 1e-4f) 0f else (1 - ROLL_SLOWS * dt / speed).coerceAtLeast(0f))
+      next = along + n * if (bounces) into * piece.motion.bounce else 0f
+      // Turning as fast as it moves along. One bounce only gets it some of the way there.
+      piece.spin = piece.spin + (n.cross(along) * (1 / (radius * DEGREES)) - piece.spin) * if (bounces) 0.6f else min(1f, 15 * dt)
+    }
+
+    screen?.hit(from, to + next.normalized() * radius)?.let { meet(it.point, it.normal) }
+    val room = collider
+    if (room == null) {
+      val level = floor
+      if (level != null && from.y >= level && to.y < level + radius) meet(V3(to.x, level, to.z), V3(0f, 1f, 0f))
+    } else {
+      // Its middle must never get through, however fast it is.
+      room.hit(from, to)?.let {
+        to = it.point
+        meet(it.point, it.normal)
+      }
+      // In a corner it touches more than one thing.
+      for (i in 0 until 3) {
+        val contact = room.touch(to, radius) ?: break
+        meet(contact.point, contact.normal)
+      }
+      // Pushed out of one thing and into another, it stays where it was.
+      if (room.hit(from, to) != null) {
+        to = from
+        next = next * 0.5f
+      }
+    }
+    piece.velocity = next
+    piece.at = to
+    turn(piece, dt)
+    if (next.length() < 0.12f) piece.still += dt else piece.still = 0f
+    if (piece.still > 0.4f) {
+      piece.resting = true
+      piece.velocity = V3(0f, 0f, 0f)
+    }
+    if (piece.at.y < -20f) piece.age = Float.MAX_VALUE
+  }
+
+  /** Turns a ball about its spin, which way round it is already making no difference. */
+  private fun turn(piece: Piece, dt: Float) {
+    val angle = piece.spin.length() * DEGREES * dt
+    if (angle < 1e-6f) return
+    val axis = piece.spin.normalized()
+    fun turned(v: V3) = v * cos(angle) + axis.cross(v) * sin(angle) + axis * (axis.dot(v) * (1 - cos(angle)))
+    val shown = Shown(piece.kind, piece.at, piece.angles.y, piece.angles.x, piece.angles.z)
+    val right = turned(shown.turn(V3(1f, 0f, 0f)))
+    val up = turned(shown.turn(V3(0f, 1f, 0f)))
+    val ahead = turned(shown.turn(V3(0f, 0f, 1f)))
+    piece.angles =
+        V3(asin(ahead.y.coerceIn(-1f, 1f)) / DEGREES, atan2(ahead.x, ahead.z) / DEGREES, atan2(right.y, up.y) / DEGREES)
+  }
+
+  /** How fast [piece] goes after another [dt] seconds in the air. */
+  private fun flown(piece: Piece, dt: Float): V3 {
+    val v = piece.velocity
+    val motion = piece.motion
+    val slowed = 1 / (1 + motion.drag * v.length() * dt)
+    if (motion.glides) {
+      // The faster, the more its wings carry it, down to a slow sinking. Slow, it drops its nose.
+      val lift = min(1f, (v.x * v.x + v.z * v.z) / 16f)
+      val turn = piece.sway * sin(piece.age * 1.3f + piece.sway * 3) * 0.35f * lift * dt
+      val y = v.y + (-0.6f - v.y) * lift * min(1f, 1.6f * dt) - 9.8f * (1 - lift) * dt
+      return V3((v.x + v.z * turn) * slowed, y * slowed, (v.z - v.x * turn) * slowed)
+    }
+    var x = v.x
+    var z = v.z
+    if (motion.flutters) {
+      x += sin(piece.age * 7 + piece.sway * 9) * 4f * dt
+      z += cos(piece.age * 6 + piece.sway * 7) * 4f * dt
+    }
+    return V3(x * slowed, (v.y - 9.8f * motion.gravity * dt) * slowed, z * slowed)
+  }
+
+  /** Turns [piece] a [share] of the way to upright, the short way round. */
+  private fun settle(piece: Piece, share: Float) {
+    fun near(angle: Float) = ((angle % 360 + 540) % 360 - 180) * (1 - share)
+    piece.angles = V3(near(piece.angles.x), piece.angles.y, near(piece.angles.z))
+    piece.spin = V3(0f, piece.spin.y * (1 - share), 0f)
+  }
+
+  /** The floor of a place with nothing in it. */
+  private fun hitFloor(from: V3, to: V3): Contact? {
+    val level = floor ?: return null
+    if (from.y < level || to.y >= level) return null
+    val along = (from.y - level) / (from.y - to.y)
+    return Contact(from + (to - from) * along, V3(0f, 1f, 0f), along)
+  }
+
+  /** A mark where [piece] was, and what flies off it. */
+  private fun burst(piece: Piece) {
+    pieces.remove(piece)
+    val kind = piece.motion.mark ?: return
+    val mark = add(kind, piece.at)
+    mark.facing = piece.facing
+    mark.size = piece.size
+    mark.onScreen = piece.onScreen
+    mark.angles = V3(0f, 0f, random.nextFloat() * 360f)
+    val n = piece.facing
+    val back = piece.velocity - n * (1.35f * piece.velocity.dot(n))
+    repeat(piece.motion.drops) {
+      val drop = add(Snack.Drop, piece.at + n * 0.03f)
+      drop.velocity = back * 0.25f + n * (0.8f + random.nextFloat()) + V3(spread(1.6f), spread(1.6f) + 0.6f, spread(1.6f))
     }
   }
 
   private fun age(dt: Float) {
-    for (piece in pieces) if (piece.hand == null) piece.age += dt
-    pieces.removeAll {
-      it.hand == null &&
-          it.age >
-              when (it.kind) {
-                Snack.Splat -> SPLAT_LIFE
-                Snack.Tomato -> 90f
-                else -> 120f
-              }
+    var i = 0
+    while (i < pieces.size) {
+      val piece = pieces[i]
+      if (piece.hand == null) {
+        piece.age += dt
+        if (piece.kind.isMark) {
+          if (piece.age > piece.motion.life - FADE) changed = true
+          // Cream is slow to stay put.
+          if (piece.kind == Snack.Cream && piece.onScreen && piece.age < 6f) {
+            piece.at = piece.at + V3(0f, -0.02f * piece.size * dt, 0f)
+            changed = true
+          }
+        }
+        if (piece.age > piece.motion.life) {
+          pieces.removeAt(i)
+          changed = true
+          continue
+        }
+      }
+      i++
     }
   }
 
-  /** Everything to draw this frame. */
+  private var drawn: List<Figure> = emptyList()
+
+  /** Everything to draw this frame. The same list as before while nothing has moved. */
+  fun figures(): List<Figure> {
+    if (changed) {
+      changed = false
+      drawn = if (on) shown().map(Figure::of) else emptyList()
+    }
+    return drawn
+  }
+
+  /** Everything there is this frame. */
   fun shown(): List<Shown> {
     val list = ArrayList<Shown>(pieces.size + 2)
     tray?.let {
@@ -711,12 +1311,13 @@ class Snacks(private val random: Random = Random(11)) {
       list += it.second
     }
     for (piece in pieces) {
+      if (piece.hand?.let(hidden::containsKey) == true) continue
       list +=
-          if (piece.kind == Snack.Splat) {
+          if (piece.kind.isMark) {
             val n = piece.facing
-            val fade = ((SPLAT_LIFE - piece.age) / 2f).coerceIn(0.05f, 1f)
+            val fade = ((piece.motion.life - piece.age) / FADE).coerceIn(0.05f, 1f)
             Shown(
-                Snack.Splat, piece.at,
+                piece.kind, piece.at,
                 atan2(n.x, n.z) / DEGREES, asin(n.y.coerceIn(-1f, 1f)) / DEGREES, piece.angles.z,
                 fade * piece.size,
             )
@@ -743,14 +1344,63 @@ class Snacks(private val random: Random = Random(11)) {
     /** How much further a bare hand reaches. Only a little: a pinch beside the armrest is for pointing. */
     private const val BARE = 1.1f
     private const val HANDFUL = 7
-    /** Faster than a fall from the armrest, slower than any real throw. */
-    private const val SPLAT_SPEED = 4.2f
-    private const val SPLAT_LIFE = 12f
+    /** How big a hand is that hits something, in metres, and the fastest it sends anything. */
+    private const val PALM = 0.08f
+    private const val MAX_HIT = 12f
+    /** How soon the same thing can be hit again, in seconds, and how much later once it is let go of. */
+    private const val AGAIN = 0.15f
+    private const val LEAVES = 0.15f
+    /** How high a click knocks something, about, and how far off that works, in metres. */
+    private const val RISE = 1.6f
+    private const val POINT_FAR = 30f
+    /** How long a mark takes to shrink away, in seconds. */
+    private const val FADE = 2f
+    /** How long a hand must be open, after the menu put something in it, before closing takes hold of that. */
+    private const val SETTLED = 0.15f
+    /** How long something the menu gave waits for its hand to be seen again. */
+    private const val AWAY = 8f
     /** In front of the film, so the splat is never behind it or touching it. */
     const val SCREEN_GAP = 0.06f
+
+    /** How fast [kind] must leave, [rise] radians up, to pass [high] metres up at [far] metres away: at most [Motion.fastest]. */
+    private fun speedTo(kind: Snack, far: Float, high: Float, rise: Float): Float {
+      val motion = Motion.of(kind)
+      fun reaches(speed: Float): Boolean {
+        var v = V3(0f, sin(rise), cos(rise)) * speed
+        var at = V3(0f, 0f, 0f)
+        repeat(400) {
+          v = (v + GRAVITY * (motion.gravity * 0.0125f)) * (1 / (1 + motion.drag * v.length() * 0.0125f))
+          at += v * 0.0125f
+          if (at.z >= far) return at.y >= high
+          if (v.y < 0f && at.y < high) return false
+        }
+        return false
+      }
+      var low = 0f
+      var top = motion.fastest
+      repeat(12) { ((low + top) / 2).let { if (reaches(it)) top = it else low = it } }
+      return top
+    }
+
+    /** How to throw [kind] from [from] so that it lands on [target], or falls short of it when that is too far. */
+    fun lob(kind: Snack, from: V3, target: V3): V3 {
+      val way = V3(target.x - from.x, 0f, target.z - from.z)
+      val far = way.length()
+      if (far < 0.3f) return (target - from).normalized() * 3f
+      val high = target.y - from.y
+      val motion = Motion.of(kind)
+      // Straight at it, but for what a wing sinks on the way; and scraps of paper go nowhere much.
+      val rise =
+          if (motion.glides) atan2(high + far * 0.05f, far).coerceIn(-1f, 0.7f)
+          else (atan2(high, far) + 14 * DEGREES).coerceAtMost(80 * DEGREES)
+      val speed = if (motion.reaches) speedTo(kind, far, high, rise) else motion.fastest
+      return way.normalized() * (cos(rise) * speed) + V3(0f, sin(rise) * speed, 0f)
+    }
     const val MAX_TOMATOES = 14
     const val MAX_POPCORN = 150
     const val MAX_SPLATS = 24
+    /** Of everything together: no more than tomatoes and popcorn alone could come to. */
+    const val MAX_ALL = 185
 
     /** The basket and tub on the armrests of chair [index], or null where there are none. */
     fun tray(settings: CinemaSettings): Pair<Shown, Shown>? {
@@ -763,7 +1413,8 @@ class Snacks(private val random: Random = Random(11)) {
         val x = rest.x * side
         val c = cos(yaw)
         val s = sin(yaw)
-        return floor + V3(x * c + rest.z * s, rest.y, rest.z * c - x * s)
+        // Just clear of what it stands on, which would flicker through its foot.
+        return floor + V3(x * c + rest.z * s, rest.y + 0.004f, rest.z * c - x * s)
       }
       val facing = CinemaLayout.facing(settings)
       return Shown(Snack.Basket, at(-1f), facing, 0f, 0f) to Shown(Snack.Tub, at(1f), facing, 0f, 0f)

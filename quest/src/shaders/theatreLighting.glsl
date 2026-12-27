@@ -2,7 +2,7 @@
 
 // Same order as the Surface enum in Mesh.kt. The last number is gloss: how strongly the surface
 // mirrors the screen. Above 1 it is a metal, which tints its reflections.
-const int SURFACES = 63;
+const int SURFACES = 66;
 const vec4 PALETTE[SURFACES] = vec4[SURFACES](
     vec4(0.060, 0.030, 0.034, 0.00), // Carpet
     vec4(0.060, 0.046, 0.050, 0.00), // Wall
@@ -66,7 +66,10 @@ const vec4 PALETTE[SURFACES] = vec4[SURFACES](
     vec4(0.200, 0.300, 0.500, 0.00), // Earth
     vec4(0.200, 0.300, 0.500, 0.00), // EarthFar
     vec4(0.235, 0.228, 0.215, 0.00), // Regolith
-    vec4(0.030, 0.062, 0.210, 0.60)  // Solar
+    vec4(0.030, 0.062, 0.210, 0.60), // Solar
+    vec4(0.330, 0.185, 0.085, 1.42), // Bronze
+    vec4(0.026, 0.034, 0.035, 0.62), // Slate
+    vec4(0.018, 0.046, 0.048, 0.00)  // Scallop
 );
 
 #ifndef STORED_FILM
@@ -131,6 +134,8 @@ vec4 weave(int kind) {
   if (kind == 46) return vec4(vec3(140.0), 0.3);
   if (kind == 49) return vec4(260.0, 190.0, 260.0, 0.22);
   if (kind == 50) return vec4(24.0, 2.6, 48.0, 0.30);
+  if (kind == 64) return vec4(vec3(90.0), 0.10);
+  if (kind == 65) return vec4(vec3(140.0), 0.45);
   return vec4(0.0);
 }
 
@@ -187,9 +192,31 @@ vec3 earth(vec3 p, float size, float near) {
 }
 
 // Fades out with distance, before it could shimmer. toEye: direction to the viewer.
+// UNDER_WATER is set for the Deep sea place alone, which has materials of its own and none of the others' patterns. On a
+// Quest every pixel pays for all the patterns a shader holds, also for those it doesn't show: about 2.5 ms a frame there.
 vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away, vec3 toEye) {
   if (weave.w == 0.0) return albedo;
   vec3 scale = weave.xyz;
+  if (kind == 49) albedo *= 0.84 + 0.32 * noise(p * vec3(11.0, 1.5, 11.0)); // Pile brushed downwards.
+#ifdef UNDER_WATER
+  if (kind == 64 && away < 16.0) {
+    // Pale veins where two slow waves of grain meet.
+    float vein = abs(noise(p * 1.9 + 3.0) + 0.5 * noise(p * 4.3 + 11.0) - 0.75);
+    albedo += vec3(0.030, 0.038, 0.036) * (1.0 - smoothstep(0.0, 0.035 + away * 0.002, vein)) * (1.0 - smoothstep(6.0, 16.0, away));
+  }
+  if (kind == 65 && away < 15.0) {
+    // Rows of shells, each half behind the next, with three ribs of gold thread.
+    const float SHELL = 0.23;
+    float row = floor(p.z / SHELL);
+    float up = p.z - row * SHELL;
+    float across = (fract(p.x / (2.0 * SHELL) + 0.5 * mod(row, 2.0)) - 0.5) * 2.0 * SHELL;
+    float r = length(vec2(across, up));
+    if (r > SHELL) r = length(vec2(SHELL - abs(across), up - SHELL));
+    float rib = abs(fract(r / SHELL * 3.0) - 0.5) * SHELL / 3.0;
+    float line = seam(SHELL / 6.0 - rib, 0.0045, away);
+    albedo = mix(albedo * (0.8 + 0.45 * r / SHELL), vec3(0.150, 0.088, 0.032), line * 0.75 * (1.0 - smoothstep(7.0, 15.0, away)));
+  }
+#else
   if (kind == 59) p = vec3(dot(p, vec3(0.990, 0.140, 0.0)), 0.0, dot(p, vec3(0.104, -0.738, -0.666)));
   if (kind == 60) p = vec3(dot(p, vec3(0.835, 0.0, 0.551)), 0.0, dot(p, vec3(-0.209, -0.926, 0.317)));
   if (kind == 59 || kind == 60) return earth(p, weave.x, clamp((away - weave.y) / (weave.z - weave.y), 0.0, 1.0));
@@ -208,7 +235,6 @@ vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away, vec3 toEye)
     ring += 1.0 - smoothstep(0.08, 0.11, r);
     albedo = mix(albedo, vec3(0.30, 0.16, 0.05), 0.7 * ring * (1.0 - smoothstep(5.0, 14.0, away)));
   }
-  if (kind == 49) albedo *= 0.84 + 0.32 * noise(p * vec3(11.0, 1.5, 11.0)); // Pile brushed downwards.
   if (kind == 50) albedo *= slats(p, away, toEye);
   if (kind == 52) {
     // A lattice of pointed ovals with a flower in each, woven a little brighter than the silk round them.
@@ -252,6 +278,7 @@ vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away, vec3 toEye)
     float tone = 0.7 + 0.6 * noise(vec3(brick * 5.0, 0.0, row * 11.0));
     albedo *= mix(tone * (1.0 - 0.6 * seam(off, 0.008, away)), 0.93, smoothstep(9.0, 26.0, away));
   }
+#endif
   float fade = weave.w * (1.0 - smoothstep(0.25, 0.9, away * max(scale.x, scale.z) * 0.0016));
   if (fade < 0.01) return albedo;
   return albedo * (1.0 + fade * (noise(p * scale) - 0.5) * 2.0);
@@ -343,6 +370,14 @@ vec3 reflections(
   // Corners that face away only show at the rim, where a full reflection would flash.
   return tint * gloss * result * smoothstep(-0.3, 0.05, dot(normal, toEye));
 }
+
+// Whether a surface shows a picture sharp enough to need its reflections worked out for every pixel. Rough bronze doesn't.
+#ifdef UNDER_WATER
+// Only a dial and a few knobs could: not worth what the working out costs every other pixel.
+bool mirrors(vec4 paint) { return false; }
+#else
+bool mirrors(vec4 paint) { return paint.a > 1.0 ? paint.a > 1.5 : paint.a >= 0.7; }
+#endif
 
 // Metals show less of their own colour.
 vec3 metalLight(vec4 paint, vec3 light) { return light * (paint.a > 1.0 ? 0.45 : 1.0); }

@@ -8,11 +8,14 @@ import app.stormlight.cinema.V3
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.PlainView
+import app.stormlight.cinema.SidePush
 import app.stormlight.ui.ViewMode
 import app.stormlight.party.Head
 import app.stormlight.party.RoomMode
 import app.stormlight.party.Together
 import app.stormlight.cinema.Hand
+import app.stormlight.cinema.ChosenFinale
+import app.stormlight.cinema.Snacks
 import app.stormlight.AppModel
 import app.stormlight.Route
 import app.stormlight.plex.MediaItem
@@ -75,6 +78,13 @@ class Options(args: Array<String>) {
    * play over whatever the PC's owner is doing. "--sound on" lets a test be heard, "off" mutes any run.
    */
   val silent = values["--sound"] == "off" || values["--sound"] != "on" && (script != null || values["--account"] != null)
+
+  /**
+   * Where a test's stand-in for Discord listens (desktop's FakeDiscord). A test without one has no Discord at all, so
+   * that what it plays never shows on the PC owner's profile.
+   */
+  val discord = values["--discord"]
+  val discordOff = discord == null && (script != null || values["--account"] != null)
 
   /** Started from the tray, which passes rooms on itself. */
   val tray = values["--tray"] == "true"
@@ -477,6 +487,7 @@ class MainWindow(private val options: Options) {
     app.hints =
         if (!hintsShown) null
         else app.hintsCard.fitting(width, height)?.also { it.board = hintsBoard(it.panel, height, plain) }
+    app.flatView = flatView(width, height, plain)
     app.updateBoards(stage)
     val ray =
         if (plain != null) {
@@ -488,16 +499,19 @@ class MainWindow(private val options: Options) {
         scriptDrag || glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS
     // A middle-drag that starts on the menu or the player bar moves that, not the screen; and so
     // does a plain drag of the bar under it.
-    val panelMoving = app.movePanel(ray, dragging, mouseDown() && !app.mouseBusy)
+    val panelMoving = app.movePanel(ray, dragging, mouseDown() && !app.mouseBusy, scroll * 0.03f, seconds)
+    // The wheel resizes a panel whose bar is held, and does nothing else then. (A middle click that did isn't one.)
+    if (app.wheelSizes && scroll != 0f) middleDragged += 100.0
+    if (app.wheelSizes || app.overGrabBar) scroll = 0f
     val onGrabBar = app.onGrabBar
-    val moving = app.moveScreen(ray.direction.takeIf { dragging && !panelMoving }, -scroll * 0.03f)
+    val moving = app.moveScreen(ray.direction.takeIf { dragging && !panelMoving }, scroll * 0.03f)
     val onPanel = app.pointable.any { it.board?.hit(ray)?.inside == true }
     val mouseHands = if (plain != null) emptyList() else app.mouseHands(ray, mouseDown(), onPanel || onGrabBar)
-    // The wheel resizes a floating screen, unless it's over a menu, which it scrolls.
-    val wheelGrows = !moving && !onPanel && scroll != 0f && app.growScreen(-scroll * 0.03f)
+    // The wheel resizes a floating screen (up pushes it away, down brings it in), unless it's over a menu, which it scrolls.
+    val wheelGrows = !moving && !onPanel && scroll != 0f && app.growScreen(scroll * 0.03f)
     // A left click is for buttons and seats only: the player bar is the middle button's.
     // With just the film, a click on it brings the bar up as well, as in any video player.
-    app.point(ray, mouseDown() && !panelMoving && !app.mouseBusy && mouseHands.isEmpty(), if (moving || wheelGrows) 0f else scroll, wakes = plain != null)
+    app.point(ray, mouseDown() && !panelMoving && !app.mouseBusy, if (moving || wheelGrows) 0f else scroll, wakes = plain != null)
     val hand = plain == null && (app.mouseOnSnacks || app.mouseBusy || onGrabBar)
     if (hand != cursorIsHand) {
       cursorIsHand = hand
@@ -508,11 +522,16 @@ class MainWindow(private val options: Options) {
     // A test's hands are drawn as controllers, pointing the way the view looks.
     stage.controllers = scriptHands.map { Ray(Vector3f(it.at.x, it.at.y, it.at.z), Vector3f(ray.direction)) }
     app.updateSnacks(stage, hands, seconds)
+    scriptFinale?.let {
+      it.step(seconds, stage.collider)
+      stage.snacks += it.figures()
+    }
     app.updatePeople(windowHead(), hands)
     stage.marked = app.marked
           stage.aim = app.aim
           stage.handle = maxOf(app.handle, scriptHandle)
-    stage.grabBars = app.grabBars
+    // They are drawn over everything, so not while the controls card is up: they would show through it.
+    stage.grabBars = if (app.hints == null) app.grabBars else emptyList()
     scroll = 0f
 
     if (target?.width != width || target?.height != height) {
@@ -528,7 +547,7 @@ class MainWindow(private val options: Options) {
         else Matrix4f().rotateX(-pitch).rotateY(yaw + stage.facing).translate(-eye.x, -eye.y, eye.z)
     target!!.begin()
     // The first is drawn last, so the menu shows through the card's round corners.
-    stage.draw(projection, view, true, listOfNotNull(app.hints) + app.boards, emptyList())
+    stage.draw(projection, view, true, listOfNotNull(app.hints, app.tip.takeIf { it.board != null }) + app.boards, emptyList())
     target!!.resolveTo(framebuffer)
     glDisable(GL_FRAMEBUFFER_SRGB)
     blit(framebuffer, 0, width, height)
@@ -572,13 +591,21 @@ class MainWindow(private val options: Options) {
     return Head(V3(eye.x, eye.y, eye.z), V3(forward.x, forward.y, forward.z), V3(up.x, up.y, up.z))
   }
 
-  /** W A S D and the number pad's arrows turn the view, unless typing. */
+  private val arrows = SidePush()
+
+  /**
+   * W A S D, the arrows and the number pad's turn the view, unless typing. While the player bar is open, the left and
+   * right arrows skip in the film or song instead.
+   */
   private fun keyLook(seconds: Float) {
     if (typing()) return
     fun held(vararg keys: Int) = keys.any { glfwGetKey(window, it) == GLFW_PRESS }
     val turn = 1.6f * seconds
-    if (held(GLFW_KEY_A, GLFW_KEY_LEFT, GLFW_KEY_KP_4)) yaw -= turn
-    if (held(GLFW_KEY_D, GLFW_KEY_RIGHT, GLFW_KEY_KP_6)) yaw += turn
+    val way = (if (held(GLFW_KEY_RIGHT)) 1 else 0) - (if (held(GLFW_KEY_LEFT)) 1 else 0)
+    if (arrows.push(way, app.barOpen, System.nanoTime() / 1_000_000) == SidePush.Does.Skip) app.skip(way)
+    if (held(GLFW_KEY_A, GLFW_KEY_KP_4)) yaw -= turn
+    if (held(GLFW_KEY_D, GLFW_KEY_KP_6)) yaw += turn
+    if (!arrows.skips) yaw += way * turn
     if (held(GLFW_KEY_W, GLFW_KEY_UP, GLFW_KEY_KP_8)) pitch = (pitch + turn).coerceIn(-1.5f, 1.5f)
     if (held(GLFW_KEY_S, GLFW_KEY_DOWN, GLFW_KEY_KP_2)) pitch = (pitch - turn).coerceIn(-1.5f, 1.5f)
   }
@@ -617,6 +644,19 @@ class MainWindow(private val options: Options) {
     return Board(centre, across, tall, -pitch, turn)
   }
 
+  /** Where the window looks from and how much it takes in, for the panels to fit in. */
+  private fun flatView(width: Int, height: Int, plain: PlainView?): App.FlatView {
+    val tan = plain?.tan ?: tan(FOV / 2)
+    if (plain != null) {
+      val eye = Vector3f(plain.eye.x, plain.eye.y, plain.eye.z)
+      return App.FlatView(eye, Vector3f(0f, 0f, 1f), Vector3f(0f, 1f, 0f), tan, tan * width / height, height)
+    }
+    val turn = yaw + stage.facing
+    val forward = Vector3f(0f, 0f, 1f).rotateX(-pitch).rotateY(turn)
+    val up = Vector3f(0f, 1f, 0f).rotateX(-pitch).rotateY(turn)
+    return App.FlatView(Vector3f(stage.eye).add(scriptStep), forward, up, tan, tan * width / height, height)
+  }
+
   private fun toggleFullScreen() {
     val old = windowed
     if (old != null) {
@@ -642,16 +682,16 @@ class MainWindow(private val options: Options) {
   // ---- Keyboard ----
 
   private fun searching() =
-      !app.barMode && app.model.browse.value.route is Route.Search
+      app.music.menuOpen && app.model.browse.value.route is Route.Search
 
   /** StormAmp's search is open in the menu: the keyboard types there. */
   private fun inMusic() = app.musicTyping
 
   /** A server is being added in Files: the keyboard types in its form. */
-  private fun inFiles() = !app.barMode && app.files.typing
+  private fun inFiles() = app.music.menuOpen && app.files.typing
 
   /** A PIN is asked for: its digits can be typed. */
-  private fun inPin() = !app.barMode && (app.model.browse.value.route as? Route.Who)?.asking != null
+  private fun inPin() = app.music.menuOpen && (app.model.browse.value.route as? Route.Who)?.asking != null
 
   fun typed(text: String) {
     if (inPin()) app.onUi { app.model.typePin(text) }
@@ -662,7 +702,7 @@ class MainWindow(private val options: Options) {
   }
 
   private fun joining() =
-      !app.barMode && app.model.browse.value.route is Route.Together &&
+      app.music.menuOpen && app.model.browse.value.route is Route.Together &&
           app.together.state.value.mode == RoomMode.Off
 
   private fun typing() = searching() || joining() || inMusic() || inFiles() || inPin()
@@ -694,11 +734,12 @@ class MainWindow(private val options: Options) {
             if (app.songShown && headset == null) app.plainSong = !app.plainSong
             else app.onUi { app.model.setPlainFilm(!app.model.plainFilm.value) }
           }
-      // As in StormAmp's own full screen: the arrows change the visualiser.
-      GLFW_KEY_LEFT -> if (app.plainSong) app.onUi { app.music.vizPrevious() }
-      GLFW_KEY_RIGHT -> if (app.plainSong) app.onUi { app.music.vizNext() }
+      // As in StormAmp's own full screen: the arrows change the visualiser. (With the player bar open they skip: keyLook.)
+      GLFW_KEY_LEFT -> if (app.plainSong && !app.barOpen) app.onUi { app.music.vizPrevious() }
+      GLFW_KEY_RIGHT -> if (app.plainSong && !app.barOpen) app.onUi { app.music.vizNext() }
       GLFW_KEY_T -> if (!typing() && app.plainBar == null) app.pick(popcorn = false)
       GLFW_KEY_P -> if (!typing() && app.plainBar == null) app.pick(popcorn = true)
+      GLFW_KEY_I -> if (!typing() && app.plainBar == null) app.pickItem()
       GLFW_KEY_M -> if (!typing() && app.together.active) app.onUi { app.together.setMic(!app.together.state.value.mic) }
       GLFW_KEY_ESCAPE -> app.escape()
       GLFW_KEY_BACKSPACE ->
@@ -707,7 +748,7 @@ class MainWindow(private val options: Options) {
           else if (inMusic()) app.onUi { app.music.erase() }
           else if (searching()) app.onUi { erase(app.model) } else if (joining()) app.onUi { app.together.erase() }
       GLFW_KEY_SPACE -> if (!typing()) app.togglePlaying()
-      // The arrows look around, so skipping is on J and L, as on many video players.
+      // The arrows skip only while the player bar is open (keyLook); J and L always do, as on many video players.
       GLFW_KEY_J -> if (!typing()) app.seek(-10_000)
       GLFW_KEY_L -> if (!typing()) app.seek(30_000)
     }
@@ -740,6 +781,22 @@ class MainWindow(private val options: Options) {
   fun showLocking(done: Float?) {
     stage.padlock = false.takeIf { done != null }
     stage.padlockHold = done
+  }
+
+  private var scriptFinale: ChosenFinale? = null
+
+  /** The headsets' chosen finale at the end of the reps, for a test script. */
+  fun finale() {
+    val head = windowHead() ?: return
+    app.model.reps.hide(false)
+    scriptFinale = ChosenFinale(app.model.reps).also { it.start(head.at, head.forward, Snacks.tray(app.model.cinema.value)?.second, stage.collider) }
+  }
+
+  /** Shows the headsets' rep counter, for a test script. */
+  fun showReps(numbers: List<Float>) {
+    stage.reps = numbers.getOrElse(0) { 0f }.toInt()
+    stage.repsLabel = numbers.getOrElse(1) { 0f }.toInt()
+    stage.repsSize = numbers.getOrElse(2) { 1f }
   }
 
   fun change(action: (AppModel) -> Unit) = app.onUi { action(app.model) }

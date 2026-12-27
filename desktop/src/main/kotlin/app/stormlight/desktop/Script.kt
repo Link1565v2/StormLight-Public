@@ -57,12 +57,23 @@ class Script(file: File, private val window: MainWindow) {
       "fling" -> window.scriptFling = window.nearEye(numbers[0], numbers[1], numbers[2]) to now
       // What only shows in a headset: the head height page, and a hold that locks bare hands, so far done.
       "heights" -> window.change { it.headHeight.offered.value = rest == "on" }
+      // Something from the Items menu into the hand, without clicking through it; "item away" puts it away.
+      "item" -> window.change {
+        val kind = app.stormlight.cinema.Snack.entries.find { kind -> kind.name == rest }
+        if (kind != null) it.items.choose(kind) else it.items.putAway()
+      }
       "locking" -> window.showLocking(numbers.firstOrNull())
+      // The headsets' hidden rep counter, for a picture of it: how many, which label, and how big.
+      "reps" -> window.showReps(numbers)
+      "finale" -> window.finale()
+      "repsettings" -> window.change { it.reps.offered.value = true; if (rest == "shown") it.reps.hide(false) }
       "size" -> cinema { copy(screenScale = numbers[0]) }
       "drag" -> {
         window.scriptMouse = numbers[0] to numbers[1]
         window.scriptDrag = true
       }
+      // Moves the clock of the Deep sea on by so many seconds, to meet its whale without waiting for it.
+      "sea" -> app.stormlight.cinema.Sea.ahead += numbers[0]
       "front" -> cinema { copy(yaw = 0f, pitch = 0f) }
       "drop" -> window.scriptDrag = false
       "curve" -> cinema { copy(curve = numbers[0]) }

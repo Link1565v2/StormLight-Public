@@ -75,6 +75,7 @@ class QuestPlayer(private val context: Context) : Player {
     get() = mpv?.durationMs ?: exo?.duration?.takeIf { it != C.TIME_UNSET } ?: 0
 
   fun setSurface(surface: Surface?) {
+    if (surface !== this.surface) painter.letGo()
     this.surface = surface
     exo?.setVideoSurface(surface)
     mpv?.setSurface(surface)
@@ -85,6 +86,9 @@ class QuestPlayer(private val context: Context) : Player {
   fun redrawPhoto() {
     surface?.let { if (exo == null && mpv == null) painter.draw(it, onPhotoSize) }
   }
+
+  /** The screen has another shape. */
+  fun reshaped() = painter.again()
 
   private fun loadPhoto(plan: PlaybackPlan) {
     painter.load(plan, model.http.client) { size, error ->

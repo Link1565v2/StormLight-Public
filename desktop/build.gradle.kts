@@ -60,6 +60,8 @@ dependencies {
   implementation(libs.joml)
   implementation(libs.jna)
 
+  testImplementation(libs.junit)
+
   // Chromium, for web pages on a panel (StormAmp). Pages are drawn to memory by our own browser class
   // (PixelBrowser), so JCEF's OpenGL window, and the OpenGL library it needs, aren't used.
   implementation("me.friwi:jcefmaven:$JCEF_MAVEN") {

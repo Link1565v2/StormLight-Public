@@ -252,6 +252,20 @@ class MusicTest {
   }
 
   @Test
+  fun theMenuClosesWithNothingOnAndComesBack() = connected { music, model, player, server ->
+    assertTrue(music.menuOpen)
+    music.closeMenu()
+    assertFalse(music.menuOpen)
+    assertFalse("no player bar without a film or a song", music.barMode)
+    music.openMenu()
+    assertTrue(music.menuOpen)
+    // Closed, and then something was on (a friend's film, say): the menu is there again after it.
+    music.closeMenu()
+    model.followClose()
+    assertTrue(music.menuOpen)
+  }
+
+  @Test
   fun aSongSwapsForItsVideoAndBack() = connected { music, model, player, server ->
     music.go(MusicPage.AlbumOf("200", "Album"))
     val album = withTimeout(5000) { music.state.first { it.album != null } }.album!!

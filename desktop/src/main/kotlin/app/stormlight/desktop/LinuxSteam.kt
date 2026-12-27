@@ -118,7 +118,7 @@ internal object LinuxSteam {
     entry.set("AppName", title)
     entry.set("Exe", quoted)
     entry.set("StartDir", "\"${File(exe).parent}/\"")
-    entry.set("icon", File(File(exe).parentFile, "icon.png").path)
+    entry.set("icon", File(File(exe).parentFile, "icon-small.png").path)
     entry.fill("ShortcutPath", "")
     entry.set("LaunchOptions", "--play")
     entry.fill("IsHidden", 0)

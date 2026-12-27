@@ -22,7 +22,10 @@ class LookTest {
           Environment.LivingRoom to 100_000,
           Environment.Club to 155_000,
           Environment.Moon to 145_000,
-          Environment.Station to 130_000,
+          Environment.Station to 190_000,
+          Environment.Premiere to 200_000,
+          Environment.Colossus to 220_000,
+          Environment.DeepSea to 150_000,
       )
 
   @Test

@@ -345,6 +345,15 @@ class AppModel(
 
   fun showMenu(over: Boolean) {
     _menuOver.value = over
+    _menuClosed.value = false
+  }
+
+  private val _menuClosed = MutableStateFlow(false)
+  /** The menu was put away while nothing is on, to look round the cinema. It is back once something has been on. */
+  val menuClosed: StateFlow<Boolean> = _menuClosed.asStateFlow()
+
+  fun setMenuClosed(closed: Boolean) {
+    _menuClosed.value = closed
   }
 
   /** Photos on the screen, from Plex or the viewer's own. */
@@ -381,6 +390,15 @@ class AppModel(
 
   /** How high the viewer has set their head, in the headset versions. */
   val headHeight = HeadHeight(store.get(KEY_HEAD_HEIGHT)) { store.set(KEY_HEAD_HEIGHT, it) }
+
+  /** How big the menu and the player bar are, for Settings. */
+  val panelSizes = app.stormlight.cinema.PanelSizes()
+
+  /** The hidden rep counter's finale, in the headset versions with bare hands. */
+  val reps = app.stormlight.cinema.RepSettings(store.get(KEY_REPS)) { store.set(KEY_REPS, it) }
+
+  /** The Items menu: things to put in a hand and throw. */
+  val items = app.stormlight.cinema.ItemMenu(store.get(KEY_ITEMS)) { store.set(KEY_ITEMS, it) }
 
   private val _handsLocked = MutableStateFlow(false)
   /** True while bare hands' gestures are switched off, until the app is next started. */
@@ -1253,7 +1271,7 @@ class AppModel(
     endSession(continuing = false)
     unrecorded = null
     _playing.value = null
-    _menuOver.value = false
+    showMenu(false)
   }
 
   /** For a photo: starts or stops the slideshow. */
@@ -1719,6 +1737,8 @@ class AppModel(
     private const val KEY_ACCENT = "menu_colour"
     private const val KEY_BAR_HIDE = "player_bar_hides"
     private const val KEY_HEAD_HEIGHT = "head_height"
+    private const val KEY_REPS = "rep_counter"
+    private const val KEY_ITEMS = "items"
     private const val KEY_SHARP_FILM = "film_on_own_layer"
     private const val KEY_PADS = "controller_buttons"
     private const val KEY_PLAIN_FILM = "just_the_film"

@@ -12,7 +12,7 @@ New here? The [front page](../README.md) has the short version and how to get st
 - PC extras: [without a headset](#without-a-headset), [Steam and Virtual Desktop](#from-steam-or-virtual-desktop),
   [passthrough on Index](#passthrough-on-index)
 - Using it: [controls](#controls), [your own files](#play-your-own-files), [photos](#photos),
-  [more than one person](#more-than-one-person), [file history and incognito](#file-history-and-incognito), [3D and VR file names](#3d-and-vr-file-names), [limits](#limits)
+  [more than one person](#more-than-one-person), [file history and incognito](#file-history-and-incognito), [show on Discord](#show-on-discord), [3D and VR file names](#3d-and-vr-file-names), [limits](#limits)
 - [Watch together](#watch-together): [hosting](#hosting), [inviting friends](#inviting-friends),
   [rooms from your other devices](#rooms-from-your-other-devices), [nginx and Cloudflare](#nginx-and-cloudflare), [talking](#talking)
 - [Build it yourself](#build-it-yourself)
@@ -37,12 +37,12 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
 
 - Sign in with a code at plex.tv/link, then browse, search, resume and mark as watched.
 - Watch as anyone in your Plex Home, managed users included. See [More than one person](#more-than-one-person).
-- Ten cinemas. Sit in any seat, or any car at the drive-in, by pointing at it while something plays:
+- Thirteen cinemas. Sit in any seat, or any car at the drive-in, by pointing at it with the menu closed:
   - **Classic**: a modern hall with padded walls and soft lighting.
   - **Palace**: a gilded 1920s picture house with balconies and a chandelier.
   - **Giant screen**: steep stadium seating in front of a curved screen 26 metres wide.
   - **Lounge**: a private screening room with leather recliners.
-  - **Drive-in**: an open car under the stars, parked near a purple ute.
+  - **Drive-in**: the driver's or passenger's seat of any car under the stars, or a purple ute with a camp chair in the back.
   - **City rooftop**: loungers, beanbags, deckchairs and sofas on a terrace above the city, with the screen on tall steel legs.
     In a room, someone whose StormLight is too old to have it keeps the place they were in; the film still plays along.
   - **Living room**: an ordinary home in the evening, with a couch, armchairs and kitchen stools round a 100-inch TV.
@@ -54,15 +54,21 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
     from standing height even on your sofa, and your friends stand too. The coloured stage lights dim for a film. As with
     the rooftop, someone in a room with you needs a version that has it: with an older one they stay in the place they had, and
     the film still plays in step.
+  - **Premiere**: a new, dark cinema with folded felt walls, teal seats and a line of copper light.
+  - **Colossus**: the largest screen, curved and 34 metres wide, between walls of layered timber.
   - **Moon**: a terrace among the craters, with a lander and a rover parked nearby and the Earth in the sky.
   - **Space station**: a glass dome in orbit, with the Earth behind the screen. As with the rooftop, someone in a room
     whose StormLight is too old for the Moon or the station keeps the place they were in.
+  - **Deep sea**: a private room of glass on the sea floor, beside a glowing city. Fish, turtles, rays and jellyfish swim
+    past, and now and then a whale goes by far off. The water dims while a film plays. Someone in a room whose StormLight
+    is too old for it keeps the place they were in.
 - **Starlight**: a screen on a hillside under the night sky.
 - **Black void**, **Starry void** and **Passthrough**: just a plain floating screen, in darkness, among the stars or in your
   own room. Someone in a room whose StormLight is too old for Starry void keeps the place they were in.
 - Watch together: friends sit in the same cinema, see and hear each other, throw things at each other, and the film
   plays at the same moment for everyone. See [Watch together](#watch-together).
 - Tomatoes and popcorn beside your seat: grab them with the grip button and throw. Tomatoes splat on the screen and walls, popcorn bounces and settles. Can be turned off.
+- **Items**, in the menu and on the player bar: pick something to hold, then throw it. There is a tomato, popcorn, a foam ball, a paper plane that glides, a beach ball, a rubber duck, a cushion, a cream pie, a water balloon, confetti, a glow stick and an empty cup. Pies and balloons leave a mess that goes away by itself. Hit what is in the air with your hand, or with what you hold, and it flies off again: a beach ball is good for that. You can catch things too, also what a friend threw. A new one comes after each throw, until you put it away or switch that off in the picker. It works in every place, the voids and your own room too, but not during a 180° or 360° film or with just the film on a monitor. In a room your friends see what you throw; someone with an older StormLight sees only the tomatoes and popcorn.
 - The film lights the cinema in its own colours, spills onto the curtains and reflects in shiny surfaces. The house lights go down when it starts.
 - Change the screen's size and curve.
 - Type in the headset: **Search** and joining a room by its code show keys to point at under the page, on Quest and in PC VR.
@@ -75,6 +81,8 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
   account needed. See [Play your own files](#play-your-own-files).
 - **Incognito** for your own files, and clearing what StormLight remembers of them. See
   [File history and incognito](#file-history-and-incognito).
+- **Show on Discord**, on PC: your Discord profile can say what you play from Plex and StormAmp, never your own files. Off until you
+  switch it on. See [Show on Discord](#show-on-discord).
 - Volume boost for quiet films. On Quest, surround sound is mixed to stereo with clear voices.
 - Plays the original file when it can. Otherwise your Plex server converts only what it must.
 
@@ -93,7 +101,7 @@ on other standalone headsets with an OpenXR runtime, such as Pico or Android XR 
 the PC version and installs beside the Meta version as **StormLight (OpenXR)**. It's early: it plays films on a Quest 2 at full frame
 rate, but hasn't been tried on another headset. On a Quest, use the Meta version. Bare hands work where the headset
 offers them through OpenXR: pinch to select, pinch with the middle finger to show or hide the player bar (or go back in the menu), and pinch with both hands to
-resize a floating screen. If a film's picture doesn't show, switch **Sharper picture** off under **Picture** on the player bar.
+resize a floating screen, or the menu or player bar when the first pinch is on the bar under it. If a film's picture doesn't show, switch **Sharper picture** off under **Picture** on the player bar.
 
 Your own controllers show in your hands when the headset gives apps their models, as the Quest does. Otherwise simple
 ones do. The PC version does the same with SteamVR, which knows the Index, Vive, Steam Frame and Quest controllers.
@@ -170,12 +178,16 @@ in the tray icon's menu.
 |---|---|
 | Click | Menus, buttons, and the seat markers |
 | Right-drag, W A S D, or the arrow keys | Look around |
+| I | Open Items, to pick something to throw; click to throw it where you point, right-click to put it away |
 | T or P | Pick up a tomato or popcorn; click to throw it where you point |
+| Click something you threw | Knock it up in the air again; click its left side to send it right, and the other way round |
 | Esc | Show or hide the player bar, or go back |
+| Left and right arrows, with the player bar open | Skip back or ahead 10 seconds, or a photo; A and D still look around |
 | Space, J, L | Play or pause, skip back 10 seconds or ahead 30. With photos: slideshow, previous, next |
 | Drag the bar under the menu or the player bar | Move it; Home puts it back |
+| Hold that bar and turn the wheel | Make the menu or the player bar smaller (up) or bigger (down); Home undoes it |
 | Middle-drag | Move the menu, the player bar or a floating screen; Home puts the menu and bar back |
-| Wheel | Resize a floating screen, or scroll a menu |
+| Wheel | Resize a floating screen (up for smaller, down for bigger), or scroll a menu |
 | M | Mute or unmute your microphone in a room |
 | F | Just the film, full screen, with no cinema around it; F again for the cinema |
 | F11 or Alt+Enter | Full screen; Home looks straight ahead again |
@@ -303,27 +315,36 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 
 | Action | Quest and Index controllers | PC keyboard and mouse |
 | --- | --- | --- |
-| Select | Trigger | Left click |
+| Select | Trigger. Bare hands: pinch, or in the main menu tap your thumb on the side of your index finger | Left click |
 | Show the player bar | A or X (hand tracking: pinch with the middle finger, again to hide it) | Middle click (again to hide it) |
-| Lock bare hands, so gestures do nothing | Hold a middle-finger pinch for 3 seconds, while a ring fills round a padlock, and again to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
+| Lock bare hands, so gestures do nothing | Hold a middle-finger pinch for 1 second, while a ring fills round a padlock, and for 2 seconds to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
 | Sit higher or lower | **Settings › Head height** (also under the player bar's cinema settings): Higher, Lower, or **Measure me again** once you sit the way you'll watch | |
-| Hide the jump line, then the player bar, or go back | B or Y, or the × on the bar | Right click, Esc, or the × |
+| Put away what you hold from Items, hide the jump line, then the player bar, or go back | B or Y, or the × on the bar | Right click, Esc, or the × |
+| Close the menu while nothing plays, to look round or pick a seat | **Close menu** in the menu, or B or Y on its first page (bare hands: a short middle-finger pinch). A, B, X or Y, or the pinch, opens it again | **Close menu**, middle click, or Esc on its first page; the same opens it again |
 | Open the menu while a film or a song carries on | **Menu** on the player bar; **Small player** in the menu goes back to the bar | The same |
 | Stop the film or the song | **Stop** on the player bar | The same |
 | Play or pause | Button on the player bar | Space |
-| Back 10 s, forward 30 s | Buttons on the player bar | Left, right |
-| Scroll menus | Point at them, stick up or down. While the main menu is open the sticks only scroll it, wherever you point, so they can't turn or move you | Wheel |
-| Turn the view a little | Stick left or right (10 degrees a push). Bare hands: swipe your thumb left or right along your index finger, or pinch at nothing and pull sideways | W A S D, or the arrow keys |
+| Back 10 s, forward 30 s | Buttons on the player bar | J, L |
+| Back or forward 10 s, while the player bar is open | Stick left or right; hold it to keep going. Bare hands: swipe your thumb left or right along your index finger. (Photos: the one before or after) | Left and right arrows |
+| Scroll menus | Point at them, stick up or down. While the main menu is open the sticks only scroll it, wherever you point, so they can't turn or move you. Bare hands: pinch the page and drag it, or swipe your thumb forward (up) or back (down) along your index finger | Wheel |
+| Turn the view a little | With the player bar closed, stick left or right (10 degrees a push). Bare hands: swipe your thumb left or right along your index finger, or pinch at nothing and pull sideways, which works with the bar open too | W A S D, or the arrow keys |
 | Look a little higher or lower | Left stick up or down: a floating screen tilts. On PC the whole cinema tilts too (the Quest can't tilt a cinema). Over a menu it scrolls instead | W S, or up and down |
 | Sit a little higher or lower | Right stick up or down | - |
-| Move the menu or the player bar | Point at the bar under it, hold the trigger or grip (bare hands: pinch) and point. Stick up or down meanwhile pushes it away or pulls it closer. Facing the screen again puts it back | Drag the bar under it; Home puts it back |
-| Move the screen (Black void, Starry void, Passthrough) | Point at the bar under the screen, hold the grip and point | Drag with the middle button |
-| Resize the screen (Black void, Starry void, Passthrough) | While holding the bar, stick up or down. Or "Screen size" on the player bar | The wheel, or "Screen size" on the player bar |
+| Move the menu or the player bar | Point at the bar under it, hold the trigger or grip (bare hands: pinch) and point. Facing the screen again puts it back | Drag the bar under it; Home puts it back |
+| Make the menu or the player bar bigger or smaller | While holding that bar, stick up (smaller) or down (bigger). Bare hands: hold the bar with a pinch and swipe your other thumb forward (smaller) or back (bigger) along its index finger; or pinch with the other hand too, and move your hands apart or together (with controllers, the other trigger does the same). Or **Settings › Menu and player bar size**. Each keeps its size; facing the screen again puts it back to the usual | Hold that bar and turn the wheel, up for smaller, down for bigger, or the same page in Settings; Home puts it back |
+| Move the screen (Black void, Starry void, Passthrough) | Point at the bar under the screen, hold the grip (bare hands: pinch) and point | Drag with the middle button |
+| Resize the screen (Black void, Starry void, Passthrough) | While holding the bar, stick up (smaller) or down (bigger). Bare hands: hold the bar with a pinch and swipe your other thumb forward (smaller) or back (bigger); or pinch with both hands and move them apart or together. Or "Screen size" on the player bar | The wheel, up for smaller and down for bigger, or "Screen size" on the player bar |
 | Sit somewhere else (cinemas) | Point at a seat until it's marked, then trigger (the first pull brings the mark back when it has rested). Bare hands: pinch and hold, point, let go; or a quick pinch on a marked seat. Or Front, Middle, Back in the settings. Not while the main menu is open | Point and click |
 | Watch with friends | **Watch together** in the menu | Same |
-| Throw tomatoes or popcorn (cinemas) | Reach into the bowl or tub beside you, hold the grip (bare hands: pinch or make a fist), swing and let go. Look where you want it to land: throws are helped that way | Not with a mouse |
+| Throw tomatoes or popcorn (cinemas) | Reach into the bowl or tub beside you, hold the grip (bare hands: pinch or make a fist), swing and let go. Look where you want it to land: throws are helped that way | T or P, then click where it should go |
+| Throw something else | **Items** in the menu or on the player bar: point at one and choose it, and it's in that hand. Take hold (grip; bare hands: pinch or make a fist), swing and let go. B or Y (bare hands: a short middle-finger pinch) puts it away | I, or **Items**, then click where it should go; right-click puts it away |
+| Hit or catch something in the air | Swing a hand, open or closed, or what it holds, into it. To catch it, take hold as it comes (grip; bare hands: pinch or make a fist) | Click it |
 | Face the screen again | Quest: hold the Meta button. PC: hold B or Y | F11 |
 | Look around | Turn your head | Drag with the right button |
+
+## Hidden extras
+
+- In a headset with bare hands (Meta and OpenXR), make a fist and pump it up and down, quickly. Somebody is counting. Then take a break. **Settings > Rep counter** chooses how it ends. **Hide NSFW** in Settings is on to begin with, and hides all of this, adult humour included, until you switch it off.
 
 ## Play your own files
 
@@ -411,6 +432,24 @@ and incognito** is where you control that. It covers what you open under **Files
 
 **Plex and StormAmp aren't covered by incognito.** They are told what you play as usual, so watched marks, Continue Watching and
 play counts keep working. Up to version 0.4.0 incognito covered them too; if you had it on, StormLight says once that this has changed.
+[Show on Discord](#show-on-discord) is the exception: with incognito on, it shows nothing at all.
+
+## Show on Discord
+
+On Windows and Linux, your Discord profile can say "Watching StormLight" or "Listening to StormLight", with the film, the show and
+episode, or the song and artist, and how far through it is. Switch it on in **Settings › Show on Discord**. It starts off, and
+each person in a Plex Home has their own switch. The row says whether Discord has been found.
+
+- **Only what you play from Plex and StormAmp is shown.** Your own files never are, from this device, a network share or a media
+  server: not their names, and not that you're playing something. Photos aren't either, nor the videos in a Plex photo library.
+- **Incognito** (under **File history and incognito**) takes it off your profile at once and keeps it off.
+- Discord is given the title, the year or the episode, the artist and album, and the times. It's never given an address, a sign-in or
+  a poster: the picture is always StormLight's own.
+- It comes off a few seconds after you pause or stop, because Discord can't show a stopped clock, and when you close StormLight.
+- It needs the Discord app running on the same computer. Discord can be started before or after StormLight; the website isn't enough.
+
+The headset and phone versions don't have it, because the way StormLight tells Discord only works beside Discord's app on a computer.
+Playing to a headset from the PC version does show.
 
 ## Watch together
 
@@ -533,7 +572,7 @@ The app looks for these words in the file name. You can also set the format unde
 You need JDK 17 or newer, the Android SDK (platform 34) and NDK 27.0.12077973. Run everything below from the project's main folder.
 
 ```powershell
-./gradlew :core:test
+./gradlew :core:test :desktop:test
 ```
 
 ```powershell
@@ -587,11 +626,36 @@ To test without a Plex account, run `python tools/fake_plex.py <folder for test 
 the PC app with `--account http://127.0.0.1:8799/api/v2 --data <settings folder>`. A test like this makes no sound; add `--sound on` to hear it.
 Add `--home` after the port for a Plex Home of three people, one restricted and two with PINs (they are at the top of the file).
 
+To try Show on Discord without Discord, start the stand-in, which prints what it is told, from the project's main folder:
+
+```powershell
+java -cp "desktop/build/classes/kotlin/test;desktop/build/StormLight/lib/*" app.stormlight.desktop.FakeDiscordKt test-discord-
+```
+
+Then add `--discord test-discord-` to the app's options (on Linux, a folder for both). A test never talks to the real Discord.
+
+### The Discord application
+
+Discord shows the name of an application from its developer portal after "Watching". StormLight's is one number, `DISCORD_APP_ID` at the
+top of `desktop/src/main/kotlin/app/stormlight/desktop/Discord.kt`. It's public, not a secret. While it's empty nothing is sent, and
+Settings says so. If you change StormLight for other people, make your own:
+
+1. Sign in at https://discord.com/developers/applications and choose **New Application**. Name it `StormLight`: that is what people see.
+2. Under **General Information**, set the **App Icon** to `branding/discord/app-icon-1024.png` and save.
+3. Under **Rich Presence › Art Assets**, add `branding/discord/stormlight.png` and keep the name `stormlight`: the app asks for it by
+   that name. A new picture can take a few minutes to show.
+4. Copy the **Application ID** from **General Information** into `DISCORD_APP_ID`, and build. Nothing else is needed: no bot, and no
+   client secret. (Where the portal asks for a cover image, 1024 by 576, use `branding/discord/cover-1024x576.png`. Nothing StormLight
+   sends shows it. `branding/discord/banner-680x240.png` is only for a bot's profile, should there ever be one.)
+
+`java tools/MakeBrand.java discord` draws these pictures again.
+
 ### The artwork
 
 The logo is `branding/stormlight-mark.svg`: StormAmp's S and lightning bolt on a cinema screen. Every icon and the logo in the
 menus are drawn from it by `java tools/MakeBrand.java`, run from the project's main folder with any Java 17 or newer on Windows (the name
 is set in Impact, which comes with Windows). Change the SVG, run it again, and build.
+Tiny icons (40 pixels and under, and the tray and window icon at any size) leave out the seats, the paths marked `class="seat"`.
 
 ### The version number
 

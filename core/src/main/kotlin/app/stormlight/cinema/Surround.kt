@@ -7,9 +7,11 @@ import kotlin.math.sin
 
 /**
  * A modelled place and its house lights. [unseen]: surfaces that are never drawn but stop what is
- * thrown, such as window glass.
+ * thrown, such as window glass. [water]: what is outside, for a place under the sea.
  */
-class Scene(val mesh: Mesh3, val lamps: List<Lamp>, val ambient: V3, val unseen: Mesh3? = null)
+class Scene(
+    val mesh: Mesh3, val lamps: List<Lamp>, val ambient: V3, val unseen: Mesh3? = null, val water: Water? = null,
+)
 
 /** A point [x] along the screen from its middle, at height [y], and [forward] of its surface. */
 fun ScreenPlacement.wrap(x: Float, y: Float, forward: Float): V3 {
@@ -41,6 +43,7 @@ fun surround(
                 Environment.Rooftop, Environment.Moon -> 0.14f
                 Environment.Station -> 0.07f
                 Environment.Lounge -> 0.06f
+                Environment.DeepSea -> 0.12f
                 Environment.Club -> 0.1f
                 Environment.Starlight -> 0.012f * place.width + 0.02f
                 else -> 0.2f
@@ -54,6 +57,7 @@ fun surround(
             Environment.Starlight -> posts(place, border)
             Environment.DriveIn -> billboard(place)
             Environment.Rooftop, Environment.Moon, Environment.Station -> stilts(place, border)
+            Environment.DeepSea -> decoFrame(place, border)
             else -> {}
           }
           if (!environment.look.fine) swap(Look.PLAIN)

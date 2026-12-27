@@ -468,6 +468,11 @@ class Music(private val scope: CoroutineScope, private val model: AppModel, priv
     _state.update { it.copy(now = now.copy(positionMs = to)) }
   }
 
+  /** Ten seconds back (-1) or ahead (1) in the film or song that plays, or a photo that way. */
+  fun nudge(way: Int) {
+    if (model.playing.value != null) model.seekBy(way * NUDGE_MS) else _state.value.now?.let { seekTo(it.positionMs + way * NUDGE_MS) }
+  }
+
   fun next() = step(1)
 
   /** Back to the start of the song, or to the one before when it has only just begun. */
@@ -522,6 +527,18 @@ class Music(private val scope: CoroutineScope, private val model: AppModel, priv
   /** The player bar has the say: something is on, and the menu wasn't asked for over it ([AppModel.menuOver]). */
   val barMode
     get() = mediaOn && !model.menuOver.value
+
+  /** The main menu shows: while nothing is on unless it was closed, and over a film or a song when asked for. */
+  val menuOpen
+    get() = if (mediaOn) model.menuOver.value else !model.menuClosed.value
+
+  /** Puts the menu away: for the player bar while something is on, and otherwise for the cinema alone. */
+  fun closeMenu() {
+    if (mediaOn) model.showMenu(false) else model.setMenuClosed(true)
+  }
+
+  /** Brings back a menu that was closed while nothing is on. */
+  fun openMenu() = model.setMenuClosed(false)
 
   /** Forgets the song without touching the player, which something else has now. */
   private fun drop() {
@@ -759,7 +776,7 @@ class Music(private val scope: CoroutineScope, private val model: AppModel, priv
 
   private fun item(video: MusicVideo) =
       MediaItem(
-          ratingKey = AppModel.OUTSIDE + "video/" + video.artistKey + "/" + video.ratingKey, type = "movie",
+          ratingKey = VIDEO + video.artistKey + "/" + video.ratingKey, type = "movie",
           title = video.title, grandparentTitle = video.artist, year = video.year, duration = video.duration)
 
   // ---- From the player ----
@@ -813,6 +830,11 @@ class Music(private val scope: CoroutineScope, private val model: AppModel, priv
   }
 
   companion object {
+    /** How far the stick, a thumb or an arrow key skips while the player bar is open. */
+    private const val NUDGE_MS = 10_000L
+
+    /** How the key of a video of StormAmp's begins. */
+    const val VIDEO = AppModel.OUTSIDE + "video/"
     private const val TICK_MS = 250L
     /** Every ten seconds, as StormAmp's own players do. */
     private const val REPORT_TICKS = 40

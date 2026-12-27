@@ -48,13 +48,16 @@ internal object Baked {
   internal var every = 1
     private set
 
-  /** Works everything out anew. Only for a fresh class loader: places remember what they have built. */
+  /**
+   * Works everything out anew, or only the place called [only]. Only for a fresh class loader: places remember what
+   * they have built.
+   */
   @JvmStatic
-  fun everything(every: Int): Map<String, ByteArray> {
+  fun everything(every: Int, only: String?): Map<String, ByteArray> {
     this.every = every
     val all = java.util.TreeMap<String, ByteArray>()
     made = all
-    for (environment in Environment.entries) if (environment.look.shadows) Venue.of(environment)?.bake()
+    for (environment in Environment.entries) if (environment.look.shadows && (only == null || only == environment.name)) Venue.of(environment)?.bake()
     made = null
     this.every = 1
     return all

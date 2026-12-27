@@ -16,18 +16,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Height
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -46,8 +49,11 @@ import app.stormlight.AppModel
 import app.stormlight.BrowseState
 import app.stormlight.update.Updates
 
-/** Settings that depend on the PC's system: [switches], and how the Steam row is put. */
-class PcSettings(val switches: List<PcSwitch> = emptyList(), val steamTitle: String = "Add to Steam again")
+/** Settings that depend on the PC's system: [switches], how the Steam row is put, and [discord], which only a PC can have. */
+class PcSettings(val switches: List<PcSwitch> = emptyList(), val steamTitle: String = "Add to Steam again", val discord: PcRow? = null)
+
+/** An on/off row that changes by itself as well: [about] says how things stand. */
+class PcRow(val title: String, val icon: ImageVector, val about: @Composable () -> String, val on: @Composable () -> Boolean, val flip: () -> Unit)
 
 /** An on/off row: [about] says what on and off mean. */
 class PcSwitch(val title: String, val about: (Boolean) -> String, val icon: ImageVector, private val read: () -> Boolean, private val write: (Boolean) -> Unit) {
@@ -125,7 +131,14 @@ internal fun SettingsPage(
         if (incognito) Icons.Default.VisibilityOff else Icons.Default.History) {
           onOpen(SidePage.History)
         }
+    pc.discord?.let { SettingRow(it.title, it.about(), it.icon, state = if (it.on()) "On" else "Off", onClick = it.flip) }
     SettingRow("Player bar", "When it puts itself away during a film", Icons.Default.Timer) { onOpen(SidePage.PlayerBar) }
+    val sized by model.panelSizes.offered.collectAsState()
+    if (sized) {
+      SettingRow("Menu and player bar size", "Make either one bigger or smaller, or put them back", Icons.Default.AspectRatio) {
+        onOpen(SidePage.PanelSizes)
+      }
+    }
     // Only with a headset on is there a head to place.
     val heights by model.headHeight.offered.collectAsState()
     if (heights) {
@@ -133,6 +146,22 @@ internal fun SettingsPage(
       SettingRow("Head height", "Sit higher or lower, or measure your height again", Icons.Default.Height, state = headHeight(raise)) {
         onOpen(SidePage.HeadHeight)
       }
+    }
+    // Only where there is something to hide: the rep counter, in a headset with bare hands.
+    val counts by model.reps.offered.collectAsState()
+    val hidden by model.reps.hidden.collectAsState()
+    if (counts) {
+      SettingRow(
+          "Hide NSFW",
+          if (hidden) "Adult humour is hidden, and so is the rep counter" else "The rep counter and its adult humour can show",
+          if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+          state = if (hidden) "On" else "Off",
+      ) {
+        model.reps.hide(!hidden)
+      }
+    }
+    if (counts && !hidden) {
+      SettingRow("Rep counter", "Choose the finale, and how soon it comes", Icons.Default.FitnessCenter) { onOpen(SidePage.Reps) }
     }
     // A phone or tablet has no controllers.
     if (!LocalCompact.current) {

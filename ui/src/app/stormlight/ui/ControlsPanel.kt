@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SportsBaseball
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Theaters
@@ -75,6 +76,7 @@ private enum class Sheet {
   Picture,
   Tracks,
   View,
+  Items,
 }
 
 /**
@@ -111,7 +113,7 @@ fun ControlsPanel(
       remember(model) { model.playing.map { it?.copy(positionMs = 0) }.distinctUntilChanged() }
   val playing by calm.collectAsState(model.playing.value)
   if (playing == null) {
-    if (music != null) MusicBar(music, model, together, onSheet, onFilled, view?.let { { it.pick(ViewMode.FilmFull) } }, onHide)
+    if (music != null) MusicBar(music, model, together, onSheet, onFilled, view, cinema, onHide)
     return
   }
   val state = playing ?: return
@@ -119,6 +121,10 @@ fun ControlsPanel(
   // Starts closed for each film. (In a slideshow it stays.)
   var sheet by remember(if (state.isPhoto) "photo" else state.item.ratingKey) { mutableStateOf(Sheet.None) }
   LaunchedEffect(sheet) { onSheet(sheet != Sheet.None) }
+  // Things to throw, where there is a room to throw them in.
+  val throwing = cinema && state.format.projection == Projection.Flat && view?.mode?.collectAsState()?.value != ViewMode.FilmFull
+  ItemsAsked(model.items.askedOnBar) { sheet = if (sheet == Sheet.Items || !throwing) Sheet.None else Sheet.Items }
+  LaunchedEffect(throwing) { if (!throwing && sheet == Sheet.Items) sheet = Sheet.None }
   // An open sheet (Full screen, Cinema and the rest) closes at a click anywhere else, on the bar or off it.
   val menu = remember { MenuBounds() }
   val away = view?.away?.collectAsState()?.value
@@ -159,11 +165,15 @@ fun ControlsPanel(
                 Label("Full screen", size = 20, weight = FontWeight.SemiBold)
                 ViewOptions(view, film = state.format.projection == Projection.Flat) { sheet = Sheet.None }
               }
+          Sheet.Items -> ItemsSheet(model, mouse = view != null) {
+            sheet = Sheet.None
+            onHide()
+          }
           else -> TracksSheet(state, model)
         }
       }
     }
-    Transport(state, model, sheet, plain, cinema, view, menu, menuButton, onHide) { sheet = if (sheet == it) Sheet.None else it }
+    Transport(state, model, sheet, plain, cinema, throwing, view, menu, menuButton, onHide) { sheet = if (sheet == it) Sheet.None else it }
   }
   }
 }
@@ -175,6 +185,7 @@ private fun Transport(
     sheet: Sheet,
     plain: Boolean,
     cinema: Boolean,
+    throwing: Boolean,
     view: ViewSwitch?,
     menu: MenuBounds,
     menuButton: Boolean,
@@ -242,6 +253,7 @@ private fun Transport(
 
     Row(verticalAlignment = Alignment.CenterVertically) {
       if (cinema) SheetButton("Cinema", Icons.Default.Theaters, sheet == Sheet.Cinema, Modifier.menuPart(menu, 2)) { onSheet(Sheet.Cinema) }
+      if (throwing) SheetButton("Items", Icons.Default.SportsBaseball, sheet == Sheet.Items, Modifier.padding(start = 8.dp).menuPart(menu, 5)) { onSheet(Sheet.Items) }
       Spacer(Modifier.weight(1f))
       if (state.isPhoto) PhotoButtons(state, photo, model)
       else if (guest) {
@@ -279,6 +291,13 @@ private fun Transport(
     // The cinema sheet has the same settings.
     if (cinema && sheet != Sheet.Cinema && state.format.projection == Projection.Flat) ScreenSize(model)
   }
+}
+
+/** The Items picker over a player bar. */
+@Composable
+internal fun ItemsSheet(model: AppModel, mouse: Boolean, onPicked: () -> Unit) {
+  Label("Items", size = 20, weight = FontWeight.SemiBold)
+  ItemPicker(model, mouse, tile = 156.dp, about = false, onPicked)
 }
 
 /** For a photo, in place of a film's play and skip buttons. */
@@ -419,10 +438,10 @@ private fun CinemaSheet(model: AppModel, environments: List<Environment>) {
   }
   if (cinema.environment.isFree) {
     Label(
-        "To move the screen, point at the bar under it, hold ${pads.names(PadAction.Grab)} and point. Push the stick up or down meanwhile to resize it.",
+        "To move the screen, point at the bar under it, hold ${pads.names(PadAction.Grab)} and point. Meanwhile push the stick up for smaller, down for bigger.",
         size = 15,
         color = Palette.Muted,
-        lines = 2,
+        lines = 3,
     )
     if (cinema.yaw != 0f || cinema.pitch != 0f) {
       Pill("Put the screen back in front") { model.setCinema(cinema.copy(yaw = 0f, pitch = 0f)) }

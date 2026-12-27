@@ -22,11 +22,14 @@ import androidx.compose.ui.unit.sp
 import app.stormlight.AppModel
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PanelMove
+import app.stormlight.cinema.PanelSize
 import app.stormlight.cinema.SeatPick
+import app.stormlight.cinema.SidePush
 import app.stormlight.Route
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Hand
+import app.stormlight.cinema.Items
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.hit
 import app.stormlight.cinema.Snacks
@@ -52,11 +55,14 @@ import app.stormlight.update.Updates
 import app.stormlight.ui.MusicScreen
 import java.util.concurrent.Executors
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.ViewInAr
+import app.stormlight.ui.PcRow
 import app.stormlight.ui.PcSettings
 import app.stormlight.ui.PcSwitch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -78,7 +84,7 @@ import org.lwjgl.openxr.XR10.XR_SESSION_STATE_FOCUSED
  * thread. The public functions here belong to the graphics thread, which reads state and posts
  * input back.
  */
-class App(options: Options, quit: () -> Unit) {
+class App(private val options: Options, quit: () -> Unit) {
   private val executor = Executors.newSingleThreadExecutor { Thread(it, "ui") }
   private val dispatcher = executor.asCoroutineDispatcher()
   private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -113,8 +119,8 @@ class App(options: Options, quit: () -> Unit) {
     private set
 
   /** On Linux, where the tray's icon may have no place to show, its two switches are in Settings as well. */
-  private val pcSettings =
-      if (PcSystem.current !== LinuxSystem) PcSettings()
+  private val pcSettings by lazy {
+      if (PcSystem.current !== LinuxSystem) PcSettings(discord = discordRow)
       else {
         val headset = HeadsetSwitch(options.data)
         val startup = PcSystem.current.startup
@@ -125,8 +131,34 @@ class App(options: Options, quit: () -> Unit) {
                 PcSwitch(PcSystem.current.startupLabel, { if (it) "On: waits in the background and passes friends on to your rooms" else "Off: StormLight runs only when you open it" },
                     Icons.Default.PowerSettingsNew, { startup.on }, startup::set),
             ),
-            steamTitle = "Add to Steam")
+            steamTitle = "Add to Steam",
+            discord = discordRow)
       }
+  }
+
+  /** What plays, on the viewer's Discord profile. */
+  private val discordLink =
+      DiscordLink(if (options.discord != null) "1" else DISCORD_APP_ID, { if (options.discordOff) emptySequence() else PcSystem.current.discord(options.discord) })
+  private lateinit var discord: DiscordStatus
+  private val discordRow = PcRow("Show on Discord", Icons.Default.Forum, { discordAbout() }, { discord.on.collectAsState().value }) { discord.set(!discord.on.value) }
+
+  @Composable
+  private fun discordAbout(): String {
+    val on by discord.on.collectAsState()
+    val incognito by model.incognito.collectAsState()
+    val state by discord.state.collectAsState()
+    return when {
+      DISCORD_APP_ID.isEmpty() && options.discord == null -> "Not ready yet: StormLight has no Discord application"
+      !on -> "Off: can show what you play from Plex and StormAmp, never your files"
+      incognito -> "Nothing is shown while incognito is on"
+      else ->
+          when (val now = state) {
+            is DiscordState.Refused -> "Discord said: ${now.why}"
+            DiscordState.Connected -> "Connected. Shows Plex and StormAmp, never your own files"
+            else -> "Waiting for the Discord app on this PC"
+          }
+    }
+  }
 
   /** StormAmp's own visualisers on the big screen: a page of its own, only looked at (Chromium, started when first wanted). */
   private val web = WebPanel(1920, 1200, 1.5, options.cache)
@@ -136,7 +168,7 @@ class App(options: Options, quit: () -> Unit) {
 
   /** True while StormAmp's search is open in the menu: what the keyboard types goes to [Music.type]. */
   val musicTyping
-    get() = musicSearch && !barMode
+    get() = musicSearch && music.menuOpen
 
   /** True while a headset shows the cinema: just the film on the monitor isn't offered then. */
   val headsetOn = MutableStateFlow(false)
@@ -194,11 +226,30 @@ class App(options: Options, quit: () -> Unit) {
   val onGrabBar
     get() = bars.hovered != null || panelGrip != null
 
-  /** How far a panel has been slid on a monitor, in its own widths and heights. */
+  /** How far a panel has been slid on a monitor, in its usual widths and heights, and how big it is. */
   private class Slide(val key: String) {
     @Volatile var across = 0f
     @Volatile var up = 0f
+    val size = PanelSize()
+
+    /** The panel as it is without any of that, or null while it doesn't show. */
+    var usual: Board? = null
+    /** The height above the bar's middle of the panel's, and how much of the panel is there to be seen. */
+    var below = 0f
+    var filled = 1f
   }
+
+  /** What the window shows without a headset, from [eye]: half its height and width at a metre away, and its height in pixels. */
+  class FlatView(val eye: Vector3f, val forward: Vector3f, val up: Vector3f, val tall: Float, val wide: Float, val pixels: Int)
+
+  @Volatile var flatView: FlatView? = null
+
+  /** What the label beside a bar says while the mouse is on it, or null. */
+  private val barTip = MutableStateFlow("")
+
+  /** That label, while it shows. Like [hints] it isn't one of [boards]. */
+  lateinit var tip: SceneBoard
+    private set
 
   /**
    * On a monitor the panels lie flat against the view, and turning them about the viewer skews
@@ -209,17 +260,50 @@ class App(options: Options, quit: () -> Unit) {
     get() = !headsetOn.value
   private lateinit var settings: app.stormlight.Store
 
-  /** A panel being slid, by the spot at [u], [v] on it that was taken hold of. */
-  private class PanelGrip(val index: Int, val u: Float, val v: Float)
+  /**
+   * A panel being slid, by the spot at [u], [v] on it that was taken hold of. [byBar]: that is on the bar under it, where
+   * the wheel resizes it.
+   */
+  private class PanelGrip(val index: Int, var u: Float, var v: Float, val byBar: Boolean)
 
   private var panelGrip: PanelGrip? = null
   private var panelHeld = false
 
-  /** [board] slid flat, across and up its own plane. */
-  private fun slid(board: Board, slide: Slide): Board {
-    if (slide.across == 0f && slide.up == 0f) return board
-    val centre = Vector3f(board.point(0.5f + slide.across, 0.5f - slide.up))
-    return Board(centre, board.width, board.height, board.tilt, board.yaw)
+  /** A panel slid flat, across and up its own plane, and as big as it was made: its bar stays where it is. */
+  private fun Slide.placed(): Board? {
+    val board = usual ?: return null
+    val scale = size.shown
+    if (across == 0f && up == 0f && scale == 1f) return board
+    val rise = (scale - 1) * below / board.height
+    return Board(Vector3f(board.point(0.5f + across, 0.5f - up - rise)), board.width * scale, board.height * scale, board.tilt, board.yaw)
+  }
+
+  /** Puts panel [index], usually at [board], where it was slid to. [share]: its bar's length against its width. [units]: its width in its own units. */
+  private fun slide(index: Int, board: Board?, share: Float, units: Int, filled: Float = 1f): Board? {
+    val slide = slides[index]
+    slide.usual = board
+    if (board == null) return null
+    slide.below = PanelMove.below(board.width, board.height, share)
+    slide.filled = filled
+    val view = flatView ?: return slide.placed()
+    val away = view.eye.distance(board.centre)
+    val (wide, tall) = 2 * away * view.wide to 2 * away * view.tall
+    val shows = board.height * filled + (slide.below - board.height / 2) * 1.4f
+    slide.size.limits =
+        PanelSize.windowed(board.width / wide, shows / tall, board.width / tall * view.pixels / units)
+    return slide.placed()
+  }
+
+  /** Slides a panel that has grown over the window's top edge back down, as far as there is room under it. */
+  private fun keepInView(slide: Slide) {
+    val view = flatView ?: return
+    val usual = slide.usual ?: return
+    val board = slide.placed() ?: return
+    fun height(v: Float) = Vector3f(board.point(0.5f, v)).sub(view.eye).let { it.dot(view.up) / it.dot(view.forward).coerceAtLeast(0.01f) / view.tall }
+    val over = height(1 - slide.filled) - 0.98f
+    val under = height(0.5f + slide.below / usual.height * 1.05f) + 0.98f
+    val down = minOf(over, under)
+    if (down > 0f) slide.up = (slide.up - down * view.tall * view.eye.distance(board.centre) / usual.height).coerceIn(-SLIDE_DOWN, SLIDE_UP)
   }
 
   /** The menu (0) or the player bar (1) under a pointer, or null. */
@@ -231,45 +315,103 @@ class App(options: Options, quit: () -> Unit) {
 
   /**
    * Moves the menu or the player bar along with the mouse on a monitor. The middle button takes
-   * hold anywhere on a panel, and the left one ([pulled]) of the bar under it. Returns whether a
-   * panel is being moved.
+   * hold anywhere on a panel, and the left one ([pulled]) of the bar under it. While its bar is held, [wheel] makes the
+   * panel bigger (more than 0) or smaller. Returns whether a panel is being moved.
    */
-  fun movePanel(ray: Ray, middle: Boolean, pulled: Boolean): Boolean {
+  fun movePanel(ray: Ray, middle: Boolean, pulled: Boolean, wheel: Float, seconds: Float): Boolean {
+    model.panelSizes.take(
+        set = { index, size ->
+          slides[index].size.set(size)
+          keep(slides[index])
+        },
+        reset = ::resetPanels)
     bars.hovered = bars.at(ray)?.first
     val held = middle || pulled
     val started = held && !panelHeld
     panelHeld = held
     if (!held) {
-      panelGrip?.let { grip ->
-        val slide = slides[grip.index]
-        val place = "${slide.across},${slide.up}"
-        onUi { settings.set(slide.key, place) }
-      }
+      panelGrip?.let { keep(slides[it.index]) }
       panelGrip = null
-      return false
+    } else if (started) {
+      val bar = bars.hovered
+      val index = bar ?: if (middle) panelUnder(ray) else null
+      panelGrip = index?.let { i -> boards[i].board?.hit(ray)?.let { PanelGrip(i, it.u, it.v, byBar = bar != null) } }
     }
-    if (started) {
-      val index = bars.hovered ?: if (middle) panelUnder(ray) else null
-      panelGrip = index?.let { i -> boards[i].board?.hit(ray)?.let { PanelGrip(i, it.u, it.v) } }
+    val grip = panelGrip
+    if (grip?.byBar == true) slides[grip.index].size.grow(wheel)
+    for ((i, slide) in slides.withIndex()) {
+      val before = slide.size.shown
+      val changed = slide.size.step(seconds)
+      if (grip?.index == i) follow(slide, grip, ray)
+      if (changed && slide.size.shown > before) {
+        keepInView(slide)
+        // (The pointer now holds whatever spot of it that put there.)
+        if (grip?.index == i) slide.placed()?.hit(ray)?.let {
+          grip.u = it.u
+          grip.v = it.v
+        }
+      }
     }
-    val grip = panelGrip ?: return false
-    // The spot that was taken hold of stays under the pointer.
-    val slide = slides[grip.index]
-    boards[grip.index].board?.hit(ray)?.let { hit ->
-      slide.across = (slide.across + hit.u - grip.u).coerceIn(-SLIDE_ACROSS, SLIDE_ACROSS)
-      slide.up = (slide.up - (hit.v - grip.v)).coerceIn(-SLIDE_DOWN, SLIDE_UP)
-    }
+    model.panelSizes.show(slides[0].size.asked, slides[1].size.asked)
+    showTip(grip)
+    if (grip == null) return false
     bars.hovered = grip.index
     lastActivity = System.nanoTime()
     return true
   }
 
-  /** Puts the menu and the player bar back where they belong (the Home key). */
+  /** True while the mouse is on a bar, held or not. */
+  val overGrabBar
+    get() = bars.hovered != null && panelGrip?.byBar != false
+
+  /** True while the wheel is for the panel whose bar the mouse holds. */
+  val wheelSizes
+    get() = panelGrip?.byBar == true
+
+  /** The spot of a panel that was taken hold of stays under the pointer. */
+  private fun follow(slide: Slide, grip: PanelGrip, ray: Ray) {
+    val hit = slide.placed()?.hit(ray) ?: return
+    slide.across = (slide.across + (hit.u - grip.u) * slide.size.shown).coerceIn(-SLIDE_ACROSS, SLIDE_ACROSS)
+    slide.up = (slide.up - (hit.v - grip.v) * slide.size.shown).coerceIn(-SLIDE_DOWN, SLIDE_UP)
+  }
+
+  private fun keep(slide: Slide) {
+    val place = "${slide.across},${slide.up},${slide.size.asked}"
+    onUi { settings.set(slide.key, place) }
+  }
+
+  /** A label beside the bar the mouse is on says what it does, and how big the panel is while it is held. */
+  private fun showTip(grip: PanelGrip?) {
+    val index = grip?.index ?: bars.hovered
+    val view = flatView
+    val bar = index?.let { bars.of(it) }
+    val board = index?.let { boards[it].board }
+    if (view == null || bar == null || board == null || grip?.byBar == false) {
+      tip.board = null
+      return
+    }
+    val size = slides[index].size
+    val percent = "${(size.asked.coerceIn(size.limits) * 100).roundToInt()}%"
+    barTip.value =
+        if (grip == null) "Drag to move. Hold and scroll to resize"
+        else if (size.atMost) "$percent, as big as fits here"
+        else if (size.atLeast) "$percent, any smaller is hard to read"
+        else "$percent. Scroll up for smaller, down for bigger"
+    // As many of the window's pixels high whatever the panel's size, beside the bar.
+    val centre = Vector3f(bar.centre.x, bar.centre.y, bar.centre.z)
+    val tall = 2 * view.eye.distance(centre) * view.tall * TIP_TALL
+    val wide = tall * tip.panel.width / tip.panel.height
+    val right = Vector3f(board.point(1f, 0.5f)).sub(board.point(0f, 0.5f)).normalize()
+    tip.board = Board(centre.fma(bar.width / 2 + tall * 0.4f + wide / 2, right), wide, tall, board.tilt, board.yaw)
+  }
+
+  /** Puts the menu and the player bar back where they belong, at their usual sizes (the Home key). */
   fun resetPanels() {
     bars.move.reset()
     for (slide in slides) {
       slide.across = 0f
       slide.up = 0f
+      slide.size.set(1f)
       onUi { settings.set(slide.key, null) }
     }
   }
@@ -288,9 +430,10 @@ class App(options: Options, quit: () -> Unit) {
           bars = PanelBars(PanelMove(store::get) { key, value -> onUi { store.set(key, value) } })
           for (slide in slides) {
             val saved = store.get(slide.key)?.split(',')?.mapNotNull { it.toFloatOrNull() }
-            if (saved?.size == 2) {
+            if (saved?.size == 2 || saved?.size == 3) {
               slide.across = saved[0].coerceIn(-SLIDE_ACROSS, SLIDE_ACROSS)
               slide.up = saved[1].coerceIn(-SLIDE_DOWN, SLIDE_UP)
+              saved.getOrNull(2)?.let(slide.size::restore)
             }
           }
           model =
@@ -305,6 +448,7 @@ class App(options: Options, quit: () -> Unit) {
                   accountFactory = { if (api != null) PlexAccount(it, api) else PlexAccount(it) },
               )
           player.model = model
+          model.panelSizes.offered.value = true
           together = Together(model, scope, store, model.http.client)
           // Before the panels, which show the sound page.
           voice = DesktopVoice(together)
@@ -322,6 +466,7 @@ class App(options: Options, quit: () -> Unit) {
               )
           music = Music(scope, model, stormAmp)
           files = app.stormlight.files.Files(scope, model, store, PcFiles)
+          discord = DiscordStatus(scope, model, music, discordLink)
           updates =
               Updates(
                   scope, store, VERSION, PcSystem.current.updateKind, PcSystem.current.updater(options, quit),
@@ -343,12 +488,14 @@ class App(options: Options, quit: () -> Unit) {
               // The big screen while a song plays, 16:10. Its bars move every frame, so it is drawn at 1280 by
               // 800 rather than the menu's 1920 by 1200: under half the work for the UI thread each time.
               UiPanel(1280, 800, 1f, dispatcher) { DesktopUi(posters) { MusicScreen(music) } },
+              UiPanel(420, 34, 2f, dispatcher) { DesktopUi(posters) { BarTip(barTip.collectAsState().value) } },
           )
         }
     player.createRenderer()
     // The menu, the player bar, the subtitles, the song on the big screen (MUSIC), and StormAmp's own
     // visualisers there instead (WEB).
-    boards = panels.map(::SceneBoard) + SceneBoard(web)
+    boards = panels.dropLast(1).map(::SceneBoard) + SceneBoard(web)
+    tip = SceneBoard(panels.last())
     web.onTitle = { title -> onUi { music.vizTitle(title) } }
     web.onFailed = { onUi { music.vizFailed() } }
     web.onConsole = { line -> if (line.startsWith(Music.VIZ_SAYS)) onUi { music.vizMessage(line) } }
@@ -394,6 +541,7 @@ class App(options: Options, quit: () -> Unit) {
     onUi {
       model.start()
       updates.start()
+      discord.start()
     }
   }
 
@@ -414,6 +562,7 @@ class App(options: Options, quit: () -> Unit) {
   }
 
   fun close() {
+    discordLink.close()
     voice.set(listening = false, talking = false)
     runBlocking(dispatcher) {
       together.leave()
@@ -440,7 +589,7 @@ class App(options: Options, quit: () -> Unit) {
         val state by model.browse.collectAsState()
         val places by environments.collectAsState()
         val headset by headsetOn.collectAsState()
-        BrowsePanel(model, places, together, sound, keyboard = true, stormAmp = stormAmp, music = music, files = files, steam = SteamAgain.action, pc = pcSettings, plain = true, view = view.takeUnless { headset }, updates = updates)
+        BrowsePanel(model, places, together, sound, onClose = music::closeMenu, keyboard = true, stormAmp = stormAmp, music = music, files = files, steam = SteamAgain.action, pc = pcSettings, plain = true, view = view.takeUnless { headset }, updates = updates)
       }
 
   @Composable
@@ -508,6 +657,7 @@ class App(options: Options, quit: () -> Unit) {
     // An invitation during a film brings up the player bar, where it shows, and keeps it up.
     val invite = together.state.value.invite
     if (invite != null && playing != null && invite !== shownInvite) showControls(true)
+    if (invite != null && playing == null && invite !== shownInvite) onUi { music.openMenu() }
     shownInvite = invite
     // A photo that can't be shown says so on the bar, which may have put itself away.
     if (playing?.isPhoto == true && playing.error != null && !wasFailed) showControls(true)
@@ -521,7 +671,7 @@ class App(options: Options, quit: () -> Unit) {
     // The menu gives way to the player bar while a film or a song is on, unless it is asked for over them.
     val justSong = plainSong && songShown && barFor != 0
     browse.board =
-        if (barFor == 0) {
+        if (music.menuOpen) {
           val cinema = model.cinema.value
           val place = CinemaLayout.panels(cinema)
           val at = CinemaLayout.turn(cinema, place.menu)
@@ -540,14 +690,17 @@ class App(options: Options, quit: () -> Unit) {
           val yaw = toRadians(yawDegrees)
           Board(Vector3f(eye).add(at.x, at.y, at.z), 0.8f * place.trayScale, 0.495f * place.trayScale, TILT - pitch, yaw)
         } else null
-    // Each where the viewer has moved it to.
+    // Each where the viewer has moved it to. In a window they are on top of everything, or a seat would hide a low one's bar.
+    for (item in listOf(browse, controls, tip)) item.overRoom = flat
+    stage.grabBarsOverRoom = flat
     if (flat) {
-      browse.board = browse.board?.let { slid(it, slides[0]) }
-      controls.board = controls.board?.let { slid(it, slides[1]) }
+      browse.board = slide(0, browse.board, share = 0.2f, units = 1280)
+      controls.board = slide(1, controls.board, share = 0.12f, units = 1056, filled = barFilled)
       bars.under(0, browse.board)
       // Just the film has the bar along the bottom edge, with no room under it.
       bars.under(1, controls.board.takeIf { plainBar == null }, share = 0.12f)
     } else {
+      tip.board = null
       browse.board = bars.place(0, browse.board, eye)
       controls.board = bars.place(1, controls.board, eye)
     }
@@ -572,6 +725,8 @@ class App(options: Options, quit: () -> Unit) {
       item.panel.visible = item.board != null
       if (item.board != null) item.panel.upload(item.picture)
     }
+    tip.panel.visible = tip.board != null
+    if (tip.board != null) tip.panel.upload(tip.picture)
   }
 
   private fun subtitleBoard(stage: Stage): Board {
@@ -592,26 +747,21 @@ class App(options: Options, quit: () -> Unit) {
   // ---- Tomatoes and popcorn ----
 
   private val snacks = Snacks()
-  private var snacksFor: CinemaSettings? = null
 
   /** Moves the snacks on by [seconds], with the controllers' grip buttons as [hands]. */
   fun updateSnacks(stage: Stage, hands: List<Hand>, seconds: Float) {
     val cinema = model.cinema.value
-    val old = snacksFor
-    if (old?.environment != cinema.environment || !cinema.snacks) snacks.clear()
-    if (old?.environment != cinema.environment || old.chair != cinema.chair || old.seat != cinema.seat) snacks.drop()
-    snacksFor = cinema
     val flat = (model.playing.value?.format?.projection ?: Projection.Flat) == Projection.Flat
-    val on = cinema.snacks && flat && Venue.of(cinema.environment) != null
-    snacks.tray = if (on) Snacks.tray(cinema) else null
-    snacks.collider = stage.collider
-    snacks.screen = stage.screenPlacement
+    // (Just the film has no room round it to throw things about in.)
+    val shows = flat && plainBar == null
+    snacks.arrange(cinema, shows, stage.collider, stage.screenPlacement)
     snacks.onThrow = together::threw
-    val thrown = together.takeThrown()
-    if (on) snacks.launch(thrown)
-    if (on) snacks.step(hands, seconds)
+    snacks.launch(together.takeThrown())
+    model.items.follow(snacks, hands, if (headsetOn.value) activeHand else MOUSE, shows, seconds)
+    snacks.step(hands, seconds)
     val people = if (flat) together.figures(cinema, seconds) else emptyList()
-    stage.snacks = (if (on) snacks.shown().map(Figure::of) else emptyList()) + people
+    val things = snacks.figures()
+    stage.snacks = if (people.isEmpty()) things else things + people
   }
 
   // ---- Snacks with a mouse ----
@@ -619,20 +769,44 @@ class App(options: Options, quit: () -> Unit) {
   private var mouseHolding = false
   private var mouseWasDown = false
 
-  /** Picked up with a key: held until a click throws it, rather than until the button goes up. */
-  private var heldByKey = false
+  /** Holds something from the Items menu out, which a click throws. */
+  private var mouseOffers = false
 
-  /** A key asked for a tomato (0) or popcorn (1), picked up next frame. */
-  @Volatile private var picking: Int? = null
+  /** The button that threw something is still down, so it isn't also a click. */
+  private var mouseThrew = false
 
-  /** Picks up a tomato or a handful of popcorn, for a key. A click then throws it. */
+  /** The pointer is on something that was thrown, which a click hits. */
+  private var mouseOnThing = false
+
+  /** The pointer is on a menu, which has the clicks then. */
+  private var mouseOnPanel = false
+
+  /** Puts a tomato or a handful of popcorn in the mouse's hand, for a key. A click then throws it. */
   fun pick(popcorn: Boolean) {
-    picking = if (popcorn) 1 else 0
+    if (model.cinema.value.snacks) model.items.choose(if (popcorn) Snack.Popcorn else Snack.Tomato, once = true)
+  }
+
+  /** Opens or closes the Items picker, for a key: over the player bar while something plays, or else in the menu. */
+  fun pickItem() {
+    if (barMode) {
+      model.items.ask(bar = true)
+      showControls(true)
+    } else onUi {
+      model.items.ask(bar = false)
+      if (!music.menuOpen) music.openMenu()
+    }
+  }
+
+  /** What was picked from the Items menu goes from the hand. True if there was anything. */
+  private fun putAway(): Boolean {
+    if (!model.items.busy) return false
+    model.items.putAway()
+    return true
   }
 
   /** True while the mouse holds a snack, so its button isn't also a click on anything else. */
   val mouseBusy
-    get() = mouseHolding
+    get() = plainBar == null && (mouseThrew || mouseHolding || mouseOnThing || (mouseOffers && !mouseOnPanel))
 
   /** True while the pointer is on the basket or the tub, where a click picks something up. */
   @Volatile var mouseOnSnacks = false
@@ -640,41 +814,50 @@ class App(options: Options, quit: () -> Unit) {
 
   /**
    * The mouse as a hand: press on the basket or the tub to pick up, hold, and let go to throw at
-   * whatever the pointer is on. Returns the hand while it holds something, which the room sees.
+   * whatever the pointer is on; or a click throws what the Items menu put in it. Returns the hand
+   * while it holds something, which the room sees.
    */
   fun mouseHands(ray: Ray, down: Boolean, onPanel: Boolean): List<Hand> {
     val clicked = down && !mouseWasDown
     mouseWasDown = down
+    mouseOnPanel = onPanel
+    if (!down) mouseThrew = false
     val origin = V3(ray.origin.x, ray.origin.y, ray.origin.z)
     val direction = V3(ray.direction.x, ray.direction.y, ray.direction.z)
-    val held = origin + direction * HOLD_AWAY
-    val wanted = picking
-    picking = null
+    // Something big is held further off, and low, so that it doesn't cover what it is thrown at.
+    val size = snacks.holding(MOUSE)?.takeIf { it != Snack.Tomato && it != Snack.Popcorn }?.let(Items::reach) ?: 0f
+    val held = origin + direction * (HOLD_AWAY + 2 * size) + V3(0f, if (size > 0f) -1.7f * size - 0.03f else 0f, 0f)
+    mouseOnThing = false
     if (mouseHolding) {
-      val throwNow = if (heldByKey) clicked else !down
-      // Lost to a change of seat or place, or not there to begin with.
-      if (snacks.holding(MOUSE) == null && !throwNow) {
+      // Lost to a change of place, or not there to begin with.
+      if (snacks.holding(MOUSE) == null && down) {
         mouseHolding = false
         return emptyList()
       }
-      if (!throwNow) return listOf(Hand(MOUSE, held, true))
+      if (down) return listOf(Hand(MOUSE, held, true, solid = false))
       mouseHolding = false
       snacks.fling(MOUSE, aim(held, origin, direction))
       return emptyList()
     }
-    val spots = snacks.reachSpots()
-    if (wanted != null && grip == null) {
-      val spot = spots.getOrNull(wanted) ?: return emptyList()
-      mouseHolding = true
-      heldByKey = true
-      // The button may still be down from that click: it counts once it's let go and pressed again.
-      return listOf(Hand(MOUSE, spot, true))
+    mouseOffers = model.items.wanting || snacks.waits(MOUSE)
+    // Something that was thrown goes up again when it is clicked, even with another in the hand.
+    mouseOnThing = !onPanel && grip == null && snacks.canTap(origin, direction)
+    if (clicked && mouseOnThing && snacks.tap(origin, direction)) {
+      mouseThrew = true
+      return if (mouseOffers) listOf(Hand(MOUSE, held, false, solid = false)) else emptyList()
+    }
+    if (mouseOffers) {
+      mouseOnSnacks = false
+      if (!clicked || onPanel || grip != null || !snacks.waits(MOUSE)) return listOf(Hand(MOUSE, held, false, solid = false))
+      mouseThrew = true
+      snacks.fling(MOUSE, aim(held, origin, direction))
+      return emptyList()
     }
     // The spot in the basket or tub the pointer passes closest to, if it passes close enough.
     val spot =
         if (onPanel || grip != null) null
         else
-            spots
+            snacks.reachSpots()
                 .map { spot ->
                   val along = (spot - origin).dot(direction).coerceAtLeast(0f)
                   spot to (origin + direction * along - spot).length()
@@ -685,20 +868,20 @@ class App(options: Options, quit: () -> Unit) {
     mouseOnSnacks = spot != null
     if (clicked && spot != null) {
       mouseHolding = true
-      heldByKey = false
-      return listOf(Hand(MOUSE, spot, true))
+      return listOf(Hand(MOUSE, spot, true, solid = false))
     }
     return emptyList()
   }
 
   /** How fast to throw from [from] to land where the pointer is: on the film, a wall, a seat. */
   private fun aim(from: V3, origin: V3, direction: V3): V3 {
-    if (snacks.holding(MOUSE) == Snack.Popcorn) return direction * 5f + V3(0f, 1.5f, 0f)
     val far = origin + direction * 60f
     val target =
         listOfNotNull(snacks.screen?.hit(origin, far), snacks.collider?.hit(origin, far))
             .minByOrNull { it.along }
             ?.point ?: (origin + direction * 12f)
+    val kind = snacks.holding(MOUSE)
+    if (kind != null && kind != Snack.Tomato) return Snacks.lob(kind, from, target)
     val way = target - from
     // Longer throws get a higher arc; air slows a tomato a little, so it gets a bit extra.
     val time = (way.length() / 12f).coerceIn(0.2f, 1.6f)
@@ -718,7 +901,8 @@ class App(options: Options, quit: () -> Unit) {
       headset.input.mapIndexedNotNull { i, hand ->
         // As loose as a bare hand on the Quest: a controller's aim point isn't quite where the
         // hand closes.
-        hand.ray?.origin?.let { Hand(i, V3(it.x, it.y, it.z), hand.grip, bare = true) }
+        // (A grip that moves a menu by its bar takes hold of nothing else.)
+        hand.ray?.origin?.let { Hand(i, V3(it.x, it.y, it.z), hand.grip && bars.hand !== hand, bare = true) }
       }
 
   // ---- Moving the screen ----
@@ -770,14 +954,15 @@ class App(options: Options, quit: () -> Unit) {
     return true
   }
 
-  /** Shows or hides the player bar, as a middle click does with the mouse. */
+  /** Shows or hides the player bar, or the menu while nothing is on, as a middle click does with the mouse. */
   fun togglePlayerBar() {
     if (barMode) showControls(!controlsVisible)
+    else if (!music.mediaOn) onUi { if (music.menuOpen) music.closeMenu() else music.openMenu() }
   }
 
-  /** Puts the player bar away, as a right click does with the mouse. */
+  /** Puts the player bar away, as a right click does with the mouse; before that, what the Items menu put in a hand. */
   fun hideControls() {
-    if (hideAim()) return
+    if (putAway() || hideAim()) return
     if (controlsVisible) showControls(false)
   }
 
@@ -798,11 +983,14 @@ class App(options: Options, quit: () -> Unit) {
   fun back() {
     // The jump line goes first, if it shows; the next press goes on to the rest.
     if (hideAim()) return
+    // Something from the Items menu goes next, unless a menu is open over it.
+    if (!music.menuOpen && !(barMode && controlsVisible) && putAway()) return
     if (barMode) {
       if (controlsVisible) showControls(false)
-    } else {
-      // A page back inside Files or StormAmp's part of the menu, or else in the menu itself.
-      onUi { if (!files.back() && !music.back()) model.back() }
+    } else if (!music.menuOpen) onUi { music.openMenu() }
+    else {
+      // A page back inside Files or StormAmp's part of the menu, or else in the menu itself; from its first page it closes.
+      onUi { if (!files.back() && !music.back()) { if (model.canGoBack) model.back() else music.closeMenu() } }
     }
   }
 
@@ -813,6 +1001,7 @@ class App(options: Options, quit: () -> Unit) {
       plainSong = false
       return
     }
+    if (!music.menuOpen && !(barMode && controlsVisible) && putAway()) return
     if (barMode) showControls(!controlsVisible) else back()
   }
 
@@ -825,8 +1014,20 @@ class App(options: Options, quit: () -> Unit) {
     if (model.playing.value != null) onUi { model.seekBy(ms) }
   }
 
+  /** The player bar shows: left and right then skip rather than turn the view. */
+  val barOpen
+    get() = controlsVisible && barMode
+
+  /** Ten seconds back (-1) or ahead (1), which keeps the player bar up. */
+  fun skip(way: Int) {
+    lastActivity = System.nanoTime()
+    onUi { music.nudge(way) }
+  }
+
   private fun wake() {
-    if (barMode && !controlsVisible) showControls(true)
+    if (barMode) {
+      if (!controlsVisible) showControls(true)
+    } else if (!music.menuOpen) onUi { music.openMenu() }
   }
 
   /** The chair the pointer is on, while the pointer shows. */
@@ -842,7 +1043,7 @@ class App(options: Options, quit: () -> Unit) {
   /** Marks the chair [ray] points at, and sits the viewer there when [clicked] (see [SeatPick]). */
   private fun aimAtChair(ray: Ray, clicked: Boolean): Boolean {
     // Not while the main menu is open, where a click just off it would move the viewer.
-    if (!barMode) {
+    if (music.menuOpen) {
       seats.shut()
       aim = null
       return false
@@ -902,7 +1103,7 @@ class App(options: Options, quit: () -> Unit) {
         return null
       }
       // With just the film showing there are no seats to pick.
-      if (plainBar != null) {
+      if (plainBar != null || mouseBusy) { // (Nor while a click is to throw something.)
         seats.away()
         aim = null
       } else if (aimAtChair(ray, clicked)) return null
@@ -969,8 +1170,7 @@ class App(options: Options, quit: () -> Unit) {
   /** The controller holding the screen by its bar, and one whose grip began off the bar. */
   private var holdingHand: HandInput? = null
   private var refusedHand: HandInput? = null
-  private val nudging = IntArray(2)
-  private val nextNudge = LongArray(2)
+  private val sides = List(2) { SidePush() }
 
   private val nudgingUp = IntArray(2)
   private val nextNudgeUp = LongArray(2)
@@ -994,7 +1194,8 @@ class App(options: Options, quit: () -> Unit) {
   private var liftPlace: Environment? = null
 
   /**
-   * A stick pushed left or right turns the view a little that way; up or down looks a little
+   * A stick pushed left or right turns the view a little that way, or skips in the film or song while the player
+   * bar is open ([SidePush]); up or down looks a little
    * higher or lower: a floating screen tilts, and in a cinema the viewer rises or sinks. Each
    * repeats every so often while held. Up and down scroll a menu that's pointed at instead, and
    * while the main menu is open the sticks do nothing but scroll it.
@@ -1006,19 +1207,19 @@ class App(options: Options, quit: () -> Unit) {
       headset.tilt = 0f
       liftPlace = cinema.environment
     }
-    if (!barMode) {
-      nudging[i] = 0
+    if (music.menuOpen) {
+      sides[i].push(0, barOpen, now / 1_000_000)
       nudgingUp[i] = 0
       return
     }
     val way = if (abs(hand.x) > 0.6f && abs(hand.x) > abs(hand.y)) (if (hand.x > 0) 1 else -1) else 0
-    if (way == 0) {
-      nudging[i] = 0
-    } else if (way != nudging[i] || now >= nextNudge[i]) {
-      nextNudge[i] = now + if (way == nudging[i]) 250_000_000L else 450_000_000L
-      nudging[i] = way
-      lastActivity = now
-      headset.facing += Math.toRadians((way * CinemaLayout.NUDGE).toDouble()).toFloat()
+    when (sides[i].push(way, barOpen, now / 1_000_000)) {
+      SidePush.Does.Turn -> {
+        lastActivity = now
+        headset.facing += Math.toRadians((way * CinemaLayout.NUDGE).toDouble()).toFloat()
+      }
+      SidePush.Does.Skip -> skip(way)
+      SidePush.Does.Nothing -> Unit
     }
     // The left stick tilts the view and the right one raises or lowers the viewer, unless swapped.
     val up = if (abs(hand.y) > 0.6f && abs(hand.y) > abs(hand.x) && target == null) (if (hand.y > 0) 1 else -1) else 0
@@ -1045,7 +1246,8 @@ class App(options: Options, quit: () -> Unit) {
     val now = System.nanoTime()
     headset.pads = model.pads.value
     var scroll = 0f
-    // A trigger or grip that starts on the bar under the menu or the player bar moves that, and
+    bars.move.heed(model.panelSizes)
+    // A trigger or grip that starts on the bar under the menu or the player bar moves and resizes that, and
     // so does a grip that starts anywhere on them.
     bars.hands(headset.input, seconds, gripped = ::panelUnder)
     bars.hand?.let {
@@ -1053,7 +1255,7 @@ class App(options: Options, quit: () -> Unit) {
       lastActivity = now
     }
     // Only a grip that starts on the bar under the screen takes hold of the screen.
-    val gripping = headset.input.find { it.grip && it.ray != null }
+    val gripping = headset.input.find { it.grip && it.ray != null && snacks.holding(headset.input.indexOf(it)) == null }
     if (gripping == null || !screenMoves) {
       holdingHand = null
       refusedHand = null
@@ -1062,7 +1264,7 @@ class App(options: Options, quit: () -> Unit) {
     }
     if (refusedHand?.grip == false) refusedHand = null
     val holding = holdingHand?.takeIf { it.grip && it.ray != null }
-    val moving = moveScreen(holding?.ray?.direction, (holding?.y ?: 0f) * seconds * 0.8f)
+    val moving = moveScreen(holding?.ray?.direction, -(holding?.y ?: 0f) * seconds * 0.8f)
     headset.input.forEachIndexed { i, hand ->
       if (hand.selectPressed) activeHand = i
       if (hand.backChanged) {
@@ -1083,7 +1285,7 @@ class App(options: Options, quit: () -> Unit) {
         resetPanels()
       }
       nudge(headset, i, hand, now)
-      if ((target != null || !barMode) && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
+      if ((target != null || music.menuOpen) && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
     }
     val preferred = headset.input[activeHand]
     val hand = if (preferred.ray != null) preferred else headset.input[1 - activeHand]
@@ -1091,7 +1293,7 @@ class App(options: Options, quit: () -> Unit) {
     handle = if (moving) 2 else if (bars.hand != null) 0 else handleAim(hand.ray)
     val ray = hand.ray ?: return emptyList()
     val distance = point(ray, hand.select, scroll, wakes = false)
-    if (target == null && bars.hand == null && !barMode) scrollMenu(scroll)
+    if (target == null && bars.hand == null && music.menuOpen) scrollMenu(scroll)
     // The beam always shows, so the viewer can see what they point at.
     return listOf(ray to (distance ?: 5f))
   }
@@ -1141,6 +1343,9 @@ class App(options: Options, quit: () -> Unit) {
 
     /** Which of [boards] is StormAmp's page of visualisers, in the same place. */
     private const val WEB = 4
+
+    /** How much of the window's height the label beside a bar takes. */
+    private const val TIP_TALL = 0.034f
 
     // How far a panel slides on a monitor, in its own widths and heights: never right out of reach.
     private const val SLIDE_ACROSS = 1.5f

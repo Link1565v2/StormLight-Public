@@ -20,8 +20,10 @@ namespace {
 struct {
   XrSession session = XR_NULL_HANDLE;
   XrSpace space = XR_NULL_HANDLE;
+  XrSpace head = XR_NULL_HANDLE;
   XrHandTrackerEXT trackers[2] = {};
   PFN_xrLocateHandJointsEXT locate = nullptr;
+  PFN_xrLocateSpace place = nullptr;
   XrResult told = XR_SUCCESS;
 } hands;
 
@@ -56,6 +58,14 @@ void begin(XrInstance instance, XrSession session, PFN_xrGetInstanceProcAddr fin
     hands.space = XR_NULL_HANDLE;
     return;
   }
+  // (Without the head, only the rep counter is missing.)
+  hands.place = function<PFN_xrLocateSpace>(find, instance, "xrLocateSpace");
+  space.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+  result = makeSpace(session, &space, &hands.head);
+  if (XR_FAILED(result)) {
+    LOG("Head: %d", result);
+    hands.head = XR_NULL_HANDLE;
+  }
   for (int h = 0; h < 2; h++) {
     XrHandTrackerCreateInfoEXT info{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
     info.hand = h == 0 ? XR_HAND_LEFT_EXT : XR_HAND_RIGHT_EXT;
@@ -69,9 +79,11 @@ void begin(XrInstance instance, XrSession session, PFN_xrGetInstanceProcAddr fin
 }  // namespace
 
 // Fills [out] with the distances of the index, middle, ring and little fingertips from the thumb's, in metres,
-// and what the headset itself says of the hand (XrHandTrackingAimFlagsFB). False while the hand can't be seen.
+// and what the headset itself says of the hand (XrHandTrackingAimFlagsFB). [jointsOut] gets every joint's place and
+// radius, and [headOut] the head's place and whether that is known. False while the hand can't be seen.
 extern "C" JNIEXPORT jboolean JNICALL Java_app_stormlight_quest_HandReader_read(
-    JNIEnv* env, jobject, jlong instance, jlong session, jlong find, jint hand, jfloatArray out) {
+    JNIEnv* env, jobject, jlong instance, jlong session, jlong find, jint hand, jfloatArray out, jfloatArray jointsOut,
+    jfloatArray headOut) {
   if (!instance || !session || !find || hand < 0 || hand > 1) return false;
   auto xrSession = reinterpret_cast<XrSession>(session);
   if (xrSession != hands.session)
@@ -104,5 +116,24 @@ extern "C" JNIEXPORT jboolean JNICALL Java_app_stormlight_quest_HandReader_read(
   }
   values[4] = static_cast<float>(aim.status);
   env->SetFloatArrayRegion(out, 0, 5, values);
+  jfloat places[XR_HAND_JOINT_COUNT_EXT * 4];
+  for (int j = 0; j < XR_HAND_JOINT_COUNT_EXT; j++) {
+    places[j * 4] = joints[j].pose.position.x;
+    places[j * 4 + 1] = joints[j].pose.position.y;
+    places[j * 4 + 2] = joints[j].pose.position.z;
+    places[j * 4 + 3] = joints[j].radius;
+  }
+  env->SetFloatArrayRegion(jointsOut, 0, XR_HAND_JOINT_COUNT_EXT * 4, places);
+  jfloat head[4] = {};
+  XrSpaceLocation where{XR_TYPE_SPACE_LOCATION};
+  if (hands.place && hands.head != XR_NULL_HANDLE &&
+      XR_SUCCEEDED(hands.place(hands.head, hands.space, info.time, &where)) &&
+      (where.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+    head[0] = where.pose.position.x;
+    head[1] = where.pose.position.y;
+    head[2] = where.pose.position.z;
+    head[3] = 1;
+  }
+  env->SetFloatArrayRegion(headOut, 0, 4, head);
   return true;
 }

@@ -135,11 +135,12 @@ def base(temp, test):
     for picture in ('portrait', 'wide', 'hero', 'logo'):
         tree.add(f'steam/{picture}.png', HERE / f'steam/{picture}.png')
     tree.add('icon.png', icon(256, test))
+    tree.add('icon-small.png', icon(64, test, 'small-'))  # (Steam's list shows it tiny)
     return tree
 
 
-def icon(size, test):
-    return ROOT / f"desktop/src/main/resources/brand/{'test-' if test else ''}icon-{size}.png"
+def icon(size, test, kind=''):
+    return ROOT / f"desktop/src/main/resources/brand/{'test-' if test else ''}{kind}icon-{size}.png"
 
 
 def menu(id, name, exec):
@@ -276,7 +277,7 @@ sha256sums=('{sha}')
 package() {{
   cd "$srcdir/StormLight"
   install -d "$pkgdir/opt/stormlight" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
-  cp -r --no-preserve=ownership jcef lib runtime steam icon.png LICENSE stormlight version "$pkgdir/opt/stormlight/"
+  cp -r --no-preserve=ownership jcef lib runtime steam icon.png icon-small.png LICENSE stormlight version "$pkgdir/opt/stormlight/"
   echo arch > "$pkgdir/opt/stormlight/package"
   ln -s /opt/stormlight/stormlight "$pkgdir/usr/bin/stormlight"
   sed -e 's|@EXEC@|/usr/bin/stormlight|' -e 's|@NAME@|StormLight|' -e 's|@ID@|stormlight|' menu.desktop > "$pkgdir/usr/share/applications/stormlight.desktop"

@@ -337,6 +337,52 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
 
   private fun MeshBuilder.box(at: V3, half: V3, surface: Surface) = pillow(at, half, 0f, surface, 0)
 
+  /**
+   * A flat timber arm with a cup holder cut through its round front end, and a turned wooden cup under the hole. [front]
+   * is the middle of the hole, on the arm's top; the arm is [half] wide either way and runs back to [back].
+   */
+  private fun MeshBuilder.timberArm(front: V3, half: Float, back: Float, thick: Float) {
+    val hole = 0.045f
+    val bevel = 0.006f
+    val timber = Surface.Rail
+    // Round in front, square behind, where the straight part of the arm carries on.
+    fun edge(u: Float, inset: Float, down: Float): V3 {
+      val c = cos(u * TURN)
+      val s = sin(u * TURN)
+      val square = if (s < 0) max(abs(c), -s) else 1f
+      val deep = if (s < 0) half else half - inset
+      return front + V3((half - inset) * c / square, -down, deep * s / square)
+    }
+    fun ring(u: Float, radius: Float, down: Float) =
+        front + V3(radius * cos(u * TURN), -down, radius * sin(u * TURN))
+    val above = front + V3(0f, 9f, 0f)
+    val inside = front - V3(0f, thick / 2, half * 0.2f)
+    sheet(16, 1, timber, facing = above) { u, v -> ring(u, hole + 0.004f, 0f) * (1 - v) + edge(u, bevel, 0f) * v }
+    sheet(16, 1, timber, around = inside) { u, v -> edge(u, bevel * (1 - v), bevel * v) }
+    sheet(16, 1, timber, around = inside) { u, v -> edge(u, 0f, bevel + (thick - bevel) * v) }
+    val across =
+        listOf(-half to thick, -half to bevel, bevel - half to 0f, half - bevel to 0f, half to bevel, half to thick)
+    val long = front.z - half - back
+    for ((a, b) in across.zipWithNext()) {
+      sheet(1, 2, timber, around = front - V3(0f, thick / 2, half + long / 2)) { u, v ->
+        front + V3(a.first + (b.first - a.first) * v, -(a.second + (b.second - a.second) * v), -half - long * u)
+      }
+    }
+    sheet(1, 1, timber, facing = V3(front.x, front.y, back - 9f)) { u, v ->
+      V3(front.x + half * (2 * u - 1), front.y - bevel - (thick - bevel) * v, back)
+    }
+    // The hole is eased round its rim, and gets darker further down.
+    val around = openness
+    openness = { 1f - 0.75f * ease(0f, 0.06f, front.y - it.y) }
+    sheet(16, 1, timber, facing = above) { u, v -> ring(u, hole + 0.004f * (1 - v), 0.004f * v) }
+    sheet(16, 2, timber, facing = front - V3(0f, 0.03f, 0f)) { u, v -> ring(u, hole - 0.004f * v, 0.004f + 0.058f * v) }
+    sheet(16, 1, timber, facing = above) { u, v -> ring(u, 0.041f * v, 0.062f) }
+    openness = around
+    if (thick < 0.05f) {
+      lathe(front, listOf(0.054f to -thick, 0.05f to -0.07f, 0.038f to -0.078f, 0f to -0.079f), timber, 16)
+    }
+  }
+
   private fun lounger(fabric: Surface) =
       MeshBuilder().apply {
         openness = { 0.35f + 0.65f * ease(0.05f, 0.6f, it.y) }
@@ -349,8 +395,9 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
           it - V3(0f, 0.1f * ease(0.4f, 1.2f, it.z), 0f)
         }
         for (side in floatArrayOf(-1f, 1f)) {
-          pillow(V3(side * 0.37f, 0.6f, 0f), V3(0.075f, 0.02f, 0.3f), 0.018f, Surface.Rail, 1)
-          box(V3(side * 0.37f, 0.29f, 0.2f), V3(0.025f, 0.29f, 0.025f), Surface.Wood)
+          timberArm(V3(side * 0.37f, 0.62f, 0.235f), 0.075f, -0.3f, 0.04f)
+          // The front leg stands under the cup.
+          box(V3(side * 0.37f, 0.273f, 0.235f), V3(0.025f, 0.273f, 0.025f), Surface.Wood)
           box(V3(side * 0.37f, 0.29f, -0.24f), V3(0.025f, 0.29f, 0.025f), Surface.Wood)
           box(V3(side * 0.31f, 0.3f, 0.36f), V3(0.022f, 0.035f, 0.78f), Surface.Rail)
           box(V3(side * 0.31f, 0.14f, 1.02f), V3(0.024f, 0.14f, 0.024f), Surface.Wood)
@@ -379,8 +426,8 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
           val x = side * 0.29f
           tube(4, 0.02f, Surface.Wood, 4) { V3(x, 0.02f + 1.05f * it, 0.12f - 0.63f * it) }
           tube(4, 0.02f, Surface.Wood, 4) { V3(x, 0.02f + 0.41f * it, -0.42f + 0.72f * it) }
-          pillow(V3(side * 0.35f, 0.6f, -0.02f), V3(0.065f, 0.02f, 0.28f), 0.018f, Surface.Rail, 1)
-          box(V3(side * 0.35f, 0.29f, 0.2f), V3(0.02f, 0.29f, 0.02f), Surface.Wood)
+          timberArm(V3(side * 0.355f, 0.62f, 0.225f), 0.07f, -0.3f, 0.04f)
+          box(V3(side * 0.355f, 0.273f, 0.225f), V3(0.02f, 0.273f, 0.02f), Surface.Wood)
         }
       }
 
@@ -403,7 +450,7 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
   private fun table() =
       MeshBuilder().apply {
         openness = { 0.4f + 0.6f * ease(0f, 0.4f, it.y) }
-        lathe(V3(0f, 0f, 0f), listOf(0f to 0.41f, 0.24f to 0.41f, 0.25f to 0.43f, 0.24f to 0.448f, 0f to 0.448f), Surface.Wood, 16)
+        lathe(V3(0f, 0f, 0f), listOf(0f to 0.41f, 0.24f to 0.41f, 0.25f to 0.43f, 0.24f to 0.448f, 0f to 0.449f), Surface.Wood, 16)
         lathe(V3(0f, 0f, 0f), listOf(0.15f to 0f, 0.13f to 0.03f, 0.03f to 0.05f, 0.03f to 0.41f), Surface.SeatFrame, 10)
       }
 
@@ -428,6 +475,8 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
         }
         for (side in floatArrayOf(-1f, 1f)) {
           pillow(V3(side * (half + 0.09f), 0.34f, -0.05f), V3(0.09f, 0.3f, 0.45f), 0.07f, fabric, 2)
+          // A timber tray that sits over the arm like a saddle.
+          timberArm(V3(side * (half + 0.09f), 0.662f, 0.23f), 0.1f, 0.02f, 0.075f)
           if (seats > 1) {
             pillow(V3(side * (half - 0.1f), 0.66f, -0.17f), V3(0.17f, 0.15f, 0.05f), 0.048f, Surface.Rust, 2) {
               it - V3(0f, 0f, (it.y - 0.5f) * 0.4f)

@@ -31,7 +31,7 @@ object Moon : Venue(4.5f, -0.25f, 11f, 5.2f, menuLift = 0.12f) {
   override val chairs = rows.flatMap { row -> across.map { V3(it, row.y, row.z + it * it * 0.018f) } }
   override val presets = listOf(2, 7, 12)
   override val chairReach = 0.45f
-  override val armrest = V3(0.44f, 0.63f, 0.04f)
+  override val armrest = V3(0.44f, 0.632f, 0.15f)
 
   override fun chairYaw(index: Int) = chairs.getOrNull(index)?.let { facing(it) * PI.toFloat() / 180 } ?: 0f
 

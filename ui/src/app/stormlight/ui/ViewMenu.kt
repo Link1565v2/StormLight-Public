@@ -62,7 +62,7 @@ class ViewSwitch(val mode: StateFlow<ViewMode>, val pick: (ViewMode) -> Unit) {
 /** Where a panel and the parts of an open menu are, to tell a press on the menu from one beside it. */
 internal class MenuBounds {
   var root: LayoutCoordinates? = null
-  val parts = arrayOfNulls<LayoutCoordinates>(5)
+  val parts = arrayOfNulls<LayoutCoordinates>(6)
 
   fun holds(x: Float, y: Float): Boolean {
     val all = root?.takeIf { it.isAttached } ?: return true

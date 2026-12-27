@@ -27,6 +27,10 @@ import app.stormlight.BuildConfig
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.SeatPick
+import app.stormlight.cinema.ChosenFinale
+import app.stormlight.cinema.RepCounter
+import app.stormlight.cinema.SidePush
+import app.stormlight.cinema.ThumbMenu
 import app.stormlight.cinema.PullRound
 import app.stormlight.scene.HandInput
 import app.stormlight.cinema.CinemaLayout
@@ -34,6 +38,7 @@ import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.FingerHold
+import app.stormlight.cinema.FistShape
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.Snack
@@ -99,7 +104,11 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   val model: AppModel =
       createModel(activity.applicationContext, scope, player) {
         testAccount?.let { api -> PlexAccount(it, api) } ?: PlexAccount(it)
-      }.also { it.headHeight.offered.value = true }
+      }.also {
+        it.headHeight.offered.value = true
+        it.panelSizes.offered.value = true
+        it.reps.offered.value = true
+      }
   val together = Together(model, scope, PreferenceStore(activity.applicationContext), model.http.client)
   private val stormAmp: StormAmpLink =
       StormAmpLink(
@@ -211,7 +220,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   private fun Browse() =
       QuestUi(model) {
         val places by environments.collectAsState()
-        BrowsePanel(model, places, together, keyboard = true, stormAmp = stormAmp, music = music, files = files, updates = updates)
+        BrowsePanel(model, places, together, keyboard = true, stormAmp = stormAmp, music = music, files = files, updates = updates, onClose = music::closeMenu)
       }
 
   @Composable
@@ -268,6 +277,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     // An invitation during a film brings up the player bar, where it shows, and keeps it up.
     val invite = together.state.value.invite
     if (invite != null && playing != null && invite !== shownInvite) showControls(true)
+    if (invite != null && playing == null && invite !== shownInvite) onUi { music.openMenu() }
     shownInvite = invite
     // A photo that can't be shown says so on the bar, which may have put itself away.
     if (playing?.isPhoto == true && playing.error != null && !wasFailed) showControls(true)
@@ -286,7 +296,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         page?.let { Board(Vector3f(it.x, it.y, it.z), it.width, it.height, -toRadians(it.pitch), toRadians(it.yaw)) }
     // The menu gives way to the player bar while a film or a song is on, unless it is asked for over them.
     browse.board =
-        if (barFor == 0) {
+        if (music.menuOpen) {
           val cinema = model.cinema.value
           val place = CinemaLayout.panels(cinema)
           val at = CinemaLayout.turn(cinema, place.menu)
@@ -332,26 +342,41 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   // ---- Tomatoes and popcorn ----
 
   private val snacks = Snacks()
-  private var snacksFor: CinemaSettings? = null
 
   /** Moves the snacks on by [seconds], with the controllers' grip buttons as [hands]. */
   fun updateSnacks(stage: Stage, hands: List<Hand>, seconds: Float) {
     val cinema = model.cinema.value
-    val old = snacksFor
-    if (old?.environment != cinema.environment || !cinema.snacks) snacks.clear()
-    if (old?.environment != cinema.environment || old.chair != cinema.chair || old.seat != cinema.seat) snacks.drop()
-    snacksFor = cinema
     val flat = (model.playing.value?.format?.projection ?: Projection.Flat) == Projection.Flat
-    val on = cinema.snacks && flat && Venue.of(cinema.environment) != null
-    snacks.tray = if (on) Snacks.tray(cinema) else null
-    snacks.collider = stage.collider
-    snacks.screen = stage.screenPlacement
+    snacks.arrange(cinema, flat, stage.collider, stage.screenPlacement)
     snacks.onThrow = together::threw
-    val thrown = together.takeThrown()
-    if (on) snacks.launch(thrown)
-    if (on) snacks.step(hands, seconds)
-    val people = if (flat) together.figures(cinema, seconds) else emptyList()
-    stage.snacks = (if (on) snacks.shown().map(Figure::of) else emptyList()) + people
+    snacks.launch(together.takeThrown())
+    model.items.follow(snacks, hands, activeHand, flat, seconds)
+    snacks.step(hands, seconds)
+    showFinale(stage, cinema, flat, seconds)
+    val more = finale.figures() + if (flat) together.figures(cinema, seconds) else emptyList()
+    val things = snacks.figures()
+    stage.snacks = if (more.isEmpty()) things else things + more
+  }
+
+  /** What was picked from the Items menu goes from the hand, unless a menu is open over it. True if there was anything. */
+  private fun putAway(): Boolean {
+    if (music.menuOpen || barOpen || !model.items.busy) return false
+    model.items.putAway()
+    return true
+  }
+
+  private val finale = ChosenFinale(model.reps)
+  private var finaleIn: Environment? = null
+  private var viewer: Head? = null
+
+  /** When the reps stop, the finale chosen in Settings comes (see [ChosenFinale]). Not in a film that is all round the viewer. */
+  private fun showFinale(stage: Stage, cinema: CinemaSettings, flat: Boolean, seconds: Float) {
+    if (!flat || finaleIn != cinema.environment) finale.clear()
+    finaleIn = cinema.environment
+    val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
+    val head = viewer
+    if (reps.takeFinale() && flat && head != null) finale.start(head.at, head.forward, snacks.tray?.second, collider)
+    finale.step(seconds, collider)
   }
 
   /** Tells the room where the viewer's head and hands are. */
@@ -366,12 +391,12 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         // As loose as a bare hand on the Quest: a controller's aim point isn't quite where the
         // hand closes.
         val at = hand.fingers ?: hand.ray?.origin ?: return@mapIndexedNotNull null
-        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip, bare = true, tracked = hand.bare)
+        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip && !bars.owns(hand), bare = true, tracked = hand.bare)
       }
 
   // ---- Moving the screen ----
 
-  private class Grip(val from: Vector3f, val start: V3, var settings: CinemaSettings)
+  private class Grip(var from: Vector3f, var start: V3, var settings: CinemaSettings)
 
   private var grip: Grip? = null
 
@@ -387,7 +412,13 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   /** Resizes a free screen. Returns false where the stick should scroll instead. */
   fun growScreen(growth: Float): Boolean {
     if (!screenMoves || (sheetOpen && controlsVisible && target != null)) return false
-    if (growth != 0f) onUi { model.setCinema(CinemaLayout.resized(model.cinema.value, growth)) }
+    // (One that is held goes on from where the hand has it.)
+    val held = grip
+    if (growth != 0f && held != null) {
+      val settings = CinemaLayout.resized(held.settings, growth)
+      held.settings = settings
+      onUi { model.setCinema(settings) }
+    } else if (growth != 0f) onUi { model.setCinema(CinemaLayout.resized(model.cinema.value, growth)) }
     return true
   }
 
@@ -405,6 +436,11 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
             ?: model.cinema.value
                 .let { Grip(Vector3f(pointer), CinemaLayout.direction(it), it) }
                 .also { grip = it }
+    // Two hands that stretch it leave it where it is.
+    if (spread != null) {
+      grip.from = Vector3f(pointer)
+      grip.start = CinemaLayout.direction(grip.settings)
+    }
     // The screen turns as much as the pointer did.
     val turn = Quaternionf().rotationTo(grip.from, pointer)
     val goal = turn.transform(Vector3f(grip.start.x, grip.start.y, grip.start.z)).normalize()
@@ -444,12 +480,13 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
 
   fun back() {
     // The jump line goes first, if it shows; the next press goes on to the rest.
-    if (hideAim()) return
+    if (hideAim() || putAway()) return
     if (music.barMode) {
       if (controlsVisible) showControls(false)
-    } else {
-      // A page back inside Files or StormAmp's part of the menu, or else in the menu itself.
-      onUi { if (!files.back() && !music.back()) model.back() }
+    } else if (!music.menuOpen) onUi { music.openMenu() }
+    else {
+      // A page back inside Files or StormAmp's part of the menu, or else in the menu itself; from its first page it closes.
+      onUi { if (!files.back() && !music.back()) { if (model.canGoBack) model.back() else music.closeMenu() } }
     }
   }
 
@@ -462,8 +499,20 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     if (model.playing.value != null) onUi { model.seekBy(ms) }
   }
 
+  /** The player bar shows: left and right then skip rather than turn the view. */
+  val barOpen
+    get() = controlsVisible && music.barMode
+
+  /** Ten seconds back (-1) or ahead (1), which keeps the player bar up. */
+  fun skip(way: Int) {
+    lastActivity = System.nanoTime()
+    onUi { music.nudge(way) }
+  }
+
   private fun wake() {
-    if (music.barMode && !controlsVisible) showControls(true)
+    if (music.barMode) {
+      if (!controlsVisible) showControls(true)
+    } else if (!music.menuOpen) onUi { music.openMenu() }
   }
 
   /** The chair the pointer is on, while the pointer shows. */
@@ -479,7 +528,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   /** Marks the chair [ray] points at, and sits the viewer there when [clicked] (see [SeatPick]). */
   private fun aimAtChair(ray: Ray, clicked: Boolean): Boolean {
     // Not while the main menu is open, where a click just off it would move the viewer.
-    if (!music.barMode) {
+    if (music.menuOpen) {
       seats.shut()
       aim = null
       return false
@@ -613,8 +662,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   /** The controller holding the screen by its bar, and one whose grip began off the bar. */
   private var holdingHand: HandInput? = null
   private var refusedHand: HandInput? = null
-  private val nudging = IntArray(2)
-  private val nextNudge = LongArray(2)
+  private val sides = List(2) { SidePush() }
 
   private val nudgingUp = IntArray(2)
   private val nextNudgeUp = LongArray(2)
@@ -638,7 +686,8 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   private var liftPlace: Environment? = null
 
   /**
-   * A stick pushed left or right turns the view a little that way; up or down looks a little
+   * A stick pushed left or right turns the view a little that way, or skips in the film or song while the player
+   * bar is open ([SidePush]); up or down looks a little
    * higher or lower: a floating screen tilts, and in a cinema the viewer rises or sinks. Each
    * repeats every so often while held. Up and down scroll a menu that's pointed at instead, and
    * while the main menu is open the sticks do nothing but scroll it.
@@ -650,19 +699,19 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       headset.tilt = 0f
       liftPlace = cinema.environment
     }
-    if (!music.barMode) {
-      nudging[i] = 0
+    if (music.menuOpen) {
+      sides[i].push(0, barOpen, now / 1_000_000)
       nudgingUp[i] = 0
       return
     }
     val way = if (abs(hand.x) > 0.6f && abs(hand.x) > abs(hand.y)) (if (hand.x > 0) 1 else -1) else 0
-    if (way == 0) {
-      nudging[i] = 0
-    } else if (way != nudging[i] || now >= nextNudge[i]) {
-      nextNudge[i] = now + if (way == nudging[i]) 250_000_000L else 450_000_000L
-      nudging[i] = way
-      lastActivity = now
-      headset.facing += Math.toRadians((way * CinemaLayout.NUDGE).toDouble()).toFloat()
+    when (sides[i].push(way, barOpen, now / 1_000_000)) {
+      SidePush.Does.Turn -> {
+        lastActivity = now
+        headset.facing += Math.toRadians((way * CinemaLayout.NUDGE).toDouble()).toFloat()
+      }
+      SidePush.Does.Skip -> skip(way)
+      SidePush.Does.Nothing -> Unit
     }
     // The left stick tilts the view and the right one raises or lowers the viewer, unless swapped.
     val up = if (abs(hand.y) > 0.6f && abs(hand.y) > abs(hand.x) && target == null) (if (hand.y > 0) 1 else -1) else 0
@@ -741,7 +790,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   }
 
   /** Each hand's middle-finger pinch. */
-  private val middles = List(2) { FingerHold(FingerHold.LOCK_MS) }
+  private val middles = List(2) { FingerHold { FingerHold.lockMs(model.handsLocked.value) } }
 
   /**
    * Follows a bare hand's middle-finger pinch. A short one counts once it is let go: during a film it
@@ -759,7 +808,9 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       FingerHold.Result.Tap ->
           if (!model.handsLocked.value) {
             handBeamUntil = now + HAND_BEAM
-            if (music.barMode) toggleBarByHand(now) else back()
+            if (putAway()) barToggledAt = now // (The same pinch may be seen as a thumb tap as well.)
+            else if (music.barMode) toggleBarByHand(now)
+            else back()
           }
       FingerHold.Result.None -> Unit
     }
@@ -776,20 +827,53 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     if (music.barMode) showControls(!lock)
   }
 
-  /** The thumb swiped or tapped on the side of the index finger, as in the Meta version. */
-  private fun onThumb(headset: XrHeadset, swiped: Int, now: Long) {
+  private val thumbs = ThumbMenu()
+
+  /** Presses the main menu where a thumb's tap was at. */
+  private fun pressMenu(at: ThumbMenu.Press) {
+    val menu = boards[0]
+    if (menu.board == null || pressed) return
+    lastActivity = System.nanoTime()
+    onUi {
+      menu.panel.pointer(PointerKind.Press, at.u, at.v, true)
+      menu.panel.pointer(PointerKind.Release, at.u, at.v, false)
+    }
+  }
+
+  /**
+   * The thumb of hand [i] swiped or tapped on the side of the index finger, as in the Meta version. On the main menu that
+   * scrolls and presses ([ThumbMenu]).
+   */
+  private fun onThumb(headset: XrHeadset, i: Int, swiped: Int, now: Long) {
     if (model.handsLocked.value) return
     lastActivity = now
     handBeamUntil = now + HAND_BEAM
     fun way(plus: Int, minus: Int) = (if (swiped and plus != 0) 1 else 0) - (if (swiped and minus != 0) 1 else 0)
     // The main menu keeps the viewer where they are, as it does with the sticks.
-    if (!music.barMode) return
+    if (music.menuOpen) {
+      val along = way(HandInput.FORWARD, HandInput.BACK)
+      if (along != 0) thumbs.swipe(along)
+      if (swiped and HandInput.TAP != 0) {
+        val hit = headset.input[i].ray?.let { panelsAt(it) }?.minByOrNull { it.second.distance }?.takeIf { it.first === boards[0] }?.second
+        if (hit != null) activeHand = i // (Something picked from the Items page goes to the hand that tapped.)
+        thumbs.tap(i, now / 1_000_000, hit?.let { ThumbMenu.Press(it.u, it.v) })
+      }
+      return
+    }
+    // While one hand holds the screen's bar, the other's thumb resizes the screen, and does nothing else.
+    // (The bars under the menu and the player bar: see PanelBars.)
+    if (holdingHand != null) {
+      val size = way(HandInput.BACK, HandInput.FORWARD)
+      if (size != 0 && spread == null && holdingHand !== headset.input[i]) growScreen(size * PanelMove.SWIPE)
+      return
+    }
     val across = way(HandInput.RIGHT, HandInput.LEFT)
-    headset.facing += Math.toRadians((across * CinemaLayout.NUDGE).toDouble()).toFloat()
+    if (across != 0 && barOpen) skip(across)
+    else headset.facing += Math.toRadians((across * CinemaLayout.NUDGE).toDouble()).toFloat()
     val up = way(HandInput.FORWARD, HandInput.BACK)
     if (up != 0 && !screenMoves) {
       lift = (lift + up * CinemaLayout.NUDGE_LIFT).coerceIn(-CinemaLayout.MAX_LIFT, CinemaLayout.MAX_LIFT)
-    } else if (up != 0 && spread == null && holdingHand == null) growScreen(up * THUMB_RESIZE)
+    }
     if (swiped and HandInput.TAP != 0) toggleBarByHand(now)
   }
 
@@ -812,8 +896,10 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       val at = hand.fingers ?: ray.origin
       grabs[i] =
           // (Locked hands still pick up and throw snacks.)
-          hand.select && snacks.tray != null && pinches[i] != Pinch.Panel && pinches[i] != Pinch.Bar &&
+          hand.select && pinches[i] != Pinch.Panel && pinches[i] != Pinch.Bar &&
               (snacks.gripping(i) ||
+                  // (What the Items menu put in it is held wherever it points, but on a panel it presses that.)
+                  snacks.waits(i) && (locked || panelsAt(ray).isEmpty()) ||
                   // (A hand that points at a marked seat means the seat, however near the snacks it is.)
                   !(i == activeHand && seats.marked != null) && snacks.canGrab(V3(at.x, at.y, at.z), bare = true))
       if (hand.selectPressed) {
@@ -831,9 +917,9 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       }
       if (grabs[i] && pinches[i] == Pinch.Pending) pinches[i] = Pinch.Spent
       if (locked) pinches[i] = Pinch.Spent
-      if (hand.select && spread == null && music.barMode && (pinches[i] == Pinch.Pending || pinches[i] == Pinch.Turning)) {
+      if (hand.select && spread == null && !music.menuOpen && (pinches[i] == Pinch.Pending || pinches[i] == Pinch.Turning)) {
         val other = headset.input[1 - i]
-        if (!(other.bare && other.select)) pullRound(headset, i, at)
+        if (!(other.bare && other.select) && !pumps(i)) pullRound(headset, i, at)
       }
       if (!hand.select) {
         // (Not when the headset only took a middle-finger pinch for one with the index finger.)
@@ -844,22 +930,80 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     }
     val (left, right) = headset.input
     val both = left.bare && right.bare && left.select && right.select
-    val stretches = !locked && both && (spread != null || pinches.all { it == Pinch.Pending || it == Pinch.Turning })
+    val stretches = !locked && both && !pumps(0) && !pumps(1) && (spread != null || pinches.all { it == Pinch.Pending || it == Pinch.Turning || it == Pinch.Bar })
     if (stretches) {
       val apart = (left.fingers ?: Vector3f()).distance(right.fingers ?: Vector3f()).coerceAtLeast(0.03f)
       spread?.let { growScreen(ln(apart / it)) }
       spread = apart
-      pinches.fill(Pinch.Spent)
+      // (One that holds the screen's bar goes on holding it.)
+      for (i in 0..1) if (pinches[i] != Pinch.Bar) pinches[i] = Pinch.Spent
       lastActivity = System.nanoTime()
     } else spread = null
     return taps
   }
 
+  // ---- A hidden extra: a fist that goes up and down counts reps (see RepCounter) ----
+
+  private val reps = RepCounter(model.reps)
+  private val fists = List(2) { FistShape() }
+  /** Hands whose pinches mean nothing until they are let go: they exercise, or just did. */
+  private val muted = BooleanArray(2)
+
+  /** Whether a hand goes up and down like one that exercises, though it may not have done a rep yet. */
+  private fun pumps(i: Int) = reps.moves(i, System.nanoTime() / 1_000_000)
+
+  /** Follows both fists, locked or not, since counting controls nothing. What a hand that exercises seems to press is dropped. */
+  private fun countReps(headset: XrHeadset, now: Long) {
+    viewer = headset.viewerHead
+    val head = viewer?.at
+    headset.input.forEachIndexed { i, hand ->
+      val joints = hand.joints
+      val pinching = hand.select || hand.back
+      if (!hand.bare || joints == null || head == null) {
+        muted[i] = false
+        reps.hand(i, now, null, false, 0f, 0f, 0f, 0f, 0f, 0f)
+        return@forEachIndexed
+      }
+      val fist = fists[i].update(joints, pinching, now)
+      val busy =
+          grabs[i] || snacks.waits(i) || hand === holdingHand || bars.owns(hand) || pinches[i] == Pinch.Panel || pinches[i] == Pinch.Bar ||
+              // (Fists that look like pinches seem to stretch the screen or turn the view.)
+              (!fist && (spread != null || pinches[i] == Pinch.Turning))
+      reps.hand(i, now, fist, pinching, busy, joints, head.x, head.y, head.z)
+      if (reps.moves(i, now)) middles[i].spend()
+      val exercises = reps.owns(i, now)
+      if (exercises) hand.swiped = 0
+      muted[i] = exercises || (muted[i] && pinching)
+      if (!muted[i]) return@forEachIndexed
+      middles[i].spend()
+      if (pinches[i] != Pinch.None) pinches[i] = Pinch.Spent
+      hand.select = false
+      hand.selectPressed = false
+      hand.back = false
+      hand.backChanged = false
+      hand.grip = false
+      hand.pressed = 0
+    }
+    reps.step(now)
+  }
+
+  fun showReps(stage: Stage) {
+    val now = System.nanoTime() / 1_000_000
+    stage.reps = reps.shown
+    stage.repsLabel = reps.label(now)
+    stage.repsSize = reps.pop(now)
+    stage.repsStrength = reps.strength(now)
+  }
+
   fun controllers(headset: XrHeadset, seconds: Float): List<Pair<Ray, Float>> {
     val now = System.nanoTime()
     headset.pads = model.pads.value
+    // (Before the counting, which takes the presses of a hand that exercises.)
+    headset.input.forEachIndexed { i, hand -> thumbs.pinch(i, now / 1_000_000, hand.bare && (hand.select || hand.back || hand.grip)) }
+    countReps(headset, now / 1_000_000)
     var scroll = 0f
-    // A trigger, pinch or grip that starts on the bar under the menu or the player bar moves that.
+    // A trigger, pinch or grip that starts on the bar under the menu or the player bar moves and resizes that.
+    bars.move.heed(model.panelSizes)
     bars.hands(headset.input, seconds, locked = model.handsLocked.value)
     bars.hand?.let {
       activeHand = headset.input.indexOf(it)
@@ -867,7 +1011,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     }
     val taps = bareHands(headset)
     // Only a grip that starts on the bar under the screen takes hold of the screen.
-    val gripping = headset.input.find { it.grip && it.ray != null }
+    val gripping = headset.input.find { it.grip && it.ray != null && snacks.holding(headset.input.indexOf(it)) == null }
     if (gripping == null || !screenMoves) {
       holdingHand = null
       refusedHand = null
@@ -876,12 +1020,14 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     }
     if (refusedHand?.grip == false) refusedHand = null
     val holding = holdingHand?.takeIf { it.grip && it.ray != null }
-    val moving = moveScreen(holding?.ray?.direction, (holding?.y ?: 0f) * seconds * 0.8f)
+    val moving = moveScreen(holding?.ray?.direction, -(holding?.y ?: 0f) * seconds * 0.8f)
     headset.input.forEachIndexed { i, hand ->
       if (hand.selectPressed) activeHand = i
       if (hand.backChanged) {
         if (hand.bare) backSince[i] = 0L else if (hand.back) backSince[i] = now else if (backSince[i] != 0L) back()
       }
+      // (A hand that moves or resizes a panel neither locks the hands nor goes back.)
+      if (bars.owns(hand)) middles[i].spend()
       followMiddle(i, hand, now)
       if (hand.back && backSince[i] != 0L && now - backSince[i] > HOLD) {
         backSince[i] = 0L // Held, so releasing it does nothing more.
@@ -890,7 +1036,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       }
       if (moving && hand === holding) return@forEachIndexed // Its stick resizes the screen.
       if (hand.bare && !model.handsLocked.value && (hand.select || hand.back)) handBeamUntil = now + HAND_BEAM
-      if (hand.swiped != 0) onThumb(headset, hand.swiped, now)
+      if (hand.swiped != 0 && !snacks.gripping(i)) onThumb(headset, i, hand.swiped, now)
       if (hand.mainPressed) wake()
       if (hand.pressed and PadAction.PlayPause.bit != 0) togglePlaying()
       if (hand.pressed and PadAction.SkipBack.bit != 0) seek(-10_000)
@@ -900,7 +1046,13 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         bars.move.reset()
       }
       nudge(headset, i, hand, now)
-      if ((target != null || !music.barMode) && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
+      if ((target != null || music.menuOpen) && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
+    }
+    if (!music.menuOpen || model.handsLocked.value || bars.hand != null) thumbs.stop()
+    else {
+      // (A panel's scroll counts down the page, in thirds of a notch.)
+      scroll -= thumbs.scroll(seconds) * 3
+      thumbs.due(now / 1_000_000)?.let(::pressMenu)
     }
     val preferred = headset.input[activeHand]
     val hand = if (preferred.ray != null) preferred else headset.input[1 - activeHand]
@@ -911,7 +1063,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     // On a panel a bare hand presses at once; elsewhere (seats) its pinch counts once it is let go.
     val down = if (hand.bare) pinches[shown] == Pinch.Panel || taps[shown] else hand.select
     val distance = point(ray, down, scroll, wakes = false)
-    if (target == null && bars.hand == null && !music.barMode) scrollMenu(scroll)
+    if (target == null && bars.hand == null && music.menuOpen) scrollMenu(scroll)
     // A hand resting in a lap draws no line across the film.
     if (hand.bare && target == null && now >= handBeamUntil && !seats.showing(now / 1_000_000)) return emptyList()
     // The beam always shows, so the viewer can see what they point at.
@@ -949,7 +1101,6 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   companion object {
 
     private const val HOLD = 800_000_000L
-    private const val THUMB_RESIZE = 0.12f
     private const val HAND_BEAM = 8_000_000_000L
     private const val TILT = 0.384f // 22 degrees
   }

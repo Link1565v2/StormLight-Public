@@ -30,12 +30,19 @@ import app.stormlight.BuildConfig
 import app.stormlight.R
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
+import app.stormlight.cinema.Environment
 import app.stormlight.cinema.FingerHold
+import app.stormlight.cinema.FistShape
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PullRound
 import app.stormlight.cinema.SeatPick
+import app.stormlight.cinema.SidePush
+import app.stormlight.cinema.ThumbMenu
 import app.stormlight.cinema.PadMap
+import app.stormlight.cinema.ChosenFinale
+import app.stormlight.cinema.RepCounter
+import app.stormlight.cinema.BarHands
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.Snacks
 import app.stormlight.cinema.Venue
@@ -143,11 +150,12 @@ class ImmersiveActivity : AppSystemActivity() {
     systemManager.registerSystem(
         RemoteSystem(
             { model.pads.value }, ::onActions,
-            ::onButtons, ::onGrip, ::onStick, ::onAim, ::onPinch, ::handGrabs, ::onPointers, ::onSpread, ::onPull,
+            ::onButtons, ::onGrip, ::onStick, ::onAim, ::onPinch, ::handGrabs, { snacks.holding(it) != null }, ::onPointers, ::onSpread, ::onPull,
             ::onThumb, { model.handsLocked.value }, ::onMiddle, ::movesPanel,
             // Locked bare hands press nothing on the menus either; only snacks are theirs.
-            { bare -> stage?.lockPresses(bare && model.handsLocked.value) },
-            { hand -> HandReader.middle(scene, hand) }, { lockHold = it }) {
+            // (Nor does a fist that exercises: the headset may take it for a pinch.)
+            { bare -> stage?.lockPresses(bare && (model.handsLocked.value || exercising())) },
+            { hand -> HandReader.middle(scene, hand) }, ::countReps, reps::moves, { lockHold = it }, ::pinchesScreen) {
               hands = it
             })
   }
@@ -168,6 +176,8 @@ class ImmersiveActivity : AppSystemActivity() {
     val stage =
         CinemaStage(this, player, PanelMove(store::get, store::set), { model.pads.value }, model.headHeight).also { this.stage = it }
     model.headHeight.offered.value = true
+    model.panelSizes.offered.value = true
+    model.reps.offered.value = true
     scope.launch {
       // Position changes twice a second, but the scene only cares about the rest.
       combine(model.playing, model.cinema) { playing, cinema ->
@@ -199,6 +209,7 @@ class ImmersiveActivity : AppSystemActivity() {
         if (!over && music.mediaOn) showControls()
       }
     }
+    scope.launch { model.menuClosed.collect(stage::closeMenu) }
     scope.launch {
       // The lights go down for a song as for a film.
       music.state.map { it.now?.let { now -> now.playing && now.error == null } == true }
@@ -210,6 +221,7 @@ class ImmersiveActivity : AppSystemActivity() {
       // An invitation during a film brings up the player bar, where it shows.
       together.state.map { it.invite }.distinctUntilChanged().collect { invite ->
         if (invite != null && model.playing.value != null) showControls()
+        else if (invite != null) music.openMenu()
       }
     }
     scope.launch {
@@ -278,6 +290,46 @@ class ImmersiveActivity : AppSystemActivity() {
     if (micAllowed()) updateVoice() else together.setMic(false)
   }
 
+  // ---- A hidden extra: a fist that goes up and down counts reps (see RepCounter) ----
+
+  private val reps by lazy { RepCounter(model.reps) }
+  private val fists = List(2) { FistShape() }
+  /** Hands whose pinches mean nothing until they are let go: they exercise, or just did. */
+  private val muted = BooleanArray(2)
+
+  private fun exercising() = SystemClock.uptimeMillis().let { reps.owns(0, it) || reps.owns(1, it) }
+
+  /**
+   * Follows the fist of the left (0) or right (1) [hand], locked or not, since counting controls nothing. It is null
+   * while it isn't seen as a bare one. [pinching]: with the index or middle finger; [closed]: that or a fist. [busy]: it turns
+   * the view or stretches the screen. Returns whether what the hand seems to press is to be dropped.
+   */
+  private fun countReps(side: Int, hand: Entity?, pinching: Boolean, closed: Boolean, busy: Boolean): Boolean {
+    val now = SystemClock.uptimeMillis()
+    thumbs.pinch(side, now, hand != null && (pinching || closed))
+    val head = HandReader.head
+    sideIds[side] = hand?.id?.toInt()
+    if (hand == null || head[3] == 0f) {
+      if (hand == null) muted[side] = false
+      reps.hand(side, now, null, false, 0f, 0f, 0f, 0f, 0f, 0f)
+      return muted[side]
+    }
+    val joints = HandReader.joints[side]
+    val fist = fists[side].update(joints, pinching, now)
+    // (Fists that look like pinches seem to stretch the screen or turn the view.)
+    val holds = (busy && !fist) || barHands.owns(hand) || grip?.hand == hand || snacks.gripping(hand.id.toInt()) ||
+        snacks.waits(hand.id.toInt())
+    reps.hand(side, now, fist, pinching, holds, joints, head[0], head[1], head[2])
+    muted[side] = reps.owns(side, now) || (muted[side] && closed)
+    return muted[side]
+  }
+
+  private fun showReps(stage: CinemaStage) {
+    val now = SystemClock.uptimeMillis()
+    reps.step(now)
+    stage.showReps(reps.shown, reps.label(now), reps.pop(now), reps.strength(now))
+  }
+
   private var lockShown = false
   private var lockHold: Float? = null
   private var wasFailed = false
@@ -293,6 +345,7 @@ class ImmersiveActivity : AppSystemActivity() {
     }
     // And while a hold that will change it counts, as it is now, with a ring filling round it.
     stage.showHold(locked, lockHold)
+    showReps(stage)
     stage.tick()
     throwSnacks(stage)
     val playing = model.playing.value
@@ -314,18 +367,43 @@ class ImmersiveActivity : AppSystemActivity() {
 
   private val snacks = Snacks()
   private var hands = emptyList<Hand>()
-  private var snacksFor: CinemaSettings? = null
+  /** The hand that points, which what is picked from the Items menu goes to. */
+  private var pointing: Int? = null
+  /** The bare hand whose thumb tapped on the main menu, and until when what is picked goes to it instead. */
+  private var tapper: Int? = null
+  private var tapperUntil = 0L
+  /** The left and the right bare hand's own number among [hands]. */
+  private val sideIds = arrayOfNulls<Int>(2)
   private var lastTick = 0L
 
   /**
    * Whether a bare hand at [at] that pinches now takes hold of a snack, rather than pointing: it
    * is in reach of one, or already holding on.
    */
-  private fun handGrabs(id: Int, at: V3, aiming: Boolean): Boolean =
-      snacks.tray != null &&
-          // With a seat lit up, the pinch of the hand that points at it is for that seat, however
-          // near the snacks that hand is.
-          (snacks.gripping(id) || (!(aiming && seats.marked != null) && snacks.canGrab(at, bare = true)))
+  private fun handGrabs(hand: Entity, at: V3, aiming: Boolean): Boolean {
+    val id = hand.id.toInt()
+    return snacks.gripping(id) ||
+        // (What the Items menu put in it is held wherever it points, but on a panel it presses that.)
+        (snacks.waits(id) && (model.handsLocked.value || !onMenu(hand))) ||
+        // With a seat lit up, the pinch of the hand that points at it is for that seat, however
+        // near the snacks that hand is.
+        (!(aiming && seats.marked != null) && snacks.canGrab(at, bare = true))
+  }
+
+  /** Whether [hand] points at the menu or the player bar, and not at the see-through part above that. */
+  private fun onMenu(hand: Entity): Boolean {
+    val stage = stage ?: return false
+    val pose = hand.tryGetComponent<Transform>()?.transform ?: return false
+    val hit = scene.lineSegmentIntersect(pose.t, pose.t + pose.forward() * BEAM_REACH)?.entity
+    return stage.isPanel(hit) && !(stage.isBar(hit) && stage.onBar(pose.t, pose.forward()) == false)
+  }
+
+  /** What was picked from the Items menu goes from the hand, unless a menu is open over it. True if there was anything. */
+  private fun putAway(): Boolean {
+    if (music.menuOpen || barOpen || !model.items.busy) return false
+    model.items.putAway()
+    return true
+  }
 
   /** Moves the snacks on by a frame, with the controllers' grip buttons, or pinches, as hands. */
   private fun throwSnacks(stage: CinemaStage) {
@@ -333,23 +411,32 @@ class ImmersiveActivity : AppSystemActivity() {
     val seconds = if (lastTick == 0L) 0f else (now - lastTick) / 1000f
     lastTick = now
     val cinema = model.cinema.value
-    val old = snacksFor
-    if (old?.environment != cinema.environment || !cinema.snacks) snacks.clear()
-    if (old?.environment != cinema.environment || old.chair != cinema.chair || old.seat != cinema.seat) {
-      // Whatever was held stays where it was.
-      snacks.drop()
-    }
-    snacksFor = cinema
-    val on = cinema.snacks && stage.showsPlace && Venue.of(cinema.environment) != null
-    snacks.tray = if (on) Snacks.tray(cinema) else null
-    snacks.collider = stage.collider
-    snacks.screen = stage.screenPlacement
+    snacks.arrange(cinema, stage.showsPlace, stage.collider, stage.screenPlacement)
     snacks.look = scene.getViewerPose().forward().let { V3(it.x, it.y, it.z) }
-    val thrown = together.takeThrown()
-    if (on) snacks.launch(thrown)
-    if (on) snacks.step(hands, seconds)
-    stage.showSnacks(if (on) snacks.shown() else emptyList())
+    snacks.launch(together.takeThrown())
+    model.items.follow(snacks, hands, tapper.takeIf { SystemClock.uptimeMillis() < tapperUntil } ?: pointing, stage.showsPlace, seconds)
+    snacks.step(hands, seconds)
+    stage.showFigures("snacks", snacks.figures())
+    showFinale(stage, cinema, seconds)
     showPeople(stage, cinema, seconds)
+  }
+
+  private val finale by lazy { ChosenFinale(model.reps) }
+  private var finaleIn: Environment? = null
+
+  /** When the reps stop, the finale chosen in Settings comes (see [ChosenFinale]). Not in a film that is all round the viewer. */
+  private fun showFinale(stage: CinemaStage, cinema: CinemaSettings, seconds: Float) {
+    val ran = finale.running
+    if (!stage.showsPlace || finaleIn != cinema.environment) finale.clear()
+    finaleIn = cinema.environment
+    val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
+    if (reps.takeFinale() && stage.showsPlace) {
+      val pose = scene.getViewerPose()
+      val look = pose.forward()
+      finale.start(V3(pose.t.x, pose.t.y, pose.t.z), V3(look.x, look.y, look.z), snacks.tray?.second, collider)
+    }
+    finale.step(seconds, collider)
+    if (ran || finale.running) stage.showFigures("finale", finale.figures())
   }
 
   // ---- Watching together ----
@@ -385,18 +472,28 @@ class ImmersiveActivity : AppSystemActivity() {
     if (pressed and PadAction.SkipAhead.bit != 0) model.seekBy(30_000)
   }
 
+  /**
+   * Back a page inside Files or StormAmp's part of the menu, if that is where the viewer is, or else in the menu
+   * itself; from its first page it closes. Opens it when it is closed.
+   */
+  private fun backInMenu() {
+    if (!music.menuOpen) music.openMenu()
+    else if (!files.back() && !music.back()) {
+      if (model.canGoBack) model.back() else music.closeMenu()
+    }
+  }
+
   /** [pressed] are buttons that went down this frame. [held] are all buttons down now. */
   private fun onButtons(pressed: Int, held: Int, bare: Boolean) {
     val stage = stage ?: return
     if (bare && held != 0) handBeamUntil = SystemClock.uptimeMillis() + HAND_BEAM_MS
     // B or Y puts the jump line away first, if it shows; the next press goes on to the rest.
     // (Not for bare hands: their middle-finger pinch does that, see onMiddle.)
-    if (!bare && pressed and BACK != 0 && hideAim()) return
+    if (!bare && pressed and BACK != 0 && (hideAim() || putAway())) return
     if (!music.barMode) {
-      if (!bare && pressed and BACK != 0) {
-        // Back a page inside Files or StormAmp's part of the menu, if that is where the viewer is.
-        if (!files.back() && !music.back()) model.back()
-      }
+      if (!bare && pressed and BACK != 0) backInMenu()
+      // A or X brings back a menu that was closed with nothing on.
+      else if (!bare && pressed and SHOW != 0 && !music.menuOpen) music.openMenu()
       return
     }
     if (held != 0) lastActivity = SystemClock.uptimeMillis()
@@ -410,15 +507,25 @@ class ImmersiveActivity : AppSystemActivity() {
   /** A hand that is moving the screen, with the screen's place so far. */
   private class Grip(
       val hand: Entity,
-      val from: Quaternion,
-      val start: V3,
+      var from: Quaternion,
+      var start: V3,
       var settings: CinemaSettings,
   ) {
     var direction = start
     var time = SystemClock.uptimeMillis()
+    /** Two hands stretch the screen, which stays where it is meanwhile. */
+    var stretched = false
   }
 
   private var grip: Grip? = null
+
+  /** Whether a bare [hand] that begins to pinch does so at the bar under the screen, with no menu in between. */
+  private fun pinchesScreen(hand: Entity): Boolean {
+    val stage = stage ?: return false
+    val pose = hand.tryGetComponent<Transform>()?.transform ?: return false
+    return stage.screenMoves && stage.handleAim(pose.t, pose.forward()) == 2 &&
+        stage.menuAt(pose.t, pose.forward()) == null && stage.onBar(pose.t, pose.forward()) != true
+  }
 
   /** Moves the screen along with a [hand] that holds its grip button, or lets go of it. */
   private fun onGrip(hand: Entity?, buttons: Int) {
@@ -450,6 +557,10 @@ class ImmersiveActivity : AppSystemActivity() {
     val now = SystemClock.uptimeMillis()
     val seconds = (now - grip.time).coerceAtMost(100) / 1000f
     grip.time = now
+    if (grip.stretched) {
+      grip.from = turned
+      grip.start = grip.direction
+    }
     // The screen turns as much as the hand did, gently enough to hide a tremble.
     val start = Vector3(grip.start.x, grip.start.y, grip.start.z)
     val goal = (turned * grip.from.inverse()) * start
@@ -461,38 +572,46 @@ class ImmersiveActivity : AppSystemActivity() {
     stage.update(model.playing.value, grip.settings)
   }
 
-  /** The hand that holds the bar under the menu or the player bar, to move it. */
-  private var barHand: Entity? = null
+  /** The hand that holds the bar under the menu or the player bar, to move it, and one that helps to resize it. */
+  private val barHands = BarHands<Entity>()
   private var barTime = 0L
+  private var sizeTime = 0L
 
-  /** Hands with a trigger, pinch or grip held already: one that begins off a bar doesn't take hold of it. */
-  private val closedHands = HashSet<Entity>()
+  /** True while the stick or a second hand resizes the panel that is held. */
+  private var panelResizing = false
 
   /**
    * Moves the menu or the player bar with a [hand] whose trigger, pinch or grip began on the bar
-   * under it, until it is let go. True while it does, when nothing else it presses counts.
+   * under it, until it is let go. Its stick resizes the panel meanwhile, and so does the other hand,
+   * by pressing as well and moving apart or together. True for a hand that does either, when nothing
+   * else it presses counts.
    */
   private fun movesPanel(hand: Entity, closed: Boolean, buttons: Int, allowed: Boolean): Boolean {
     val stage = stage ?: return false
-    val began = if (closed) closedHands.add(hand) else false.also { closedHands.remove(hand) }
     val pose = hand.tryGetComponent<Transform>()?.transform
-    if (hand == barHand && !closed) releaseBar()
-    if (began && allowed && barHand == null && pose != null && stage.takePanel(pose.t, pose.forward())) {
-      barHand = hand
-      barTime = SystemClock.uptimeMillis()
-    }
-    if (hand != barHand) return false
     val now = SystemClock.uptimeMillis()
-    val seconds = (now - barTime).coerceAtMost(100) / 1000f
-    barTime = now
+    val owned =
+        barHands.follow(
+            hand, closed, allowed,
+            take = { (pose != null && stage.takePanel(pose.t, pose.forward())).also { if (it) barTime = now } },
+            release = ::releaseBar)
+    if (!owned) return false
     lastActivity = now
     lastGripAt = now
-    if (pose != null) stage.dragPanel(pose.t, pose.forward(), growth(buttons, seconds), seconds)
+    if (hand != barHands.holder) return true
+    val seconds = (now - barTime).coerceAtMost(100) / 1000f
+    barTime = now
+    if (pose != null) {
+      val grow = growth(buttons, seconds)
+      val apart = barHands.helper?.tryGetComponent<Transform>()?.transform?.t?.let { (it - pose.t).length() }
+      panelResizing = grow != 0f || apart != null
+      stage.dragPanel(pose.t, pose.forward(), grow, apart, seconds)
+    }
     return true
   }
 
   private fun releaseBar() {
-    barHand = null
+    panelResizing = false
     stage?.releasePanel()
   }
 
@@ -505,6 +624,13 @@ class ImmersiveActivity : AppSystemActivity() {
    */
   private fun onSpread(amount: Float?) {
     val stage = stage ?: return
+    // One of them holds the screen's bar: it is moved and resized at once, by onGrip.
+    grip?.let {
+      spreading = null
+      it.stretched = amount != null
+      if (amount != null) it.settings = CinemaLayout.resized(it.settings, amount)
+      return
+    }
     if (amount == null || !stage.screenMoves) {
       spreading?.let { model.setCinema(it) }
       spreading = null
@@ -555,8 +681,9 @@ class ImmersiveActivity : AppSystemActivity() {
     } else if (!model.handsLocked.value) {
       handBeamUntil = now + HAND_BEAM_MS
       when {
+        putAway() -> barToggledAt = now // (The same pinch may be seen as a thumb tap as well.)
         playing -> toggleBarByHand()
-        else -> if (!files.back() && !music.back()) model.back()
+        else -> backInMenu()
       }
     }
   }
@@ -575,7 +702,7 @@ class ImmersiveActivity : AppSystemActivity() {
     val stage = stage
     val pose = hand?.tryGetComponent<Transform>()?.transform
     // (Not while the main menu is open: a pinch just off it would move the view.)
-    if (stage == null || pose == null || !music.barMode) {
+    if (stage == null || pose == null || music.menuOpen) {
       pullHand = null
       pull = null
       return false
@@ -585,9 +712,7 @@ class ImmersiveActivity : AppSystemActivity() {
     if (hand != pullHand) {
       pullHand = hand
       pullTurned = 0f
-      val hit = scene.lineSegmentIntersect(pose.t, pose.t + pose.forward() * BEAM_REACH)?.entity
-      val onMenu = stage.isPanel(hit) && !(stage.isBar(hit) && stage.onBar(pose.t, pose.forward()) == false)
-      pull = if (onMenu) null else PullRound(bearing)
+      pull = if (onMenu(hand)) null else PullRound(bearing)
       return false
     }
     val now = SystemClock.uptimeMillis()
@@ -604,73 +729,121 @@ class ImmersiveActivity : AppSystemActivity() {
 
   /**
    * Thumb gestures of a bare hand, the thumb sliding along the side of the index finger like a
-   * small joystick: forward and back resize a screen that floats a step, or raise and lower the
-   * viewer in the modelled places; left and right turn the view; and a tap brings the player bar
-   * up or puts it away. [swiped] holds [MicrogestureBits].
+   * small joystick: forward and back resize the panel or floating screen whose bar the other hand holds, or
+   * raise and lower the viewer in the modelled places; left and right turn the view, or skip while the player bar is open; and a tap brings the player bar
+   * up or puts it away. On the main menu they scroll and press instead ([ThumbMenu]). [made] holds [MicrogestureBits].
    */
-  private fun onThumb(swiped: Int) {
+  private fun onThumb(made: Int) {
+    val body = Query.where { has(AvatarBody.id) }.eval().map { it.getComponent<AvatarBody>() }.firstOrNull { it.isPlayerControlled }
     val stage = stage ?: return
+    // (Nor is what the thumb of a fist that exercises seems to do.)
+    val time = SystemClock.uptimeMillis()
+    // (Or that of a hand that holds something to throw.)
+    fun counts(side: Int) = !reps.owns(side, time) && sideIds[side]?.let(snacks::gripping) != true
+    val swiped = made and (if (counts(0)) -1 else LEFT_THUMB.inv()) and (if (counts(1)) -1 else RIGHT_THUMB.inv())
+    if (swiped == 0) return
     if (model.handsLocked.value) return
+    // While one hand holds a bar, the other's thumb resizes what hangs from it, and does nothing else. (A thumb
+    // that slides over a pinching finger isn't a swipe.)
+    val holder = barHands.holder ?: grip?.hand
+    if (holder != null) {
+      if (barHands.helper != null) return
+      val way = (if (holder != body?.leftHand) swiped and LEFT_THUMB else 0) or (if (holder != body?.rightHand) swiped and RIGHT_THUMB else 0)
+      val size =
+          if (way and (MicrogestureBits.LeftMicrogestureSwipeForward or MicrogestureBits.RightMicrogestureSwipeForward) != 0) -1
+          else if (way and (MicrogestureBits.LeftMicrogestureSwipeBack or MicrogestureBits.RightMicrogestureSwipeBack) != 0) 1
+          else return
+      if (barHands.holder != null) stage.swipePanel(size)
+      else grip?.let { it.settings = CinemaLayout.resized(it.settings, size * PanelMove.SWIPE) }
+      return
+    }
     lastActivity = SystemClock.uptimeMillis()
     handBeamUntil = lastActivity + HAND_BEAM_MS
-    // The main menu keeps the viewer where they are, as it does with the sticks.
-    if (!music.barMode) return
     val forward = MicrogestureBits.LeftMicrogestureSwipeForward or MicrogestureBits.RightMicrogestureSwipeForward
     val back = MicrogestureBits.LeftMicrogestureSwipeBack or MicrogestureBits.RightMicrogestureSwipeBack
     val left = MicrogestureBits.LeftMicrogestureSwipeLeft or MicrogestureBits.RightMicrogestureSwipeLeft
     val right = MicrogestureBits.LeftMicrogestureSwipeRight or MicrogestureBits.RightMicrogestureSwipeRight
     val tap = MicrogestureBits.LeftMicrogestureTapThumb or MicrogestureBits.RightMicrogestureTapThumb
     val grow = (if (swiped and forward != 0) 1 else 0) - (if (swiped and back != 0) 1 else 0)
-    if (grow != 0 && !stage.screenMoves) {
-      stage.nudgeUp(grow)
-    } else if (grow != 0 && spreading == null && grip == null) {
-      model.setCinema(CinemaLayout.resized(model.cinema.value, grow * THUMB_RESIZE))
+    // The main menu keeps the viewer where they are, as it does with the sticks.
+    if (music.menuOpen) {
+      if (grow != 0) thumbs.swipe(grow)
+      if (swiped and tap != 0) {
+        val hands = listOf(body?.leftHand to MicrogestureBits.LeftMicrogestureTapThumb, body?.rightHand to MicrogestureBits.RightMicrogestureTapThumb)
+        hands.forEachIndexed { i, (hand, bit) ->
+          val pose = if (swiped and bit != 0) hand?.tryGetComponent<Transform>()?.transform else null
+          if (pose != null) {
+            tapper = hand?.id?.toInt()
+            tapperUntil = time + TAPPER
+          }
+          if (pose != null) thumbs.tap(i, time, stage.menuAt(pose.t, pose.forward())?.let { (u, v) -> ThumbMenu.Press(u, v) })
+        }
+      }
+      return
     }
+    if (grow != 0 && !stage.screenMoves) stage.nudgeUp(grow)
     val across = (if (swiped and right != 0) 1 else 0) - (if (swiped and left != 0) 1 else 0)
-    if (across != 0) stage.nudge(across * CinemaLayout.NUDGE)
+    if (across != 0) { if (barOpen) skip(across) else stage.nudge(across * CinemaLayout.NUDGE) }
     if (swiped and tap != 0 && music.barMode) toggleBarByHand()
   }
 
+  /** How much the stick resizes what is held: up pushes it away (smaller), down brings it in (bigger). */
   private fun growth(buttons: Int, seconds: Float): Float {
     var growth = 0f
-    if (buttons and STICK_UP != 0) growth += seconds * 0.8f
-    if (buttons and STICK_DOWN != 0) growth -= seconds * 0.8f
+    if (buttons and STICK_UP != 0) growth -= seconds * 0.8f
+    if (buttons and STICK_DOWN != 0) growth += seconds * 0.8f
     return growth
   }
 
   /** A hand whose grip began off the bar, so it doesn't take hold of the screen until let go. */
   private var refused: Entity? = null
 
-  private var nudging = 0
-  private var nextNudge = 0L
+  private val side = SidePush()
   private var nudgingUp = 0
   private var nextNudgeUp = 0L
 
   /** True while a controller points at the menu or the player bar, where the stick scrolls. */
   private var onPanel = false
 
+  /** The player bar shows: left and right then skip rather than turn the view. */
+  private val barOpen
+    get() = music.barMode && stage?.controlsVisible == true
+
+  /** Ten seconds back (-1) or ahead (1), which keeps the player bar up. */
+  private fun skip(way: Int) {
+    lastActivity = SystemClock.uptimeMillis()
+    music.nudge(way)
+  }
+
   /**
-   * Either stick pushed left or right turns the view a little that way. The left stick up or down
+   * Either stick pushed left or right turns the view a little that way, or skips in the film or song while
+   * the player bar is open ([SidePush]). The left stick up or down
    * tilts a floating screen, as if looking higher or lower; the right stick up or down raises or
    * lowers the viewer. Each repeats every so often while held. (While the screen's bar is held,
    * up and down resize it instead.) While the main menu is open they do nothing but scroll it.
    */
   private fun onStick(buttons: Int) {
     val now = SystemClock.uptimeMillis()
-    if (!music.barMode) {
-      nudging = 0
+    // Neither stick turns, tilts or scrolls anything while a panel is being resized.
+    if (panelResizing) {
+      side.push(0, barOpen, now)
+      nudgingUp = 0
+      return
+    }
+    if (music.menuOpen) {
+      side.push(0, barOpen, now)
       nudgingUp = 0
       scrollMenu(buttons, now)
       return
     }
     val across = (if (buttons and STICK_RIGHT != 0) 1 else 0) - (if (buttons and STICK_LEFT != 0) 1 else 0)
-    if (across == 0) {
-      nudging = 0
-    } else if (across != nudging || now >= nextNudge) {
-      nextNudge = now + if (across == nudging) NUDGE_REPEAT_MS else NUDGE_HOLD_MS
-      nudging = across
-      lastActivity = now
-      stage?.nudge(across * CinemaLayout.NUDGE)
+    when (side.push(across, barOpen, now)) {
+      SidePush.Does.Turn -> {
+        lastActivity = now
+        stage?.nudge(across * CinemaLayout.NUDGE)
+      }
+      SidePush.Does.Skip -> skip(across)
+      SidePush.Does.Nothing -> Unit
     }
     val tilt = (if (buttons and ButtonBits.ButtonThumbLU != 0) 1 else 0) - (if (buttons and ButtonBits.ButtonThumbLD != 0) 1 else 0)
     val rise = (if (buttons and ButtonBits.ButtonThumbRU != 0) 1 else 0) - (if (buttons and ButtonBits.ButtonThumbRD != 0) 1 else 0)
@@ -701,13 +874,36 @@ class ImmersiveActivity : AppSystemActivity() {
     val seconds = (now - menuScrolledAt).coerceIn(0L, 50L) / 1000f
     menuScrolledAt = now
     val up = (if (buttons and STICK_UP != 0) 1 else 0) - (if (buttons and STICK_DOWN != 0) 1 else 0)
-    val view = menuView ?: return
     if (up == 0 || onPanel || buttons and (STICK_LEFT or STICK_RIGHT) != 0) return
+    wheelMenu(up * seconds * MENU_SCROLL)
+  }
+
+  private val thumbs = ThumbMenu()
+
+  /** Every frame: glides the main menu after a thumb's swipe, and presses what its tap was at. */
+  private fun thumbMenu(now: Long, seconds: Float) {
+    if (!music.menuOpen || model.handsLocked.value || barHands.holder != null) return thumbs.stop()
+    val notches = thumbs.scroll(seconds)
+    if (notches != 0f) wheelMenu(notches)
+    val press = thumbs.due(now) ?: return
+    val view = menuView ?: return
+    for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+      val event = MotionEvent.obtain(now, now, action, press.u * view.width, press.v * view.height, 0)
+      event.source = InputDevice.SOURCE_TOUCHSCREEN
+      view.dispatchTouchEvent(event)
+      event.recycle()
+    }
+  }
+
+  /** Turns a mouse wheel over the main menu, up the page above 0. */
+  private fun wheelMenu(notches: Float) {
+    val view = menuView ?: return
+    val now = SystemClock.uptimeMillis()
     val properties = MotionEvent.PointerProperties().apply { toolType = MotionEvent.TOOL_TYPE_MOUSE }
     val coords = MotionEvent.PointerCoords().apply {
       x = view.width * 0.5f
       y = view.height * 0.6f
-      setAxisValue(MotionEvent.AXIS_VSCROLL, up * seconds * MENU_SCROLL)
+      setAxisValue(MotionEvent.AXIS_VSCROLL, notches)
     }
     val event =
         MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(properties), arrayOf(coords),
@@ -726,10 +922,14 @@ class ImmersiveActivity : AppSystemActivity() {
   private fun onPointers(active: List<Entity>) {
     val stage = stage ?: return
     // A hand that went out of sight lets go.
-    closedHands.retainAll(active.toSet())
-    if (barHand != null && barHand !in active) releaseBar()
+    barHands.keep(active, ::releaseBar)
+    barHands.nextFrame()
     val overGrab = HashSet<Int>()
     val now = SystemClock.uptimeMillis()
+    val seconds = (now - sizeTime).coerceIn(0L, 100L) / 1000f
+    stage.sizePanels(model.panelSizes, seconds)
+    thumbMenu(now, seconds)
+    sizeTime = now
     val handBeams = now < handBeamUntil || seats.showing(now)
     var panel = false
     val overBar = ArrayList<Boolean?>()
@@ -775,17 +975,21 @@ class ImmersiveActivity : AppSystemActivity() {
   }
 
   /** A bare hand began to pinch. [same]: it is the hand that was pointing already. */
-  private fun onPinch(same: Boolean) = seats.press(SystemClock.uptimeMillis(), same)
+  private fun onPinch(same: Boolean) {
+    tapperUntil = 0L
+    seats.press(SystemClock.uptimeMillis(), same)
+  }
 
   private fun onAim(hand: Entity?, pulled: Boolean): Boolean {
     val stage = stage ?: return false
     val now = SystemClock.uptimeMillis()
+    pointing = hand?.id?.toInt()
     val aimPose = hand?.tryGetComponent<Transform>()?.transform
     // On the bar under a panel, or holding it, nothing behind that counts.
-    val onGrabBar = barHand != null || aimPose?.let { stage.grabBarAt(it.t, it.forward()) } != null
+    val onGrabBar = barHands.holder != null || aimPose?.let { stage.grabBarAt(it.t, it.forward()) } != null
     stage.showHandle(if (grip != null) 2 else if (onGrabBar) 0 else aimPose?.let { stage.handleAim(it.t, it.forward()) } ?: 0)
     // Not while the main menu is open, where a trigger just off it would move the viewer.
-    if (!music.barMode) {
+    if (music.menuOpen) {
       seats.shut()
       stage.pointAt(null)
       return false
@@ -893,7 +1097,7 @@ class ImmersiveActivity : AppSystemActivity() {
           panel(R.id.browse_panel, CinemaStage.MENU_WIDTH, CinemaStage.MENU_HEIGHT, 656f) {
             val view = LocalView.current
             SideEffect { menuView = view }
-            Box { BrowsePanel(model, together = together, keyboard = true, stormAmp = stormAmp, music = music, files = files, updates = updates)
+            Box { BrowsePanel(model, together = together, keyboard = true, stormAmp = stormAmp, music = music, files = files, updates = updates, onClose = music::closeMenu)
             }
           },
           // 16:10, the song that plays; only looked at, and scaled to the screen's size (CinemaStage).
@@ -957,8 +1161,15 @@ class ImmersiveActivity : AppSystemActivity() {
   }
 
   companion object {
-    /** How much one thumb swipe grows or shrinks the screen: about an eighth. */
-    private const val THUMB_RESIZE = 0.12f
+
+    private val LEFT_THUMB =
+        MicrogestureBits.LeftMicrogestureSwipeForward or MicrogestureBits.LeftMicrogestureSwipeBack or
+            MicrogestureBits.LeftMicrogestureSwipeLeft or MicrogestureBits.LeftMicrogestureSwipeRight or
+            MicrogestureBits.LeftMicrogestureTapThumb
+    private val RIGHT_THUMB =
+        MicrogestureBits.RightMicrogestureSwipeForward or MicrogestureBits.RightMicrogestureSwipeBack or
+            MicrogestureBits.RightMicrogestureSwipeLeft or MicrogestureBits.RightMicrogestureSwipeRight or
+            MicrogestureBits.RightMicrogestureTapThumb
     /** How fast a stick scrolls the menu, in notches of a mouse wheel a second. */
     private const val MENU_SCROLL = 4.7f
     private const val HAND_BEAM_MS = 8_000L
@@ -971,6 +1182,8 @@ class ImmersiveActivity : AppSystemActivity() {
     private val STICK_LEFT = ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbRL
     private val STICK_RIGHT = ButtonBits.ButtonThumbLR or ButtonBits.ButtonThumbRR
     private const val NUDGE_HOLD_MS = 450L
+    /** How long, in milliseconds, a thumb's tap on the menu counts as the choosing hand. */
+    private const val TAPPER = 800L
     private const val BEAM_REACH = 40f
     private const val BEAM_MISS = 5f
     private const val NUDGE_REPEAT_MS = 250L
@@ -986,7 +1199,9 @@ private class RemoteSystem(
     private val onStick: (buttons: Int) -> Unit,
     private val onAim: (hand: Entity?, pulled: Boolean) -> Boolean,
     private val onPinch: (same: Boolean) -> Unit,
-    private val grabs: (id: Int, at: V3, aiming: Boolean) -> Boolean,
+    private val grabs: (hand: Entity, at: V3, aiming: Boolean) -> Boolean,
+    /** Whether a controller's grip is for something in its hand, rather than for the screen's bar. */
+    private val holds: (id: Int) -> Boolean,
     private val onPointers: (List<Entity>) -> Unit,
     private val onSpread: (amount: Float?) -> Unit,
     private val onPull: (hand: Entity?) -> Boolean,
@@ -997,8 +1212,14 @@ private class RemoteSystem(
     private val onKind: (bare: Boolean) -> Unit,
     /** Whether the middle finger of the left (0) or right (1) hand pinches, or null while that hand isn't seen. */
     private val middleOf: (hand: Int) -> Boolean?,
+    /** Follows a hand for the rep counter, and says whether what it seems to press is to be dropped. */
+    private val exercises: (side: Int, hand: Entity?, pinching: Boolean, closed: Boolean, busy: Boolean) -> Boolean,
+    /** Whether a hand moves up and down like one that exercises, so that it isn't held to lock the hands. */
+    private val pumps: (side: Int, now: Long) -> Boolean,
     /** How much of a hold that locks or unlocks the hands is done, from 0 to 1, or null without one. */
     private val onHold: (done: Float?) -> Unit,
+    /** Whether a bare hand that begins to pinch takes hold of the screen's bar. */
+    private val pinchesScreen: (hand: Entity) -> Boolean,
     private val onHands: (List<Hand>) -> Unit,
 ) : SystemBase() {
   /** How far apart two pinching bare hands were last frame, while they stretch the screen. */
@@ -1006,10 +1227,12 @@ private class RemoteSystem(
   /** Bare hands that are pinching, each with its trigger bit, or 0 once the pinch is spoken for. */
   private val pinches = HashMap<Entity, Int>()
   /** The left and the right hand's middle-finger pinch. */
-  private val middles = List(2) { FingerHold(FingerHold.LOCK_MS) }
+  private val middles = List(2) { FingerHold { FingerHold.lockMs(locked()) } }
   /** The bare hand whose pinch turns the view, once it has. */
   private var pulling: Entity? = null
   private var gripping: Entity? = null
+  /** The bare hand whose pinch holds the screen's bar. */
+  private var screenPinch: Entity? = null
   /** The controller that last pressed a button, which picks chairs. */
   private var aiming: Entity? = null
 
@@ -1046,6 +1269,16 @@ private class RemoteSystem(
         // A bare hand has no grip button: a pinch, or a fist, near a snack picks it up instead
         // of pointing, and opening the hand throws it.
         val closed = buttons and (TRIGGER or GRIP) != 0
+        val pinched = buttons and TRIGGER != 0 || middle == true
+        if (side != null && exercises(side, entity.takeIf { middle != null }, pinched, closed || pinched, spread != null || pulling == entity)) {
+          if (at != null) hands += Hand(entity.id.toInt(), at, false, bare = true, tracked = true)
+          movesPanel(entity, false, 0, false)
+          pinches.remove(entity)
+          follow(side, middle, taps = false, spent = true)
+          continue
+        }
+        val pumping = side != null && pumps(side, SystemClock.uptimeMillis())
+        if (side != null && pumping) middles[side].spend()
         // One that began on the bar under the menu or the player bar moves that, and nothing else.
         if (movesPanel(entity, closed, 0, !locked())) {
           if (at != null) hands += Hand(entity.id.toInt(), at, false, bare = true, tracked = true)
@@ -1054,7 +1287,7 @@ private class RemoteSystem(
           aiming = entity
           continue
         }
-        val grabbing = closed && at != null && grabs(entity.id.toInt(), at, aiming == entity)
+        val grabbing = closed && at != null && grabs(entity, at, aiming == entity)
         if (at != null) hands += Hand(entity.id.toInt(), at, grabbing, bare = true, tracked = true)
         if (grabbing) {
           buttons = buttons and (TRIGGER or GRIP).inv()
@@ -1068,7 +1301,7 @@ private class RemoteSystem(
           follow(side, middle, taps = false, spent = grabbing)
           continue
         }
-        if (!grabbing && at != null && buttons and TRIGGER != 0) {
+        if (!grabbing && !pumping && at != null && buttons and TRIGGER != 0) {
           pinching += at
           pincher = entity
         }
@@ -1081,6 +1314,14 @@ private class RemoteSystem(
           // It points from now on, so what lights up is what letting go will pick.
           onPinch(aiming == entity)
           aiming = entity
+          if (!grabbing && gripping == null && pinchesScreen(entity)) screenPinch = entity
+        }
+        // It then holds the screen as a fist does, and is no click.
+        if (screenPinch == entity) {
+          if (buttons and TRIGGER != 0 && !grabbing) {
+            grips[entity] = buttons
+            pinches[entity] = 0
+          } else screenPinch = null
         }
         down = down and TRIGGER.inv()
         // With the middle finger pinching too, the index finger only came along.
@@ -1102,12 +1343,16 @@ private class RemoteSystem(
       pressed = pressed or down
       sticks = sticks or buttons
       held = held or (buttons and ButtonBits.AllButtonClickMask)
-      if (buttons and GRIP != 0) grips[entity] = buttons
+      if (buttons and GRIP != 0 && !holds(entity.id.toInt())) grips[entity] = buttons
     }
     // A hand that went out of sight mid-pinch pulls nothing when it comes back.
     pinches.keys.retainAll(active.toSet())
+    if (screenPinch !in active) screenPinch = null
     // (A hand out of sight may only be hidden for a moment, so what it held isn't over yet.)
-    for (i in 0..1) if (!bareHands[i]) follow(i, null, taps = false)
+    for (i in 0..1) if (!bareHands[i]) {
+      follow(i, null, taps = false)
+      exercises(i, null, false, false, false)
+    }
     onHold(middles.mapNotNull { it.progress }.maxOrNull())
     // The first hand keeps the screen until it lets go.
     val hand = gripping?.takeIf { it in grips } ?: grips.keys.firstOrNull()

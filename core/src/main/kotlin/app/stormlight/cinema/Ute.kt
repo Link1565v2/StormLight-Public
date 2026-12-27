@@ -22,7 +22,7 @@ internal fun ute(detail: Float = 1f, inside: Boolean = false): MeshBuilder = Ute
  * [inside]: for a viewer in the driver's seat. The cabin gets its interior, and the windows are
  * down: glass here is a dark solid tint, which nobody could see out through.
  */
-private class Ute(detail: Float, private val inside: Boolean) {
+private class Ute(private val detail: Float, private val inside: Boolean) {
   private val m = MeshBuilder(detail)
   private val paint = Surface.PaintPurple
   private val centre = V3(0f, 0.6f, 0f)
@@ -41,6 +41,10 @@ private class Ute(detail: Float, private val inside: Boolean) {
     }
     return m
   }
+
+  // These panels already split at each crease. Thin the spans between them.
+  private fun span(full: Int, minimum: Int = 1) =
+      (full * detail + 0.5f).toInt().coerceIn(minimum, full)
 
   // ---- The skin ----
 
@@ -99,6 +103,23 @@ private class Ute(detail: Float, private val inside: Boolean) {
     return halfWidth(z) * profile + flare - scoop
   }
 
+  private fun outerX(z: Float, y: Float): Float {
+    val top = belt(z)
+    val fade = ease(top, top - 0.09f, y) * ease(TAIL, TAIL + 0.12f, z) * ease(NOSE, NOSE - 0.09f, z)
+    val axle = if (z > 0f) FRONT_AXLE else REAR_AXLE
+    val dz = z - axle
+    val dy = y - HUB
+    val radius = sqrt((dz * dz + dy * dy).coerceAtLeast(0f))
+    val offset = (radius - ARCH - 0.017f) / if (axle < 0f) 0.122f else 0.100f
+    val swelling = 0.044f * exp(-offset * offset)
+    // Replace the narrow lip and the separate bump above it with one rolled pressing.
+    val oldLip = 0.022f * exp(-((radius - ARCH) / 0.045f).pow(2))
+    val oldCrown = 0.028f * exp(-(dz / 0.40f).pow(2) - ((y - 0.80f) / 0.11f).pow(2))
+    val shoulder = 0.011f * (1 - ease(0f, 0.09f, abs(y - top + 0.16f)))
+    val crease = 0.014f * (1 - ease(0f, 0.045f, abs(y - 0.38f))) * ease(1.2f, 0.9f, abs(z))
+    return bodyX(z, y) + fade * (swelling - oldLip - oldCrown + shoulder - crease)
+  }
+
   /** Lower edge of a panel over the wheel nearest to [z]. */
   private fun archEdge(z: Float): Float {
     val away = z - if (z > 0) FRONT_AXLE else REAR_AXLE
@@ -138,7 +159,7 @@ private class Ute(detail: Float, private val inside: Boolean) {
       return V3(x, y, if (end > 0) noseZ(x, y) else tailZ(x, y))
     }
     val z = start - end * beyond
-    return V3(sign(s) * bodyX(z, y), y, z)
+    return V3(sign(s) * outerX(z, y), y, z)
   }
 
   private fun lifted(end: Float, s: Float, y: Float, lift: Float): V3 {
@@ -177,60 +198,194 @@ private class Ute(detail: Float, private val inside: Boolean) {
   private fun seam(side: Float, from: V3, to: V3) =
       m.tube(14, 0.0035f, Surface.Rubber, 4) {
         val p = from + (to - from) * it
-        V3(side * (bodyX(p.z, p.y) + 0.0005f), p.y, p.z)
+        V3(side * (outerX(p.z, p.y) + 0.0005f), p.y, p.z)
       }
 
   // ---- Panels ----
 
+  private fun forEachPanelBand(columns: Int, grip: Boolean, door: Boolean, gap: Boolean, rows: Int, point: (Float, Float) -> V3) {
+    val bands = listOf(0f, 0.032f, 0.102f, 0.17f, 0.23f, 0.64f, 0.79f, 1f)
+    for (i in 0 until bands.lastIndex) {
+      if (grip && i == 6) {
+        // Pin the cup perimeter and floor in the door mesh at all detail levels.
+        val lengths = listOf(0f, 0.05f, 0.18f, 0.50f, 0.82f, 0.95f, 1f)
+        for ((from, to) in lengths.zipWithNext()) for (row in 0..3) {
+          fun stamp(u: Float, r: Int): V3 {
+            val t = from + (to - from) * u
+            val height = 0.042f * sqrt((1 - (2 * t - 1) * (2 * t - 1)).coerceAtLeast(0f))
+            val low = point(t, 0.79f)
+            val top = point(t, 1f)
+            val y = when (r) {
+              0 -> low.y
+              1 -> 0.89f - height
+              2 -> 0.89f
+              3 -> 0.89f + height
+              else -> top.y
+            }
+            val p = point(t, 0.79f + 0.21f * (y - low.y) / (top.y - low.y))
+            val depth = if (r == 2) 0.024f * height / 0.042f else 0f
+            return V3(p.x - sign(p.x) * depth, y, p.z)
+          }
+          m.sheet(2, 1, if (row in 1..2) Surface.Trim else paint, around = centre) { u, v ->
+            val a = stamp(u, row)
+            a + (stamp(u, row + 1) - a) * v
+          }
+        }
+      } else if (door && i == 2) {
+        for ((from, to) in listOf(bands[i] to 0.164f, 0.164f to bands[i + 1])) {
+          m.sheet(columns, 1, if (from == 0.164f) Surface.Mask else paint, around = centre) { u, v ->
+            point(u, from + (to - from) * v)
+          }
+        }
+      } else {
+        val kind = if (gap && i >= 3) Surface.Mask else paint
+        m.sheet(columns, if (i == 4 || i == 6) span(rows) else if (i == 5) span(rows / 3) else 1, kind, around = centre) { u, v ->
+          point(u, bands[i] + (bands[i + 1] - bands[i]) * v)
+        }
+      }
+    }
+  }
+
   private fun panels() {
     for (side in floatArrayOf(-1f, 1f)) {
-      fun strip(from: Float, to: Float, columns: Int, arch: Boolean) =
-          m.sheet(columns, 16, paint, around = centre) { u, v ->
-            // Closer together at the ends, where the arch is steep.
-            val t = if (arch) u - 0.13f * sin(u * TURN) else u
-            val z = from + (to - from) * t
-            val low = if (arch) archEdge(z).coerceAtLeast(bottom(z)) else bottom(z)
-            val y = low + (belt(z) - low) * v
-            V3(side * bodyX(z, y), y, z)
-          }
+      fun strip(from: Float, to: Float, columns: Int, arch: Boolean) {
+        fun panel(u: Float, v: Float): V3 {
+          // Closer together at the ends, where the arch is steep.
+          val t = if (arch) u - 0.13f * sin(u * TURN) else u
+          val z = from + (to - from) * t
+          val low = if (arch) archEdge(z).coerceAtLeast(bottom(z)) else bottom(z)
+          val rocker = if (!arch && from >= REAR_AXLE + ARCH && to <= FRONT_AXLE - ARCH)
+              ease(REAR_AXLE + ARCH, REAR_AXLE + ARCH + 0.065f, z) *
+                  ease(FRONT_AXLE - ARCH, FRONT_AXLE - ARCH - 0.065f, z) else 0f
+          val sill = low - 0.023f * rocker
+          val y = sill + (belt(z) - sill) * v
+          val lip = rocker * (0.027f * (1 - ease(0.26f, 0.325f, y)) - 0.023f * (1 - ease(sill, sill + 0.022f, y)))
+          val back = 1 - ease(0.004f, 0.080f, abs(z + 0.23f))
+          val front = 1 - ease(0.004f, 0.105f, abs(z - 0.94f))
+          val station = z + (0.060f * back + 0.020f * front) * (1 - ease(0.31f, belt(z), y))
+          return V3(side * (outerX(station, y) + lip), y, station)
+        }
+        val gap = from == -0.233f || from == 0.937f
+        forEachPanelBand(columns, from == -0.136f, from >= -0.233f && to <= 0.943f, gap, if (arch) 14 else 6, ::panel)
+        // Close the underside to the wheel wells and rocker using their own stations.
+        m.sheet(columns, 1, Surface.Rubber, facing = V3(0f, -4f, 0f)) { u, v ->
+          val p = panel(u, 0f)
+          val z = from + (to - from) * (if (arch) u - 0.13f * sin(u * TURN) else u)
+          val x = if (arch) side * 0.56f else p.x
+          val y = if (arch) bottom(z) else p.y
+          V3(x * (1 - v), y + (bottom(z) - y) * v, p.z + (z - p.z) * v)
+        }
+        if (arch) m.sheet(columns, 1, Surface.Rubber, facing = V3(side * 4f, HUB, from)) { u, v ->
+          val p = panel(u, 0f)
+          V3(side * 0.56f, p.y + (bottom(p.z) - p.y) * v, p.z)
+        }
+      }
       strip(TAIL, REAR_AXLE - ARCH, 8, false)
       strip(REAR_AXLE - ARCH, REAR_AXLE + ARCH, 28, true)
-      strip(REAR_AXLE + ARCH, FRONT_AXLE - ARCH, 30, false)
+      strip(REAR_AXLE + ARCH, -0.233f, 14, false)
+      strip(-0.233f, -0.227f, 1, false)
+      strip(-0.227f, -0.136f, 4, false)
+      strip(-0.136f, 0.056f, 6, false)
+      strip(0.056f, 0.937f, 16, false)
+      strip(0.937f, 0.943f, 1, false)
+      strip(0.943f, FRONT_AXLE - ARCH, 8, false)
       strip(FRONT_AXLE - ARCH, FRONT_AXLE + ARCH, 28, true)
       strip(FRONT_AXLE + ARCH, NOSE, 6, false)
       for (axle in floatArrayOf(REAR_AXLE, FRONT_AXLE)) {
-        // Dark wheel arch liners.
-        m.sheet(20, 1, Surface.Rubber, facing = V3(side * 0.7f, HUB, axle)) { u, v ->
-          val angle = (u * 1.16f - 0.08f) * PI.toFloat()
-          val z = axle + ARCH * cos(angle)
-          val y = (HUB + ARCH * sin(angle)).coerceAtLeast(bottom(z))
-          V3(side * (bodyX(z, y) - 0.004f - 0.4f * v), y, z)
+        // Use the guard's own stations so the liner meets its edge at every detail.
+        fun liner(z: Float, y: Float, v: Float) =
+            V3(side * (outerX(z, y) * (1 - v) + 0.56f * v), y, z)
+        m.sheet(28, 1, Surface.Rubber, facing = V3(side * 0.7f, HUB, axle)) { u, v ->
+          val z = axle - ARCH + 2 * ARCH * (u - 0.13f * sin(u * TURN))
+          liner(z, archEdge(z).coerceAtLeast(bottom(z)), v)
         }
-        m.wall(
-            V3(side * 0.56f, 0.30f, axle - ARCH), V3(0f, 0f, 2 * ARCH), V3(0f, 0.46f, 0f),
-            Surface.Rubber, V3(side * 5f, 0.4f, axle),
-        )
+        for (z in listOf(axle - ARCH, axle + ARCH)) {
+          m.sheet(1, 1, Surface.Rubber, facing = V3(side * 0.7f, HUB, axle)) { u, v ->
+            liner(z, bottom(z) + (archEdge(z).coerceAtLeast(bottom(z)) - bottom(z)) * u, v)
+          }
+        }
       }
     }
-    // Bonnet, with a raised middle.
-    m.sheet(48, 24, paint, facing = V3(0f, 60f, 1.5f)) { u, v ->
-      val s = round(u)
-      val along = v.coerceIn(0f, 1f)
-      val zs = BONNET + (NOSE - BONNET) * along
-      val dip = (belt(NOSE) - noseTop(s)) * along.pow(3)
-      val x = s * bodyX(zs, belt(zs) - dip)
-      val bulge = noseZ(s * bodyX(NOSE, noseTop(s)), noseTop(s)) - NOSE
-      val crown = 0.05f * (1 - abs(s).pow(3)) * (1 - along.pow(4))
-      val raised = 0.018f * ease(0.50f, 0.44f, abs(s)) * (1 - along.pow(3))
-      V3(x, belt(zs) - dip + crown + raised, zs + bulge * along * along)
+    // Follow each press line with an edge even at the coarsest detail.
+    val folds = listOf(0f, 0.34f, 0.39f, 0.67f, 0.73f, 0.94f, 0.947f, 1f)
+    val cuts = listOf(0.012f, 0.014f, 0.034f, 0.024f, 0.009f, 0.003f, 0.003f, 0f)
+    for (side in floatArrayOf(-1f, 1f)) for (i in 0 until folds.lastIndex) {
+      fun bonnet(u: Float, v: Float): V3 {
+        val a = folds[i] + (folds[i + 1] - folds[i]) * u
+        val along = v.coerceIn(0f, 1f)
+        val cowl = 1.15f + 0.13f * (1 - a * a)
+        val s = side * (a + 0.11f * sin(a * PI.toFloat()) * along)
+        val bulge = noseZ(s * bodyX(NOSE, noseTop(s)), noseTop(s)) - NOSE
+        // Trim the original crown at the cowl. The folds only take height away.
+        val run = NOSE - BONNET
+        val gap = cowl - BONNET
+        val start = 2 * gap / (run + sqrt((run * run + 4 * bulge * gap).coerceAtLeast(0f)))
+        val t = start + (1 - start) * along
+        val zs = BONNET + run * t
+        val dip = (belt(NOSE) - noseTop(s)) * t * t * t
+        val x = s * bodyX(zs, belt(zs) - dip)
+        val crown = 0.05f * (1 - abs(s).pow(3)) * (1 - t.coerceAtLeast(0f).pow(4))
+        val cut = cuts[i] + (cuts[i + 1] - cuts[i]) * u
+        val y = belt(zs) - dip + crown - cut * (1 - along) * (1 - 0.5f * along)
+        val join = 1 - ease(0f, 0.18f, along)
+        val footY = roof(1.15f) + 0.028f * (1 - 0.9f * a * a)
+        val footX = side * a * cabinX(1.15f, roof(1.15f))
+        return V3(x + (footX - x) * join, y + (minOf(footY, y) - y) * join,
+            zs + bulge * t * t)
+      }
+      m.sheet(4, 1, Surface.Rubber, facing = V3(0f, 2f, -4f)) { u, v ->
+        val edge = bonnet(u, 0f)
+        val a = folds[i] + (folds[i + 1] - folds[i]) * u
+        val y = roof(1.15f) + 0.028f * (1 - 0.9f * a * a)
+        V3(edge.x, edge.y + (y - edge.y) * v, edge.z)
+      }
+      for ((from, to) in listOf(0f to 0.006f, 0.006f to 0.995f, 0.995f to 1f)) {
+        val cover = if (i == 5 || i < 5 && (from == 0f || to == 1f)) Surface.Rubber else paint
+        m.sheet(4, if (from == 0.006f) 16 else 1, cover, facing = V3(0f, 60f, 2f)) { u, v ->
+          bonnet(u, from + (to - from) * v)
+        }
+      }
     }
-    m.sheet(48, 22, paint, around = centre) { u, v ->
-      val s = round(u)
-      skin(1f, s, SILL + (noseTop(s) - SILL) * v)
+    // The shelf, gate, plate pocket and cap share edges in the rear pressing.
+    val heights = listOf(bottom(TAIL), 0.46f, 0.545f, 0.568f, 0.576f, 0.649f,
+        0.669f, 0.892f, 0.912f, 1.075f, 1.084f, belt(TAIL))
+    for (side in floatArrayOf(-1f, 1f)) for (i in 0 until heights.lastIndex) {
+      fun rearPoint(row: Int, column: Int, u: Float): V3 {
+        val y = heights[row]
+        val pocket = 0.453f + 0.104f * ease(0.649f, 0.912f, y)
+        val widths = listOf(0f, pocket - 0.043f, pocket, 0.779f, 0.788f, 1f)
+        val s = widths[column] + (widths[column + 1] - widths[column]) * u
+        val corner = ease(0.66f, 0.88f, s) * (1 - ease(0.89f, 1f, s))
+        val rise = if (row in 1..4) 0.068f * ease(0.70f, 0.91f, s) else 0f
+        val p = skin(-1f, side * s, y + rise)
+        val gate = 1 - ease(0.779f, 0.788f, s)
+        val cut = if (row == 0) 0.057f * (1 - ease(0.092f, 0.134f, abs(abs(p.x) - 0.55f))) else 0f
+        val depth = when (row) {
+          1 -> -0.018f
+          2 -> -0.035f
+          3 -> -0.010f
+          6, 7 -> 0.026f * (1 - ease(pocket - 0.043f, pocket, s))
+          9 -> 0.012f
+          else -> 0f
+        }
+        val flare = if (row in 1..3) 0.026f * corner else 0f
+        return V3(p.x, p.y + cut, p.z + gate * depth - flare)
+      }
+      for (j in 0..4) {
+        val surface = if (((i == 3 || i == 9) && j < 4) || (j == 3 && i in 4..9)) Surface.Rubber else paint
+        m.sheet(if (j == 1) 4 else if (j == 3) 1 else span(12, 4), if (i < 3) 3 else 1, surface, around = centre) { u, v ->
+          val a = rearPoint(i, j, u)
+          val p = a + (rearPoint(i + 1, j, u) - a) * v
+          val roll = if (i in 0..2) 0.010f * (1 - ease(0.74f, 0.87f, abs(p.x))) else 0f
+          V3(p.x, p.y, p.z - roll * sin(PI.toFloat() * v))
+        }
+      }
     }
-    m.sheet(48, 30, paint, around = centre) { u, v -> skin(-1f, round(u), bottom(TAIL) + (belt(TAIL) - bottom(TAIL)) * v) }
-    m.wall(V3(-0.76f, SILL, -1.0f), V3(1.52f, 0f, 0f), V3(0f, 0f, 3.1f), Surface.Rubber, V3(0f, -9f, 0f), 1f)
-    m.wall(V3(-0.80f, 0.30f, -1.0f), V3(1.60f, 0f, 0f), V3(0f, 0.06f, -1.42f), Surface.Rubber, V3(0f, -9f, -1.6f), 1f)
+    for (side in floatArrayOf(-1f, 1f)) m.sheet(32, 1, paint, facing = V3(0f, -4f, -2f)) { u, v ->
+      val p = skin(-1f, side * u, bottom(TAIL))
+      val cut = 0.057f * (1 - ease(0.092f, 0.134f, abs(abs(p.x) - 0.55f)))
+      V3(p.x, p.y + cut * (1 - v), p.z + (TAIL - p.z) * v)
+    }
   }
 
   // ---- Cabin ----
@@ -256,27 +411,31 @@ private class Ute(detail: Float, private val inside: Boolean) {
             val y = belt(z) + (roof(z) - belt(z)).coerceAtLeast(0f) * v
             V3(side * cabinX(z, y), y, z)
           }
-      if (!this.inside) cabinSide(SAIL_END, 1.15f, paint)
-      else {
-        // Windows down: only the pillars are left between them, trimmed inside.
+      if (!open) {
+        // The seals and glass use the same side panel, so the glass has no backing sheet.
+        val bands = listOf(0f, 0.018f, 0.044f, 0.87f, 0.909f, 1f)
+        for (j in 0 until bands.lastIndex) for (i in 0..8) {
+          val material = when {
+            j == 0 || j == 4 || i == 0 || i == 8 -> paint
+            j == 2 && (i == 2 || i == 6) -> Surface.Glass
+            else -> Surface.Rubber
+          }
+          m.sheet(if (i == 6) span(24, 10) else span(6, 2), if (j == 2) span(8, 3) else 1, material, around = inside) { u, t ->
+            val v = bands[j] + (bands[j + 1] - bands[j]) * t
+            val back = -0.50f + 0.145f * v * v
+            val front = 1.0f - 0.15f * v
+            val pillar = -0.284f + 0.030f * v
+            val edges = listOf(SAIL_END, back, back + 0.021f, pillar, pillar + 0.008f,
+                pillar + 0.072f, pillar + 0.080f, front - 0.035f, front, 1.15f)
+            val z = edges[i] + (edges[i + 1] - edges[i]) * u
+            val y = belt(z) + (roof(z) - belt(z)).coerceAtLeast(0f) * v
+            V3(side * cabinX(z, y), y, z)
+          }
+        }
+      } else {
         cabinSide(SAIL_END, -0.47f, Surface.Trim)
         cabinSide(-0.29f, -0.19f, Surface.Trim)
         cabinSide(0.93f, 1.15f, Surface.Trim)
-      }
-      /** Side glass. The back edge leans forward by [lean], and the front comes to a point. */
-      fun glass(from: Float, lean: Float, to: Float, inset: Float, lift: Float, surface: Surface) =
-          m.sheet(30, 8, surface, around = inside) { u, v ->
-            val back = from + lean * v.coerceIn(0f, 1f).pow(2f)
-            val z = back + (to - back) * u
-            val low = belt(z) + 0.004f + inset
-            val top = (roof(z) - 0.045f - 0.045f * ease(0.3f, 1.0f, z) - inset).coerceAtLeast(low + 0.002f)
-            val y = low + (top - low) * v
-            V3(side * (cabinX(z, y) + lift), y, z)
-          }
-      if (!this.inside) {
-        glass(-0.49f, 0.16f, 1.0f, 0f, 0.005f, Surface.Rubber)
-        glass(-0.455f, 0.155f, -0.275f, 0.018f, 0.009f, Surface.Glass)
-        glass(-0.20f, 0f, 0.90f, 0.014f, 0.009f, Surface.Glass)
       }
       // The sail between the rear window and the tray.
       m.sheet(24, 4, paint, facing = V3(0f, 20f, -9f)) { u, v ->
@@ -294,8 +453,9 @@ private class Ute(detail: Float, private val inside: Boolean) {
       val z = SCREEN_TOP + (ROOF_END - SCREEN_TOP) * v
       V3(s * cabinX(z, roof(z)), roof(z) + 0.028f * (1 - s * s), z)
     }
-    fun screen(lift: Float, sides: Float, inset: Float, surface: Surface, from: Float = 0f, to: Float = 1f, low: Float = 0f, high: Float = 1f) =
-        m.sheet(24, 14, surface, facing = V3(0f, 12f, 20f)) { u0, v0 ->
+    fun screen(lift: Float, sides: Float, inset: Float, surface: Surface, from: Float = 0f, to: Float = 1f, low: Float = 0f, high: Float = 1f,
+        columns: Int = 24, rows: Int = 14) =
+        m.sheet(columns, rows, surface, facing = V3(0f, 12f, 20f)) { u0, v0 ->
           val u = from + (to - from) * u0
           val v = low + (high - low) * v0
           val s = (u * 2 - 1) * (1 - sides)
@@ -305,9 +465,17 @@ private class Ute(detail: Float, private val inside: Boolean) {
           V3(s * cabinX(z, y), y + (0.028f + lift) * (1 - s * s * 0.9f), z + 0.13f * (1 - s * s) * (1 - up) + lift)
         }
     if (!open) {
-      screen(0f, 0f, 0f, paint)
-      screen(0.004f, 0.075f, 0.005f, Surface.Rubber)
-      screen(0.008f, 0.105f, 0.035f, Surface.Glass)
+      val widths = listOf(0f, 0.0375f, 0.0525f, 0.9475f, 0.9625f, 1f)
+      val heights = listOf(0f, 0.005f, 0.035f, 0.965f, 0.995f, 1f)
+      for (i in 0..4) for (j in 0..4) {
+        val surface = when {
+          i == 0 || i == 4 || j == 0 || j == 4 -> paint
+          i == 2 && j == 2 -> Surface.Glass
+          else -> Surface.Rubber
+        }
+        screen(0f, 0f, 0f, surface, widths[i], widths[i + 1], heights[j], heights[j + 1],
+            if (i == 2) 24 else 2, if (j == 2) 14 else 1)
+      }
     } else {
       // No windscreen: its frame, a header along the top and the pillars at the sides.
       screen(0f, 0f, 0f, Surface.Trim, low = 0.9f)
@@ -324,17 +492,22 @@ private class Ute(detail: Float, private val inside: Boolean) {
       }
     }
     // Rear window, set between the sails.
-    fun back(inset: Float, lift: Float, surface: Surface) =
-        m.sheet(16, 6, surface, facing = V3(0f, 2f, -30f)) { u, v ->
-          val s = (u * 2 - 1) * (1 - inset)
-          val up = inset + (1 - 2 * inset) * v
+    if (!open) {
+      val edges = listOf(0f, 0.035f, 0.965f, 1f)
+      val levels = listOf(0f, 0.07f, 0.93f, 1f)
+      for (i in 0..2) for (j in 0..2) {
+        val cover = if (i == 1 && j == 1) Surface.Glass else paint
+        m.sheet(if (i == 1) 16 else 2, if (j == 1) 6 else 1, cover, facing = V3(0f, 2f, -30f)) { u, v ->
+          val s = 2 * (edges[i] + (edges[i + 1] - edges[i]) * u) - 1
+          val up = levels[j] + (levels[j + 1] - levels[j]) * v
           val z = -0.72f + (ROOF_END + 0.72f) * up
           val half = cabinX(z, roof(z)) - 0.10f
-          V3(s * half, 1.08f + (roof(ROOF_END) - 1.08f) * up + 0.028f * up * (1 - s * s), z - lift - 0.03f * (1 - s * s))
+          // Its top edge is the roof's own, so nothing shows between them.
+          val wide = s * half / (half + 0.10f)
+          V3(s * half, 1.08f + (roof(ROOF_END) - 1.08f) * up + 0.028f * up * (1 - wide * wide),
+              z - 0.03f * (1 - s * s) * (1 - up))
         }
-    if (!open) {
-      back(0f, 0f, paint)
-      back(0.07f, 0.006f, Surface.Glass)
+      }
     }
     m.tube(6, 0.004f, Surface.Rubber, 5) { V3(0f, 1.49f + 0.24f * it, -0.27f - 0.10f * it) }
     m.ball(V3(0f, 1.50f, -0.27f), V3(0.02f, 0.018f, 0.045f), Surface.Rubber, 5)
@@ -391,8 +564,18 @@ private class Ute(detail: Float, private val inside: Boolean) {
     val trim = Surface.Trim
     val inward = V3(0f, 0.8f, 0f)
     // The floor, the wall behind the seats and the lining under the roof.
-    m.wall(V3(-0.78f, 0.30f, -0.745f), V3(1.56f, 0f, 0f), V3(0f, 0f, 1.85f), Surface.Acoustic, inward, 0.3f)
-    m.wall(V3(-0.78f, 0.30f, -0.745f), V3(1.56f, 0f, 0f), V3(0f, 0.82f, 0f), trim, inward, 0.3f)
+    fun foot(z: Float) = bodyX(z, 0.30f) - 0.055f
+    m.sheet(6, 40, Surface.Acoustic, facing = inward) { u, v ->
+      val z = -0.745f + 1.85f * v
+      V3((2 * u - 1) * foot(z), 0.30f, z)
+    }
+    for (z in floatArrayOf(-0.745f, 1.105f)) {
+      val high = if (z < 0f) 1.12f else 1.0f
+      m.sheet(8, 12, trim, facing = inward) { u, v ->
+        val y = 0.30f + (high - 0.30f) * v
+        V3((2 * u - 1) * (bodyX(z, y) - 0.050f), y, z)
+      }
+    }
     m.sheet(24, 12, Surface.Acoustic, facing = inward) { u, v ->
       val s = u * 2 - 1
       val z = -0.47f + (SCREEN_TOP + 0.04f + 0.47f) * v
@@ -413,22 +596,89 @@ private class Ute(detail: Float, private val inside: Boolean) {
   private fun doors() {
     for (side in floatArrayOf(-1f, 1f)) {
       m.sheet(40, 10, Surface.Trim, facing = V3(0f, 0.7f, 0.2f)) { u, v ->
-        val z = -0.72f + 1.78f * u
-        val top = belt(z) - 0.012f
-        val y = 0.30f + (top - 0.30f) * v
+        val z = -0.75f + 1.86f * u
+        val top = belt(z) + 0.002f
+        val y = 0.285f + (top - 0.285f) * v
         V3(side * (bodyX(z, y) - 0.065f), y, z)
       }
-      fun wall(z: Float, y: Float) = side * (bodyX(z, y) - 0.08f)
-      // The armrest, a bright strip above it, and the handle.
-      m.pillow(V3(wall(0.1f, 0.64f) - side * 0.035f, 0.64f, 0.1f), V3(0.045f, 0.028f, 0.30f), 0.022f, Surface.Trim, 2)
-      m.tube(20, 0.004f, Surface.Metal, 5) { V3(wall(-0.55f + 1.4f * it, 0.79f) - side * 0.004f, 0.79f + 0.012f * sin(it * PI.toFloat()), -0.55f + 1.4f * it) }
-      m.pillow(V3(wall(0.45f, 0.80f) - side * 0.01f, 0.80f, 0.45f), V3(0.012f, 0.016f, 0.05f), 0.01f, Surface.Metal, 2)
-      if (side > 0) { // The window switches, by the driver's hand.
-        m.pillow(V3(wall(0.2f, 0.67f) - side * 0.05f, 0.672f, 0.2f), V3(0.035f, 0.01f, 0.075f), 0.008f, Surface.GlossBlack, 2)
-        for (i in 0 until 4) {
-          m.pillow(V3(wall(0.2f, 0.67f) - side * 0.05f + (i % 2) * 0.03f - 0.015f, 0.684f, 0.16f + (i / 2) * 0.06f),
-              V3(0.01f, 0.004f, 0.018f), 0.003f, Surface.Metal, 1)
+      // Roll the top of the card over to the window seal.
+      m.sheet(40, 4, Surface.Trim, facing = V3(0f, 1.3f, 0f)) { u, v ->
+        val z = -0.75f + 1.86f * u
+        val y = belt(z) + 0.002f
+        V3(side * (bodyX(z, y) - 0.065f + 0.064f * v), y + 0.010f * sin(v * PI.toFloat()), z)
+      }
+      fun upper(z: Float, v: Float): V3 {
+        val low = 0.793f + 0.064f * ease(-0.28f, 0.52f, z)
+        val y = low + (belt(z) - 0.009f - low) * v
+        return V3(side * (bodyX(z, y) - 0.064f - 0.024f * sin(v * PI.toFloat())), y, z)
+      }
+      val eye = V3(0f, 1.1f, 0f)
+      for (strip in 0..2) {
+        val edges = listOf(0f, 0.14f, 0.32f, 1f)
+        val material = if (strip == 1) Surface.GlossBlack else Surface.Trim
+        m.sheet(24, 3, material, facing = eye) { u, v ->
+          upper(-0.747f + 1.33f * u, edges[strip] + (edges[strip + 1] - edges[strip]) * v)
         }
+      }
+      m.tube(32, 0.004f, Surface.Metal, 5) { upper(-0.747f + 1.33f * it, 0.14f) }
+      for (i in 0..39) m.tube(1, 0.0028f, Surface.Acoustic, 4) {
+        upper(-0.74f + 1.31f * (i + it * 0.72f) / 40, 0.77f) + V3(-side * 0.0015f, 0f, 0f)
+      }
+      // A moulded pocket curls in from the lower card and returns at either end.
+      m.sheet(28, 8, Surface.SeatFrame, facing = V3(0f, 0.9f, 0f)) { u, v ->
+        val z = -0.41f + 0.93f * u
+        val bulge = sin(PI.toFloat() * u).coerceAtLeast(0f)
+        val y = 0.37f + (0.09f + 0.06f * u) * sin(v * PI.toFloat() * 0.78f)
+        val depth = bulge * (0.064f * sin(v * PI.toFloat()) + 0.019f * v)
+        V3(side * (bodyX(z, y) - 0.062f - depth), y, z)
+      }
+      m.sheet(28, 2, Surface.Rubber, facing = V3(0f, 1.2f, 0f)) { u, v ->
+        val z = -0.41f + 0.93f * u
+        val y = 0.37f + (0.09f + 0.06f * u) * sin(PI.toFloat() * 0.78f) - 0.018f * v
+        val lip = 0.019f * sin(PI.toFloat() * u)
+        V3(side * (bodyX(z, y) - 0.062f - lip * (1 - v)), y, z)
+      }
+      fun rise(z: Float) = 0.16f * ease(0.18f, 0.55f, z)
+      // Keep a level landing for the tub, with a soft return to the narrow elbow rest.
+      fun inner(z: Float): Float {
+        val landing = if (side > 0) 1 - ease(0.080f, 0.21f, abs(z + 0.28f)) else 0f
+        return 0.784f - 0.155f * landing
+      }
+      val bends = listOf(-0.475f, -0.36f, -0.20f, -0.055f, 0.18f, 0.55f)
+      fun rest(z: Float, ring: Float): V3 {
+        val a = ring * TURN
+        val c = cos(a)
+        val h = sin(a)
+        val left = inner(z)
+        val across = 0.5f + 0.5f * sign(c) * abs(c).pow(0.34f)
+        val level = 0.620f + rise(z)
+        // The top quarter is flat across the tub's full foot.
+        val y = level - 0.030f + 0.030f * (sign(h) * abs(h).pow(0.34f) / 0.71f).coerceIn(-1f, 1f)
+        return V3(side * (left + (0.892f - left) * across), y, z)
+      }
+      for ((from, to) in bends.zipWithNext()) {
+        m.sheet(16, 8, Surface.Trim, around = V3(side * 0.84f, 0.59f, from)) { u, v ->
+          rest(from + (to - from) * v, u)
+        }
+      }
+      for (z in listOf(bends.first(), bends.last())) {
+        val centre = V3(side * (inner(z) + 0.892f) / 2, 0.590f + rise(z), z)
+        m.sheet(16, 1, Surface.Trim, facing = centre + V3(0f, 0f, sign(z))) { u, v ->
+          centre + (rest(z, u) - centre) * v
+        }
+      }
+      m.tube(28, 0.004f, Surface.Acoustic, 5) {
+        val z = -0.44f + 0.95f * it
+        V3(side * inner(z), 0.596f + rise(z), z)
+      }
+      m.pillow(V3(side * 0.835f, 0.801f, 0.49f), V3(0.057f, 0.048f, 0.093f), 0.032f, Surface.Mask, 2)
+      m.tube(12, 0.010f, Surface.Metal, 8) {
+        V3(side * (0.790f - 0.023f * sin(PI.toFloat() * it)), 0.79f + 0.021f * it, 0.43f + 0.12f * it)
+      }
+      m.pillow(V3(side * 0.824f, 0.620f, 0.095f), V3(0.041f, 0.009f, 0.081f), 0.008f, Surface.GlossBlack, 2)
+      for (i in 0 until (if (side > 0f) 4 else 1)) {
+        m.pillow(V3(side * (0.807f + i % 2 * 0.033f), 0.630f, 0.058f + i / 2 * 0.061f),
+            V3(0.013f, 0.007f, 0.021f), 0.005f, Surface.SeatFrame, 1)
       }
     }
   }
@@ -441,7 +691,7 @@ private class Ute(detail: Float, private val inside: Boolean) {
 
   private fun dash() {
     m.sheet(48, 44, Surface.Trim, facing = V3(0f, 0.9f, -0.3f)) { u, v ->
-      val x = (u * 2 - 1) * 0.80f
+      val x = (u * 2 - 1) * 0.87f
       val along = v * (dashProfile.size - 1)
       val i = along.toInt().coerceAtMost(dashProfile.size - 2)
       val f = along - i
@@ -451,43 +701,69 @@ private class Ute(detail: Float, private val inside: Boolean) {
       val wrap = 0.05f * ease(0.6f, 0.8f, abs(x))
       V3(x, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f - wrap)
     }
-    // The passenger's side: a suede band with a bright strip under it and the badge on it.
-    val face = Plate(V3(-0.41f, 0.87f, 0.58f), V3(1f, 0f, 0f), V3(0f, 1f, 0f))
-    box(face, 0f, 0f, 0.004f, V3(0.25f, 0.068f, 0.006f), 0.006f, Surface.Suede)
-    m.tube(24, 0.0045f, Surface.Metal, 5) {
-      val x = -0.70f + 0.62f * it
-      V3(x, 0.792f + 0.012f * ease(-0.2f, -0.08f, x), 0.577f)
+    fun faceZ(x: Float) = 0.585f - 0.05f * ease(0.6f, 0.8f, abs(x))
+    fun band(x: Float) = 0.766f + 0.080f * ease(-0.22f, -0.78f, x)
+    fun fascia(t: Float, v: Float): V3 {
+      val x = -0.870f + 0.746f * t
+      val turn = ease(-0.33f, -0.124f, x)
+      val y = band(x) - 0.129f * turn
+      return V3(x - 0.018f * turn * v, y + (0.050f - 0.034f * turn) * v,
+          faceZ(x) - 0.012f - 0.103f * turn - 0.006f * sin(PI.toFloat() * v))
     }
-    strokes(face, -0.1f, 0.03f, 0.03f, 0.012f, SSV, 0.0022f, Surface.Metal)
-    // The vents at the ends.
+    m.sheet(40, 5, Surface.GlossBlack, facing = V3(0f, 0.9f, -1f)) { u, v -> fascia(u, v) }
+    for (edge in floatArrayOf(0f, 1f)) {
+      m.tube(40, 0.0045f, Surface.Metal, 5) { fascia(it, edge) }
+      m.sheet(40, 1, Surface.Trim, facing = V3(0f, edge + 0.3f, -1f)) { u, v ->
+        fascia(u, edge) + V3(0f, 0f, 0.14f * v)
+      }
+    }
+    m.tube(24, 0.004f, Surface.Rubber, 5) {
+      val x = -0.74f + 0.47f * it
+      V3(x, 0.747f + 0.015f * (1 - it), faceZ(x) - 0.0015f)
+    }
     for (side in floatArrayOf(-1f, 1f)) {
-      val vent = Plate(V3(side * 0.66f, 0.895f, 0.60f), V3(1f, 0f, side * 0.35f).normalized(), V3(0f, 1f, 0f))
-      box(vent, 0f, 0f, 0f, V3(0.05f, 0.032f, 0.01f), 0.01f, Surface.Rubber)
-      loop(vent, 0f, 0f, 0.052f, 0.034f, 0.012f, 0.004f, Surface.Metal, round = 0.35f)
+      val x = side * 0.723f
+      m.pillow(V3(x, 0.911f, 0f), V3(0.052f, 0.034f, 0.018f), 0.009f, Surface.Mask, 2,
+          Triple(5, 0, 0)) { it + V3(0f, 0f, faceZ(it.x)) }
+      for (i in -1..1) m.tube(10, 0.0045f, Surface.SeatFrame, 6) {
+        val at = x + 0.090f * (it - 0.5f)
+        V3(at, 0.911f + 0.015f * i, faceZ(at) - 0.020f)
+      }
     }
   }
 
   private fun cluster() {
-    // Facing the driver's eyes, under a hood, seen over the wheel.
-    // Low enough to be seen through the top of the wheel, the hood above and behind it.
-    val face = tilted(V3(0.37f, 0.945f, 0.555f), 0.19f)
-    m.pillow(V3(0.37f, 1.062f, 0.60f), V3(0.235f, 0.026f, 0.05f), 0.022f, Surface.Trim, 2)
-    // The housing, standing out from the dash.
-    m.pillow(V3(0.37f, 0.955f, 0.585f), V3(0.235f, 0.095f, 0.03f), 0.025f, Surface.Trim, 2)
-    box(face, 0f, -0.005f, -0.012f, V3(0.22f, 0.07f, 0.012f), 0.01f, Surface.GlossBlack)
-    for ((x, needle) in listOf(-0.105f to 0.62f, 0.105f to 0.66f)) {
-      disc(face, x, 0f, 0.062f, 0.002f, Surface.GlossBlack)
-      loop(face, x, 0f, 0.062f, 0.062f, 0.004f, 0.0045f, Surface.BlueLight, glow = 0.7f)
-      // The red scale, round three quarters of the dial, and the needle at rest.
-      loop(face, x, 0f, 0.047f, 0.047f, 0.004f, 0.0025f, Surface.RedLight, glow = 0.8f, sweep = 0.75f, start = -0.375f)
-      m.tube(4, 0.002f, Surface.RedLight, 4, 0.9f) {
-        val a = needle * TURN
-        face.at(x + cos(a) * 0.045f * it, sin(a) * 0.045f * it, 0.006f)
+    val face = tilted(V3(0.37f, 0.943f, 0.518f), 0.19f)
+    box(face, 0f, 0f, -0.058f, V3(0.206f, 0.084f, 0.072f), 0.032f, Surface.Trim)
+    m.pillow(V3(0.37f, 1.048f, 0.584f), V3(0.21f, 0.022f, 0.074f), 0.021f, Surface.Trim, 2,
+        Triple(8, 0, 0)) { it + V3(0f, -0.42f * (it.x - 0.37f).pow(2), 0f) }
+    for (side in floatArrayOf(-1f, 1f)) {
+      val x = side * 0.099f
+      disc(face, x, 0f, 0.067f, 0.016f, Surface.Mask)
+      m.sheet(40, 2, Surface.SeatFrame, facing = face.at(x, 0f, 1f)) { u, v ->
+        val r = 0.063f + 0.007f * v
+        face.at(x + r * cos(TURN * u), r * sin(TURN * u), 0.016f + 0.018f * v)
       }
-      m.ball(face.at(x, 0f, 0.006f), V3(0.006f, 0.006f, 0.006f), Surface.Metal, 4)
+      m.sheet(40, 1, Surface.Trim, facing = face.at(x, 0f, 1f)) { u, v ->
+        val r = 0.070f + 0.008f * v
+        face.at(x + r * cos(TURN * u), r * sin(TURN * u), 0.034f - 0.042f * v)
+      }
+      loop(face, x, 0f, 0.070f, 0.070f, 0.034f, 0.003f, Surface.Trim)
+      for (i in 0..28) {
+        val a = TURN * (0.625f - 0.75f * i / 28)
+        val ink = if (i >= 23) Surface.RedLight else Surface.PlateWhite
+        m.sheet(2, 1, ink, facing = face.at(x, 0f, 1f), glow = 0.09f) { u, v ->
+          val r = 0.058f - v * (if (i % 4 == 0) 0.012f else 0.006f)
+          val off = (u - 0.5f) * 0.003f
+          face.at(x + r * cos(a) - off * sin(a), r * sin(a) + off * cos(a), 0.016f + 0.005f * sin(u * PI.toFloat()))
+        }
+      }
+      m.tube(4, 0.003f, Surface.PaintRed, 5) { face.at(x - 0.037f * it, -0.031f * it, 0.018f) }
+      m.ball(face.at(x, 0f, 0.019f), V3(0.007f, 0.007f, 0.007f), Surface.Trim, 4)
     }
-    box(face, 0f, 0f, 0.004f, V3(0.022f, 0.03f, 0.002f), 0.002f, Surface.RedLight, glow = 0.45f)
-    box(face, 0f, -0.01f, 0.007f, V3(0.007f, 0.009f, 0.001f), 0.001f, Surface.PlateWhite, glow = 0.6f)
+    box(face, 0f, 0f, 0.012f, V3(0.026f, 0.034f, 0.008f), 0.004f, Surface.Glass)
+    for (i in 0..2) box(face, 0f, 0.014f - i * 0.012f, 0.020f,
+        V3(if (i == 1) 0.008f else 0.017f, 0.002f, 0.005f), 0.002f, Surface.Canvas)
   }
 
   private fun wheel() {
@@ -498,13 +774,25 @@ private class Ute(detail: Float, private val inside: Boolean) {
       w.at(cos(a) * 0.185f, max(sin(a) * 0.185f, -0.158f), 0f)
     }
     for (side in floatArrayOf(-1f, 1f)) {
-      box(w, side * 0.115f, -0.012f, 0.004f, V3(0.065f, 0.026f, 0.014f), 0.012f, Surface.Trim)
+      m.pillow(V3(side * 0.118f, -0.009f, 0.004f), V3(0.067f, 0.031f, 0.014f), 0.013f, Surface.Trim, 2) {
+        w.at(it.x, it.y + 0.16f * (abs(it.x) - 0.115f), it.z)
+      }
       box(w, side * 0.105f, -0.004f, 0.019f, V3(0.032f, 0.017f, 0.004f), 0.004f, Surface.GlossBlack)
-      for (i in 0 until 3) m.ball(w.at(side * (0.09f + i * 0.015f), -0.004f, 0.024f), V3(0.0045f, 0.0045f, 0.0045f), Surface.Metal, 3)
-      m.tube(6, 0.0035f, Surface.Metal, 5) { w.at(side * (0.06f + 0.115f * it), -0.04f + 0.01f * it, 0.012f) }
+      for (i in 0..2) {
+        m.pillow(V3(side * (0.088f + 0.017f * i), -0.004f, 0.023f),
+            V3(0.006f, 0.009f, 0.005f), 0.004f, Surface.SeatFrame, 1, warp = w.warp)
+      }
+      m.tube(10, 0.0045f, Surface.Metal, 5) {
+        val x = 0.062f + 0.112f * it
+        w.at(side * x, -0.034f + 0.16f * (x - 0.115f), 0.016f)
+      }
     }
-    box(w, 0f, -0.11f, 0.004f, V3(0.032f, 0.05f, 0.014f), 0.012f, Surface.Trim)
-    box(w, 0f, -0.012f, 0.012f, V3(0.088f, 0.07f, 0.03f), 0.03f, Surface.Trim)
+    m.pillow(V3(0f, -0.112f, 0.004f), V3(0.042f, 0.051f, 0.014f), 0.013f, Surface.Trim, 2) {
+      w.at(it.x * (1.2f + 3f * it.y), it.y, it.z)
+    }
+    m.pillow(V3(0f, -0.012f, 0.012f), V3(0.086f, 0.078f, 0.03f), 0.029f, Surface.Trim, 3) {
+      w.at(it.x * (0.94f + it.y), it.y, it.z)
+    }
     // The badge: a lion with a stone, in a bright ring.
     disc(w, 0f, 0f, 0.031f, 0.043f, Surface.GlossBlack)
     loop(w, 0f, 0f, 0.031f, 0.031f, 0.044f, 0.0035f, Surface.Metal)
@@ -515,69 +803,212 @@ private class Ute(detail: Float, private val inside: Boolean) {
   }
 
   private fun stack() {
-    // The screen with the vents either side, in a bright frame, leaning back a little.
-    val s = tilted(V3(0f, 0.855f, 0.585f), -0.24f)
-    box(s, 0f, -0.01f, 0f, V3(0.215f, 0.12f, 0.014f), 0.012f, Surface.GlossBlack)
-    loop(s, 0f, -0.01f, 0.222f, 0.126f, 0.012f, 0.007f, Surface.Metal, round = 0.3f)
-    box(s, 0f, 0.008f, 0.016f, V3(0.098f, 0.064f, 0.003f), 0.003f, Surface.RedLight, glow = 0.08f)
-    box(s, 0f, 0.064f, 0.0195f, V3(0.096f, 0.006f, 0.0008f), 0.0008f, Surface.PlateWhite, glow = 0.3f)
-    val icons = listOf(Surface.PlateWhite, Surface.BlueLight, Surface.RedLight, Surface.RedLight)
-    for (row in 0 until 2) for (column in 0 until 4) {
-      val x = -0.066f + column * 0.044f
-      val y = 0.026f - row * 0.042f
-      box(s, x, y, 0.0195f, V3(0.016f, 0.015f, 0.001f), 0.002f, Surface.RedLight, glow = 0.55f)
-      box(s, x, y + 0.002f, 0.021f, V3(0.009f, 0.008f, 0.0008f), 0.002f, icons[(row + column) % 4], glow = 0.5f)
+    val s = tilted(V3(-0.035f, 0.846f, 0.531f), 0.19f)
+    box(s, 0f, 0f, -0.046f, V3(0.191f, 0.119f, 0.065f), 0.018f, Surface.SeatFrame)
+    loop(s, 0f, 0f, 0.181f, 0.109f, 0.018f, 0.005f, Surface.Metal, round = 0.34f)
+    // Each scan line changes material at the symbol edge, all on one plane.
+    val symbols = listOf(
+        listOf("00100", "01110", "11111", "01010", "01110"),
+        listOf("00011", "01111", "01001", "11011", "11011"),
+        listOf("01110", "10001", "10101", "10010", "01101"),
+        listOf("00100", "01110", "10101", "00100", "00100"))
+    fun pixels(left: Float, right: Float, low: Float, high: Float, ink: Surface) {
+      m.sheet(1, 1, ink, facing = s.at(0f, 0f, 1f), glow = 0.24f) { u, v ->
+        s.at(left + (right - left) * u, low + (high - low) * v, 0.036f)
+      }
+    }
+    val red = Surface.Curtain
+    pixels(-0.09f, 0.09f, 0.055f, 0.062f, Surface.PaintBlue)
+    for (column in symbols.indices) {
+      val left = -0.09f + column * 0.045f
+      val high = 0.016f
+      val pitch = 0.0034f
+      pixels(left, left + 0.045f, high, 0.055f, red)
+      pixels(left, left + 0.045f, -0.050f, high - 5 * pitch, red)
+      for ((row, bits) in symbols[column].withIndex()) {
+        val top = high - row * pitch
+        val start = left + (0.045f - 5 * pitch) / 2
+        var from = left
+        var ink = red
+        for (i in 0..bits.length) {
+          val next = if (i < bits.length && bits[i] == '1') Surface.PlateWhite else red
+          if (next != ink) {
+            val to = start + i * pitch
+            pixels(from, to, top - pitch, top, ink)
+            from = to
+            ink = next
+          }
+        }
+        pixels(from, left + 0.045f, top - pitch, top, red)
+      }
+    }
+    // Four shoulders meet the display at its perimeter.
+    for (edge in 0..3) m.sheet(1, 1, Surface.Glass, facing = s.at(0f, 0f, 1f)) { u, v ->
+      val along = 2 * u - 1
+      val x = if (edge < 2) along else if (edge == 2) -1f else 1f
+      val y = if (edge >= 2) along else if (edge == 0) -1f else 1f
+      s.at(x * (0.09f + 0.007f * v), 0.006f + y * (0.056f + 0.007f * v), 0.036f - 0.019f * v)
     }
     for (side in floatArrayOf(-1f, 1f)) {
-      box(s, side * 0.158f, 0f, 0.015f, V3(0.036f, 0.07f, 0.004f), 0.006f, Surface.Rubber)
-      loop(s, side * 0.158f, 0f, 0.038f, 0.072f, 0.019f, 0.0035f, Surface.Metal, round = 0.35f)
-      m.ball(s.at(side * 0.07f, -0.088f, 0.02f), V3(0.012f, 0.012f, 0.012f), Surface.Metal, 5)
+      val x = side * 0.139f
+      box(s, x, 0f, 0.018f, V3(0.026f, 0.069f, 0.008f), 0.008f, Surface.Mask)
+      for (i in -2..2) box(s, x, i * 0.021f, 0.026f, V3(0.023f, 0.003f, 0.006f), 0.003f, Surface.Trim)
+      m.ball(s.at(side * 0.074f, -0.080f, 0.022f), V3(0.012f, 0.012f, 0.015f), Surface.Metal, 5)
     }
     // The climate controls below: two knobs with blue read-outs and a red button between.
-    val c = tilted(V3(0f, 0.665f, 0.6f), -0.5f)
-    box(c, 0f, 0f, 0f, V3(0.13f, 0.042f, 0.012f), 0.01f, Surface.GlossBlack)
+    val c = tilted(V3(0f, 0.676f, 0.513f), 0.22f)
+    box(c, 0f, 0f, 0f, V3(0.13f, 0.059f, 0.024f), 0.01f, Surface.GlossBlack)
     for (side in floatArrayOf(-1f, 1f)) {
-      loop(c, side * 0.085f, 0f, 0.025f, 0.025f, 0.016f, 0.005f, Surface.Metal)
-      disc(c, side * 0.085f, 0f, 0.019f, 0.018f, Surface.BlueLight, glow = 0.45f)
-      box(c, side * 0.04f, 0f, 0.013f, V3(0.014f, 0.01f, 0.003f), 0.003f, Surface.Metal)
+      box(c, side * 0.085f, 0f, 0.023f, V3(0.025f, 0.025f, 0.012f), 0.012f, Surface.Trim)
+      loop(c, side * 0.085f, 0f, 0.025f, 0.025f, 0.035f, 0.005f, Surface.Metal)
+      disc(c, side * 0.085f, 0f, 0.019f, 0.036f, Surface.SeatBlue, glow = 0.18f)
+      box(c, side * 0.04f, 0f, 0.025f, V3(0.014f, 0.01f, 0.003f), 0.003f, Surface.Metal)
     }
-    m.ball(c.at(0f, 0f, 0.016f), V3(0.011f, 0.011f, 0.011f), Surface.RedLight, 5, glow = 0.5f)
+    m.ball(c.at(0f, 0f, 0.027f), V3(0.011f, 0.011f, 0.011f), Surface.RedLight, 5, glow = 0.5f)
   }
 
   private fun console() {
-    m.pillow(V3(0f, 0.47f, 0.60f), V3(0.13f, 0.17f, 0.06f), 0.04f, Surface.Trim, 2)
-    m.pillow(V3(0f, 0.44f, 0.10f), V3(0.115f, 0.14f, 0.47f), 0.05f, Surface.Trim, 2)
-    // Bright rails down each side, round the gear lever and up to the climate controls.
-    for (side in floatArrayOf(-1f, 1f)) {
-      m.tube(24, 0.005f, Surface.Metal, 5) {
-        val z = -0.05f + 0.68f * it
-        V3(side * 0.105f, 0.585f + 0.13f * ease(0.5f, 0.63f, z), z - 0.03f * ease(0.55f, 0.63f, z))
+    fun height(z: Float) = 0.570f + 0.145f * ease(0.38f, 0.54f, z)
+    fun width(z: Float) = 0.126f + 0.025f * ease(0.38f, 0.54f, z)
+    val facing = V3(0f, 1.3f, -0.28f)
+    val stations = listOf(-0.52f, -0.105f, 0.075f, 0.38f, 0.54f, 0.64f)
+    for ((from, to) in stations.zipWithNext()) {
+      fun along(t: Float) = from + (to - from) * t
+      for (side in floatArrayOf(-1f, 1f)) {
+        m.sheet(16, 3, Surface.Trim, facing = V3(side, 0.6f, 0f)) { u, v ->
+          val z = along(u)
+          V3(side * width(z), 0.295f + (height(z) - 0.295f) * v, z)
+        }
+      }
+      // The cup insert fills this opening down to its moulded floor.
+      if (from != -0.105f) m.sheet(16, 4, Surface.GlossBlack, facing = facing) { u, v ->
+        val z = along(u)
+        V3((2 * v - 1) * width(z), height(z), z)
       }
     }
-    m.pillow(V3(0f, 0.583f, 0.30f), V3(0.075f, 0.004f, 0.12f), 0.004f, Surface.GlossBlack, 1)
-    m.vase(V3(0f, 0.585f, 0.30f), listOf(0.05f to 0f, 0.042f to 0.03f, 0.03f to 0.07f, 0.018f to 0.1f, 0.012f to 0.12f), Surface.Rubber, 12)
-    m.ball(V3(0f, 0.735f, 0.30f), V3(0.021f, 0.032f, 0.021f), Surface.Metal, 7)
-    // Two cup holders in a bright figure of eight.
-    val top = Plate(V3(0f, 0.585f, -0.02f), V3(1f, 0f, 0f), V3(0f, 0f, 1f))
-    for (side in floatArrayOf(-1f, 1f)) {
-      disc(top, side * 0.048f, 0f, 0.04f, -0.002f, Surface.GlossBlack)
-      loop(top, side * 0.048f, 0f, 0.043f, 0.043f, 0.002f, 0.004f, Surface.Metal)
+    m.wall(V3(-0.126f, 0.295f, -0.52f), V3(0.252f, 0f, 0f), V3(0f, 0.275f, 0f),
+        Surface.Trim, V3(0f, 0.6f, -1f))
+    val cupZ = -0.015f
+    fun lip(t: Float): V3 {
+      val phase = (t - kotlin.math.floor(t)) * 4
+      val quadrant = phase.toInt().coerceAtMost(3)
+      val part = phase - quadrant
+      val q = if (quadrant % 2 == 0) part else 1 - part
+      val r = 0.056f
+      val offset = 0.051f
+      val fillet = offset * sqrt(2f) - r
+      val arc = 0.84f
+      val x: Float
+      val z: Float
+      if (q <= arc) {
+        val angle = 0.375f * TURN * q / arc
+        x = offset + r * cos(angle)
+        z = r * sin(angle)
+      } else {
+        val angle = TURN * (-0.125f - 0.125f * (q - arc) / (1 - arc))
+        x = fillet * cos(angle)
+        z = offset + fillet * sin(angle)
+      }
+      return V3(if (quadrant == 1 || quadrant == 2) -x else x, 0.570f,
+          cupZ + if (quadrant >= 2) -z else z)
     }
-    m.pillow(V3(0f, 0.64f, -0.32f), V3(0.11f, 0.05f, 0.17f), 0.04f, Surface.Trim, 2)
+    for (octant in 0..7) m.sheet(10, 1, Surface.GlossBlack, facing = facing) { t, v ->
+      val u = (octant + t) / 8
+      val edge = lip(u)
+      // Eight straight half-edges put a vertex at each corner of the opening.
+      val a = cos(TURN * u)
+      val b = sin(TURN * u)
+      val scale = max(abs(a), abs(b))
+      val outer = V3(0.126f * a / scale, 0.570f, cupZ + 0.090f * b / scale)
+      edge + (outer - edge) * v
+    }
+    val bottom = V3(0f, 0.472f, cupZ)
+    for (octant in 0..7) m.sheet(10, 2, Surface.Trim, facing = facing) { t, v ->
+      val u = (octant + t) / 8
+      val edge = lip(u)
+      val foot = V3(edge.x * 0.88f, bottom.y, cupZ + (edge.z - cupZ) * 0.83f)
+      edge + (foot - edge) * v
+    }
+    for (octant in 0..7) m.sheet(10, 1, Surface.Rubber, facing = facing) { t, v ->
+      val u = (octant + t) / 8
+      val edge = lip(u)
+      bottom + V3(edge.x * 0.88f, 0f, (edge.z - cupZ) * 0.83f) * v
+    }
+    for (octant in 0..7) m.tube(10, 0.0045f, Surface.Metal, 6) {
+      lip((octant + it) / 8) + V3(0f, 0.0015f, 0f)
+    }
+    for (side in floatArrayOf(-1f, 1f)) {
+      m.tube(32, 0.006f, Surface.Metal, 6) {
+        val z = 0.080f + 0.452f * it
+        V3(side * (width(z) - 0.004f), height(z) + 0.002f, z)
+      }
+    }
+    m.pillow(V3(0f, 0.571f, 0.275f), V3(0.083f, 0.009f, 0.10f), 0.008f, Surface.GlossBlack, 2)
+    val gate = Plate(V3(0f, 0.579f, 0.275f), V3(1f, 0f, 0f), V3(0f, 0f, 1f))
+    loop(gate, 0f, 0f, 0.078f, 0.095f, 0.001f, 0.0045f, Surface.Metal, round = 0.30f)
+    m.vase(V3(0f, 0.577f, 0.27f), listOf(0.055f to 0f, 0.048f to 0.019f, 0.034f to 0.050f,
+        0.027f to 0.056f, 0.021f to 0.081f, 0.015f to 0.096f), Surface.Trim, 16)
+    m.lathe(V3(0f, 0.668f, 0.27f), listOf(0.016f to 0f, 0.016f to 0.036f), Surface.Metal, 16)
+    val grip = V3(0f, 0.714f, 0.27f)
+    for (part in 0..1) {
+      val cover = if (part == 0) Surface.Metal else Surface.Trim
+      m.sheet(24, 5, cover, around = grip) { u, v ->
+        val a = u * TURN
+        val seam = 1.32f - 0.63f * sin(a)
+        val b = if (part == 0) seam * v else seam + (PI.toFloat() - seam) * v
+        grip + V3(0.027f * cos(a) * sin(b), 0.033f * cos(b), 0.033f * sin(a) * sin(b))
+      }
+    }
+    // The bowl footprint is x -0.08..0.16, z -0.40..-0.16.
+    m.pillow(V3(0.026f, 0.576f, -0.308f), V3(0.155f, 0.044f, 0.198f), 0.017f, Surface.Trim, 3)
   }
 
-  /** A sports seat with bolsters and a suede middle, for a person sitting at [x]. */
   private fun seat(x: Float) {
     val lean: (V3) -> V3 = { V3(it.x, it.y, it.z - (it.y - 0.58f) * 0.26f) }
     m.pillow(V3(x, 0.38f, -0.12f), V3(0.2f, 0.06f, 0.22f), 0.03f, Surface.Rubber, 1)
-    m.pillow(V3(x, 0.50f, -0.12f), V3(0.25f, 0.06f, 0.27f), 0.05f, Surface.Trim, 2)
-    m.pillow(V3(x, 0.564f, -0.12f), V3(0.13f, 0.008f, 0.22f), 0.006f, Surface.Suede, 2)
-    m.pillow(V3(x, 0.88f, -0.44f), V3(0.24f, 0.30f, 0.07f), 0.05f, Surface.Trim, 2, warp = lean)
-    m.pillow(V3(x, 0.88f, -0.368f), V3(0.12f, 0.26f, 0.006f), 0.005f, Surface.Suede, 2, warp = lean)
+    // One closed skin per pad. All upholstery cuts use the same cross-section.
+    for (back in listOf(false, true)) {
+      val half = if (back) 0.249f else 0.255f
+      val cuts = listOf(-half, -0.165f, -0.039f, -0.024f, 0.024f, 0.039f, 0.165f, half)
+      val thickness = if (back) 0.118f else 0.14f
+      fun pad(dx: Float, t: Float, depth: Float = 0f): V3 {
+        val shoulder = ease(0.15f, 0.203f, abs(dx)) - ease(0.212f, half, abs(dx))
+        val end = ease(0.82f, 1f, t) + ease(0.14f, 0f, t)
+        val crown = (0.044f * shoulder * (1f - 0.34f * end) - 0.017f * end) * (1 - depth / thickness)
+        return if (back) lean(V3(x + dx, 0.575f + 0.605f * t, -0.363f + crown - depth))
+        else V3(x + dx, 0.565f + crown - depth, -0.392f + 0.548f * t)
+      }
+      for (i in 0 until cuts.lastIndex) {
+        val cover = when (i) {
+          0, 6 -> Surface.Trim
+          2, 4 -> Surface.Acoustic
+          else -> Surface.Suede
+        }
+        fun across(u: Float) = cuts[i] + (cuts[i + 1] - cuts[i]) * u
+        val steps = if (cover == Surface.Trim) 8 else 1
+        m.sheet(steps, 8, cover, facing = V3(x, 1.5f, 1f)) { u, v -> pad(across(u), v) }
+        for (end in floatArrayOf(0f, 1f)) {
+          m.sheet(steps, 3, Surface.Trim, around = pad(0f, 0.5f, thickness / 2)) { u, v ->
+            val roll = (2 * end - 1) * 0.010f * sin(PI.toFloat() * v) * (1 - ease(0.21f, half, abs(across(u))))
+            pad(across(u), end, thickness * v) + if (back) V3(0f, roll, -0.26f * roll)
+                else V3(0f, 0f, roll)
+          }
+        }
+        m.sheet(1, 1, Surface.Trim, around = pad(0f, 0.5f)) { u, v -> pad(across(u), v, thickness) }
+      }
+      for (side in floatArrayOf(-1f, 1f)) {
+        m.sheet(8, 2, Surface.Trim, around = pad(0f, 0.5f)) { u, v -> pad(side * half, u, thickness * v) }
+        // Square-ended thread runs follow the insert right through the roll at either end.
+        for (i in 0..23) m.tube(1, 0.0028f, Surface.Flannel, 4) {
+          pad(side * 0.041f, (i + 0.12f + 0.72f * it) / 24, -0.0015f)
+        }
+      }
+    }
+    val buckle = x - sign(x) * 0.211f
+    m.pillow(V3(buckle, 0.586f, -0.093f), V3(0.019f, 0.036f, 0.026f), 0.009f, Surface.Rubber, 2)
+    m.pillow(V3(buckle, 0.622f, -0.093f), V3(0.014f, 0.006f, 0.020f), 0.005f, Surface.PaintRed, 1)
     m.pillow(V3(x, 1.30f, -0.40f), V3(0.13f, 0.085f, 0.055f), 0.04f, Surface.Trim, 2, warp = lean)
     for (side in floatArrayOf(-1f, 1f)) {
-      m.pillow(V3(x + side * 0.21f, 0.55f, -0.12f), V3(0.05f, 0.06f, 0.25f), 0.04f, Surface.Trim, 2)
-      m.pillow(V3(x + side * 0.205f, 0.86f, -0.41f), V3(0.05f, 0.26f, 0.08f), 0.04f, Surface.Trim, 2, warp = lean)
       m.tube(3, 0.006f, Surface.Metal, 5) { lean(V3(x + side * 0.06f, 1.17f + 0.06f * it, -0.42f)) }
     }
   }
@@ -587,7 +1018,7 @@ private class Ute(detail: Float, private val inside: Boolean) {
   private fun tray() {
     val liner = Surface.Rubber
     val inside = V3(0f, 0.9f, -1.6f)
-    m.wall(V3(-0.68f, 0.58f, -2.40f), V3(1.36f, 0f, 0f), V3(0f, 0f, 1.62f), liner, V3(0f, 9f, -1.6f), 0.2f)
+    m.wall(V3(-0.70f, 0.58f, -2.42f), V3(1.40f, 0f, 0f), V3(0f, 0f, 1.65f), liner, V3(0f, 9f, -1.6f), 0.2f)
     m.wall(V3(-0.70f, 0.58f, -0.78f), V3(1.40f, 0f, 0f), V3(0f, 0.52f, 0f), liner, inside, 0.2f)
     m.wall(V3(-0.70f, 0.58f, -2.41f), V3(1.40f, 0f, 0f), V3(0f, 0.545f, 0f), liner, inside, 0.2f)
     for (i in -5..5) { // Ribs in the floor.
@@ -601,9 +1032,15 @@ private class Ute(detail: Float, private val inside: Boolean) {
         V3(side * (outer + (0.68f - outer) * v), belt(z) + 0.012f * sin(v * PI.toFloat()), z)
       }
       m.tube(8, 0.012f, liner, 6) { V3(side * 0.69f, 1.140f, -2.40f + 1.5f * it) }
-      for (z in floatArrayOf(-2.1f, -1.55f, -1.0f)) { // Tie-down points.
+      for (z in floatArrayOf(-2.1f, -1.6f, -1.1f)) { // Tie-down points: a plate with a ring that hangs from it.
         m.pillow(V3(side * 0.685f, 1.04f, z), V3(0.008f, 0.03f, 0.035f), 0.007f, Surface.Metal, 1)
+        m.pillow(V3(side * 0.672f, 1.04f, z), V3(0.012f, 0.009f, 0.029f), 0.008f, Surface.Metal, 1)
+        m.tube(10, 0.005f, Surface.Metal, 6) {
+          val a = PI.toFloat() * it
+          V3(side * 0.663f, 1.04f - 0.046f * sin(a).coerceAtLeast(0f).pow(0.6f), z - 0.023f * cos(a))
+        }
       }
+      clippedCup(side, -1.1f) // Ahead of the snacks on the chair, which would hide it.
     }
     m.sheet(48, 3, paint, facing = V3(0f, 60f, TAIL)) { u, v ->
       val outer = skin(-1f, round(u), belt(TAIL))
@@ -611,10 +1048,31 @@ private class Ute(detail: Float, private val inside: Boolean) {
     }
   }
 
+  /** A cup holder hooked over the ring of the tie-down at [z], beside whoever sits in the tray, and resting on the wall. */
+  private fun clippedCup(side: Float, z: Float) {
+    val cup = V3(side * 0.6f, 0.962f, z)
+    m.hungCupHolder(cup, 18)
+    // A steel strap up the cup's back, bent over the bottom of the ring and down behind it.
+    m.pillow(V3(side * 0.6535f, 0.95f, z), V3(0.003f, 0.052f, 0.011f), 0.002f, Surface.Metal, 1)
+    m.pillow(V3(side * 0.6625f, 1.003f, z), V3(0.012f, 0.003f, 0.011f), 0.002f, Surface.Metal, 1)
+    m.pillow(V3(side * 0.6725f, 0.991f, z), V3(0.002f, 0.013f, 0.011f), 0.0015f, Surface.Metal, 1)
+    // The band that holds the cup to it, and a rubber foot that keeps it upright against the wall.
+    m.lathe(cup, listOf(0.0475f to -0.047f, 0.0525f to -0.046f, 0.0545f to -0.028f, 0.049f to -0.027f), Surface.Metal, 18)
+    m.pillow(V3(side * 0.668f, 0.905f, z), V3(0.024f, 0.012f, 0.016f), 0.006f, Surface.Rubber, 1)
+  }
+
   // ---- Front ----
 
   private fun front() {
     val dark = Surface.Rubber
+    m.sheet(48, 22, paint, around = centre) { u, v ->
+      val s = round(u)
+      skin(1f, s, SILL + (noseTop(s) - SILL) * v)
+    }
+    m.sheet(48, 1, Surface.Rubber, facing = V3(0f, -4f, 2f)) { u, v -> // Its underside.
+      val p = skin(1f, round(u), SILL)
+      V3(p.x, p.y, p.z + (NOSE - p.z) * v)
+    }
     /** A grille with slanted ends. [point] is how far its lower edge dips in the middle. */
     fun grille(low: Float, high: Float, half: (Float) -> Float, point: Float, bars: Int) {
       fun place(u: Float, v: Float): Pair<Float, Float> {
@@ -746,35 +1204,41 @@ private class Ute(detail: Float, private val inside: Boolean) {
   // ---- Back ----
 
   private fun rear() {
-    val dark = Surface.Rubber
     for (side in floatArrayOf(-1f, 1f)) {
-      fun lamp(u: Float, low: Float, high: Float): (Float) -> Pair<Float, Float> = { v ->
-        side * (0.81f + 0.36f * u - 0.03f * v * u) to low + (high - low) * v
+      val bands = listOf(0f, 0.018f, 0.18f, 0.42f, 0.657f, 0.704f, 0.982f, 1f)
+      val across = listOf(0f, 0.018f, 0.14f, 0.88f, 0.982f, 1f)
+      fun lens(u: Float, v: Float, lift: Float): V3 {
+        val corner = (1 - ease(0f, 0.16f, minOf(v, 1 - v))) * 0.027f
+        val s = 0.794f + corner + (0.433f - 2 * corner - 0.068f * v) * u
+        val y = 0.714f + 0.313f * v + 0.016f * u
+        return lifted(-1f, side * s, y, lift)
       }
-      patch(-1f, dark, 0.004f, columns = 16) { u, v -> lamp(u * 1.03f - 0.015f, 0.742f, 1.026f)(v) }
-      patch(-1f, Surface.PaintRed, 0.010f, 0.30f, 16, sunk = 0.9f) { u, v -> lamp(u, 0.872f, 1.015f)(v) }
-      patch(-1f, Surface.PaintCream, 0.010f, 0.02f, 16, sunk = 0.9f) { u, v -> lamp(u, 0.800f, 0.868f)(v) }
-      patch(-1f, Surface.PaintRed, 0.010f, 0.18f, 16, sunk = 0.9f) { u, v -> lamp(u, 0.752f, 0.796f)(v) }
-      for (i in 1..4) line(-1f, 0.0025f, Surface.Metal, 12) { lamp(it, 0.800f, 0.868f)(i / 5f) }
-      // Tailgate and bumper gaps.
-      line(-1f, 0.004f, dark, 16) { side * 0.785f to 0.57f + 0.55f * it }
-      // Twin exhausts in a cut-out.
-      patch(-1f, dark, 0.004f) { u, v ->
-        side * (0.50f + 0.30f * u) to 0.362f + (0.004f + 0.050f * sin(u.coerceIn(0f, 1f) * PI.toFloat()).coerceAtLeast(0f).pow(0.4f)) * v
+      for (i in 0 until bands.lastIndex) for (j in 0 until across.lastIndex) {
+        val surface = when {
+          i == 0 || i == bands.lastIndex - 1 || j == 0 || j == across.lastIndex - 1 -> Surface.Rubber
+          i == 2 && j in 1..2 -> Surface.Headlight
+          else -> Surface.PaintRed
+        }
+        val bar = i == 4 && j == 2
+        m.sheet(if (j == 2) span(20, 10) else span(4, 2), span(6, 2), surface, around = centre,
+            glow = if (bar) 0.10f else 0f) { a, b ->
+          val u = across[j] + (across[j + 1] - across[j]) * a
+          val v = bands[i] + (bands[i + 1] - bands[i]) * b
+          val bead = if (bar) 0.002f * sin(PI.toFloat() * b) * sin(PI.toFloat() * a) else 0f
+          lens(u, v, 0.013f + 0.006f * sin(v * PI.toFloat()) + bead)
+        }
+      }
+      for (edge in 0..3) m.sheet(32, 1, Surface.Rubber, around = centre) { t, v ->
+        lens(if (edge < 2) t else (edge - 2).toFloat(), if (edge >= 2) t else edge.toFloat(),
+            -0.010f + 0.023f * v + 0.006f * sin((if (edge >= 2) t else edge.toFloat()) * PI.toFloat()) * v)
       }
       for (x in floatArrayOf(0.495f, 0.605f)) pipe(V3(side * x, 0.345f, tailZ(x, 0.37f)))
     }
-    line(-1f, 0.005f, dark, 40) { (it * 2 - 1) * 0.785f to 0.570f }
-    // The bar above the plate, and the recess below it.
-    for (side in floatArrayOf(-1f, 1f)) {
-      line(-1f, 0.005f, paint, 10) { side * (0.40f - 0.03f * it) to 0.900f - 0.215f * it }
-    }
-    line(-1f, 0.005f, paint, 20) { (it * 2 - 1) * 0.37f to 0.685f }
     m.pillow(
-        V3(0f, 0.918f, 0f), V3(0.40f, 0.022f, 0.022f), 0.02f, paint, 4, Triple(14, 0, 0)) {
+        V3(0f, 0.918f, 0f), V3(0.43f, 0.025f, 0.026f), 0.019f, paint, 2, Triple(14, 0, 0)) {
           V3(it.x, it.y - 0.05f * it.x * it.x, it.z + tailZ(it.x, 0.918f) - 0.012f)
         }
-    plate(V3(0f, 0.822f, tailZ(0f, 0.822f) - 0.010f), end = -1f)
+    plate(V3(0f, 0.790f, tailZ(0f, 0.790f) + 0.014f), end = -1f)
   }
 
   private fun pipe(at: V3) {
@@ -832,104 +1296,117 @@ private class Ute(detail: Float, private val inside: Boolean) {
   // ---- Sides ----
 
   private fun sideDetails(side: Float) {
-    // Chrome fender vent, leaning back, with a dark mesh centre.
-    fun vent(surface: Surface, half: Float, inset: Float, lift: Float) =
-        m.sheet(4, 14, surface, around = centre) { u, v ->
-          val t = inset + (1 - 2 * inset) * v
-          val y = 0.385f + 0.325f * t
-          val z = 1.035f + 0.115f * t + (u * 2 - 1) * half * (0.55f + 0.45f * t)
-          V3(side * (bodyX(z, y) + lift), y, z)
-        }
-    vent(Surface.Metal, 0.050f, 0f, 0.008f)
-    vent(Surface.Rubber, 0.030f, 0.07f, 0.011f)
-    m.tube(4, 0.006f, Surface.Metal, 5) {
-      val y = 0.600f + 0.004f * it
-      val z = 1.085f + 0.055f * it
-      V3(side * (bodyX(z, y) + 0.012f), y, z)
+    val ventRows = listOf(0f, 0.055f, 0.64f, 0.71f, 0.95f, 1f)
+    val ventCols = listOf(0f, 0.12f, 0.88f, 1f)
+    fun vent(u: Float, v: Float, lift: Float): V3 {
+      val y = 0.37f + 0.365f * v
+      val z = 1.034f + 0.113f * v + (2 * u - 1) * (0.039f + 0.022f * v)
+      return V3(side * (outerX(z, y) + lift), y, z)
+    }
+    for (i in 0 until ventRows.lastIndex) for (j in 0..2) {
+      val slot = j == 1 && (i == 1 || i == 3)
+      fun point(a: Float, b: Float, depth: Float) = vent(
+          ventCols[j] + (ventCols[j + 1] - ventCols[j]) * a,
+          ventRows[i] + (ventRows[i + 1] - ventRows[i]) * b, depth)
+      m.sheet(2, span(4), if (slot) Surface.Mask else Surface.Metal, around = centre) { a, b ->
+        point(a, b, if (slot) 0.013f else 0.024f)
+      }
+      if (slot) for (edge in 0..3) m.sheet(4, 1, Surface.SeatFrame, around = centre) { t, v ->
+        point(if (edge < 2) t else (edge - 2).toFloat(), if (edge >= 2) t else edge.toFloat(), 0.013f + 0.011f * v)
+      }
+    }
+    for (edge in 0..3) m.sheet(6, 1, Surface.SeatFrame, around = centre) { t, v ->
+      vent(if (edge < 2) t else (edge - 2).toFloat(), if (edge >= 2) t else edge.toFloat(), -0.008f + 0.032f * v)
     }
 
     // Door and fuel flap gaps.
-    seam(side, V3(0f, 0.31f, 0.96f), V3(0f, belt(0.94f), 0.94f))
-    seam(side, V3(0f, 0.31f, -0.17f), V3(0f, belt(-0.23f), -0.23f))
-    seam(side, V3(0f, 0.31f, -0.17f), V3(0f, 0.31f, 0.96f))
     seam(side, V3(0f, 0.690f, TAIL), V3(0f, 0.665f, REAR_AXLE - ARCH + 0.16f))
     if (side > 0) {
       m.tube(28, 0.003f, Surface.Rubber, 4) {
         val y = 0.925f + 0.085f * sin(it * TURN)
         val z = -1.69f + 0.085f * cos(it * TURN)
-        V3(side * bodyX(z, y), y, z)
+        V3(side * (outerX(z, y) + 0.003f), y, z)
       }
     }
     val grip = V3(0f, 0.890f, -0.04f)
-    m.ball(V3(side * (bodyX(grip.z, grip.y) - 0.012f), grip.y, grip.z), V3(0.016f, 0.035f, 0.075f), Surface.Rubber, 6)
-    m.tube(10, 0.013f, paint, 8) {
-      val z = grip.z - 0.11f + 0.22f * it
-      V3(side * (bodyX(z, grip.y) + 0.004f + 0.022f * sin(it * PI.toFloat()).coerceAtLeast(0f).pow(0.5f)), grip.y, z)
+    m.pillow(V3(side * (outerX(grip.z, grip.y) + 0.023f), grip.y, grip.z),
+        V3(0.012f, 0.014f, 0.105f), 0.010f, paint, 2) {
+      it + V3(-side * 0.021f * ease(0.062f, 0.10f, abs(it.z - grip.z)), 0f, 0f)
     }
 
-    // Side skirt: flares out of the body, then tucks under.
-    val skirt = listOf(0.325f to 0.001f, 0.312f to 0.014f, 0.270f to 0.024f, 0.215f to 0.028f, 0.195f to 0.018f, 0.190f to -0.06f)
-    m.sheet(40, 10, paint, facing = V3(side * 30f, -8f, 0.15f)) { u, v ->
-      val z = REAR_AXLE + ARCH + (FRONT_AXLE - REAR_AXLE - 2 * ARCH) * u
-      val place = v.coerceIn(0f, 1f) * (skirt.size - 1)
-      val i = place.toInt().coerceAtMost(skirt.size - 2)
-      val (y0, x0) = skirt[i]
-      val (y1, x1) = skirt[i + 1]
-      val y = y0 + (y1 - y0) * (place - i)
-      // Clear of the wheel arches, whose flare would kink the ends.
-      val level = z.coerceIn(REAR_AXLE + ARCH + 0.13f, FRONT_AXLE - ARCH - 0.13f)
-      V3(side * (bodyX(level, 0.325f) + x0 + (x1 - x0) * (place - i)), y - 0.02f * u * v, z)
-    }
-
-    // Mirror.
     val mirror = V3(side * 1.02f, 1.050f, 0.70f)
-    m.pillow(mirror, V3(0.105f, 0.072f, 0.070f), 0.06f, paint, 4, Triple(2, 1, 0)) {
-      it + V3(0f, 0f, -0.35f * (abs(it.x) - 0.92f).coerceAtLeast(0f))
+    fun mirrorPoint(u: Float, ring: Int): V3 {
+      val angle = u * TURN
+      fun corner(x: Float) = sign(x) * abs(x).coerceAtLeast(0f).pow(0.40f)
+      val width = when (ring) { 0 -> 0.071f; 3 -> 0.093f; else -> 0.105f }
+      val height = when (ring) { 0 -> 0.034f; 3 -> 0.047f; else -> 0.058f }
+      val x = width * corner(cos(angle))
+      val y = height * corner(sin(angle))
+      val z = when (ring) { 0 -> 0.071f; 1 -> 0.041f; 2 -> -0.068f; else -> -0.062f }
+      return mirror + V3(side * x, y - 0.10f * z, z - 0.18f * x)
     }
-    m.pillow(mirror + V3(0f, 0f, -0.066f), V3(0.088f, 0.052f, 0.012f), 0.01f, Surface.Glass, 2)
-    m.tube(3, 0.02f, Surface.Rubber, 6) { V3(side * (0.84f + 0.11f * it), 1.015f + 0.02f * it, 0.74f) }
+    for (ring in 0..2) m.sheet(32, 1, if (ring == 2) Surface.Trim else paint, around = mirror) { u, v ->
+      val a = mirrorPoint(u, ring)
+      a + (mirrorPoint(u, ring + 1) - a) * v
+    }
+    for (ring in listOf(0, 3)) {
+      val mid = (mirrorPoint(0f, ring) + mirrorPoint(0.5f, ring)) * 0.5f
+      m.sheet(32, 1, if (ring == 0) paint else Surface.Glass, around = mirror) { u, v ->
+        mid + (mirrorPoint(u, ring) - mid) * v
+      }
+    }
+    m.pillow(V3(side * 0.898f, 1.017f, 0.736f), V3(0.057f, 0.035f, 0.063f),
+        0.012f, Surface.GlossBlack, 1) {
+      it + V3(0f, 0.14f * (abs(it.x) - 0.898f), 0.35f * (it.y - 1.017f))
+    }
   }
 
   private fun wheel(side: Float, z: Float) {
     val at = V3(side * 0.80f, HUB, z)
     fun ring(u: Float, radius: Float, x: Float) =
         at + V3(side * x, radius * cos(u * TURN), radius * sin(u * TURN))
+    // Close the inner bead against the wheel well.
+    m.sheet(36, 1, Surface.Mask, facing = at - V3(side, 0f, 0f)) { u, v ->
+      ring(u, 0.251f * v, -0.118f)
+    }
     // Low-profile tyre with a square shoulder.
-    m.sheet(44, 12, Surface.Rubber, around = at) { u, v ->
+    m.sheet(36, 8, Surface.Rubber, around = at) { u, v ->
       val angle = v * PI.toFloat()
       val x = -cos(angle).let { sign(it) * abs(it).pow(0.45f) } * 0.118f
-      ring(u, 0.238f + 0.099f * sin(angle).coerceAtLeast(0f).pow(0.45f), x)
+      ring(u, 0.251f + 0.086f * sin(angle).coerceAtLeast(0f).pow(0.45f), x)
     }
-    m.sheet(36, 2, Surface.SeatFrame, facing = at) { u, v -> ring(u, 0.238f, 0.112f - 0.16f * v) }
-    m.sheet(36, 2, Surface.Mask, facing = at + V3(side * 9f, 0f, 0f)) { u, v -> ring(u, 0.24f * (1 - v), -0.02f) }
-    m.sheet(30, 2, Surface.Metal, facing = at + V3(side * 9f, 0f, 0f)) { u, v -> // Brake disc.
-      ring(u, 0.15f - 0.09f * v, 0.0f)
+    m.sheet(36, 1, Surface.GlossBlack, facing = at) { u, v -> ring(u, 0.245f, 0.116f - 0.136f * v) }
+    m.sheet(36, 1, Surface.Mask, facing = at + V3(side * 9f, 0f, 0f)) { u, v -> ring(u, 0.245f * (1 - v), -0.02f) }
+    m.sheet(24, 1, Surface.SeatFrame, facing = at + V3(side * 9f, 0f, 0f)) { u, v -> // Brake disc.
+      ring(u, 0.127f - 0.067f * v, 0.0f)
     }
-    m.tube(44, 0.008f, Surface.Metal, 6) { ring(it, 0.238f, 0.112f) }
+    m.sheet(36, 1, Surface.Metal, facing = at + V3(side * 9f, 0f, 0f)) { u, v ->
+      ring(u, 0.245f + 0.006f * v, 0.116f + 0.002f * v)
+    }
     // Five pairs of spokes: machined faces on dark sides.
     for (i in 0 until 5) for (twin in floatArrayOf(-1f, 1f)) {
       val turn = i * TURN / 5
-      fun blade(radius: Float) = 0.010f + 0.011f * ease(0.05f, 0.17f, radius) - 0.003f * ease(0.19f, 0.23f, radius)
+      fun blade(radius: Float) = 0.010f + 0.017f * ease(0.045f, 0.24f, radius)
       fun spoke(radius: Float, across: Float, x: Float): V3 {
-        val off = twin * (0.016f + 0.115f * (radius - 0.045f)) + across * blade(radius)
-        return at +
-            V3(side * x, radius * cos(turn) - off * sin(turn), radius * sin(turn) + off * cos(turn))
+        val off = twin * (0.016f + 0.16f * (radius - 0.045f)) + across * blade(radius)
+        val along = sqrt((radius * radius - off * off).coerceAtLeast(0f))
+        return at + V3(side * x, along * cos(turn) - off * sin(turn), along * sin(turn) + off * cos(turn))
       }
-      fun face(radius: Float) = 0.088f + 0.022f * ease(0.06f, 0.22f, radius)
+      fun face(radius: Float) = 0.083f + 0.12f * radius
       for (edge in floatArrayOf(-1f, 1f)) {
-        m.sheet(6, 1, Surface.SeatFrame, around = spoke(0.15f, 0f, 0.07f)) { u, v ->
-          val radius = 0.045f + 0.185f * u
+        m.sheet(3, 1, Surface.GlossBlack, around = spoke(0.15f, 0f, 0.07f)) { u, v ->
+          val radius = 0.032f + 0.213f * u
           spoke(radius, edge, face(radius) - 0.05f * v)
         }
       }
-      m.sheet(6, 3, Surface.Metal, facing = at + V3(side * 9f, 0f, 0f)) { u, v ->
-        val radius = 0.045f + 0.185f * u
+      m.sheet(3, 1, Surface.Metal, facing = at + V3(side * 9f, 0f, 0f)) { u, v ->
+        val radius = 0.032f + 0.213f * u
         val across = v * 2 - 1
-        spoke(radius, across, face(radius) + 0.003f * (1 - across * across))
+        spoke(radius, across, face(radius))
       }
     }
-    m.ball(at + V3(side * 0.085f, 0f, 0f), V3(0.016f, 0.045f, 0.045f), Surface.SeatFrame, 7)
-    m.ball(at + V3(side * 0.094f, 0f, 0f), V3(0.012f, 0.026f, 0.026f), Surface.Metal, 6)
+    m.ball(at + V3(side * 0.085f, 0f, 0f), V3(0.016f, 0.045f, 0.045f), Surface.SeatFrame, 5)
+    m.ball(at + V3(side * 0.094f, 0f, 0f), V3(0.012f, 0.026f, 0.026f), Surface.Metal, 5)
     for (i in 0 until 5) {
       val angle = (i + 0.5f) / 5
       m.ball(ring(angle, 0.058f, 0.083f), V3(0.012f, 0.009f, 0.009f), Surface.Metal, 4)
@@ -970,23 +1447,6 @@ private class Ute(detail: Float, private val inside: Boolean) {
         listOf(
             0.655f to 0.758f, 0.725f to 0.776f, 0.795f to 0.792f, 0.865f to 0.807f, 0.930f to 0.820f,
             0.990f to 0.831f, 1.045f to 0.840f, 1.095f to 0.845f, 1.130f to 0.830f)
-
-    /** The badge on the dash: three slanted letters, as strokes from the middle. */
-    val SSV: List<List<Pair<Float, Float>>> = run {
-      fun s(at: Float) =
-          List(17) {
-            // An S: round the top from the right, across the middle, round the bottom to the left.
-            val t = it / 16f
-            val a = t * 2 * PI.toFloat()
-            val top = t < 0.5f
-            val angle = if (top) 0.15f * PI.toFloat() + a * 1.7f else PI.toFloat() * 1.85f - (a - PI.toFloat()) * 1.7f
-            val cy = if (top) 0.25f else -0.25f
-            val x = 0.45f * cos(angle) * (if (top) 1f else -1f)
-            val y = cy + 0.25f * sin(angle)
-            at + x + (y + 0.5f) * 0.25f to y
-          }
-      listOf(s(-1.6f), s(-0.4f), listOf(0.35f to 0.5f, 0.75f to -0.5f, 1.35f to 0.5f))
-    }
 
     /** A lion holding a stone, in a box from -1 to 1. */
     val LION: List<List<Pair<Float, Float>>> =

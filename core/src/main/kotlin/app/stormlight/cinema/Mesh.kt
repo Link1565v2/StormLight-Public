@@ -192,6 +192,12 @@ enum class Surface {
   Regolith,
   /** Dark blue cells that turn sunlight into power. */
   Solar,
+  /** Dark bronze, worn bright where it catches the light. */
+  Bronze,
+  /** Polished stone, nearly black, with pale veins. */
+  Slate,
+  /** Deep green carpet woven with rows of shells. */
+  Scallop,
 }
 
 /**

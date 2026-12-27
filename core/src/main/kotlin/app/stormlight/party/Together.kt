@@ -8,6 +8,7 @@ import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
+import app.stormlight.cinema.Items
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.SnackModels
 import app.stormlight.cinema.Snacks
@@ -176,6 +177,7 @@ class Together(
   private val members = ConcurrentHashMap<Int, Person>()
   private val bodies = ConcurrentHashMap<Int, Drawn>()
   private val thrown = ConcurrentLinkedQueue<List<Thrown>>()
+  private val throwing = ThrowGate()
   val voices = VoiceMixer()
   private val gate = VoiceGate()
   @Volatile private var watch: Watch? = null
@@ -367,6 +369,7 @@ class Together(
     members.clear()
     bodies.clear()
     thrown.clear()
+    throwing.clear()
     voices.clear()
     watch = null
     opening = null
@@ -724,9 +727,11 @@ class Together(
           }
           Wire.THROW -> {
             val list = List(input.readUnsignedByte().coerceAtMost(Wire.MAX_THROWN)) {
-              Thrown(Snack.entries[input.readUnsignedByte().coerceIn(0, Snack.entries.size - 1)], input.v3(), input.v3())
+              Triple(input.readUnsignedByte(), input.v3(), input.v3())
             }
-            thrown.add(list)
+            // (While nothing is drawn, in a headset that was put down say, nobody would see them land.)
+            val taken = throwing.take(from, list, System.currentTimeMillis())
+            if (taken.isNotEmpty() && thrown.size < 60) thrown.add(taken)
           }
           Wire.PLACE -> {
             val environment = Environment.entries.getOrNull(input.readUnsignedByte()) ?: return
@@ -1057,7 +1062,12 @@ class Together(
           Snack.Popcorn -> for (k in 0 until 3) {
             out += Figure("Popcorn", SnackModels.popcorn, at + V3(0.015f * (k - 1), 0.03f, 0.01f * k), yaw + k * 70f, 20f)
           }
-          else -> {}
+          null -> {}
+          else -> {
+            // Anything else from the Items menu. (Never a mark or a bowl, whatever an app says it holds.)
+            val kind = body.hands[i]?.second
+            if (kind != null && Items.throwable(kind)) out += Figure(kind.name, SnackModels.of(kind), at + V3(0f, 0.02f + kind.radius * 0.7f, 0f), yaw, 0f)
+          }
         }
       }
       // Their bowl and tub, on their armrests.
@@ -1076,12 +1086,13 @@ class Together(
   /** Tells the others about something the viewer threw. */
   fun threw(list: List<Thrown>) {
     if (!active) return
+    val sent = ThrowGate.sent(list).take(Wire.MAX_THROWN)
     send(Wire.write(Wire.THROW) {
-      writeByte(list.size.coerceAtMost(20))
-      for (t in list.take(20)) {
-        writeByte(t.kind.ordinal)
-        v3(t.at)
-        v3(t.velocity)
+      writeByte(sent.size)
+      for ((what, at, velocity) in sent) {
+        writeByte(what)
+        v3(at)
+        v3(velocity)
       }
     })
   }

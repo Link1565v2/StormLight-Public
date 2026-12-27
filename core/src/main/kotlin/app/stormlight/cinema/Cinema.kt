@@ -33,7 +33,10 @@ enum class Environment(
   Club("Music club", hasSeats = true),
   StarVoid("Starry void"),
   Moon("Moon", hasSeats = true),
-  Station("Space station", hasSeats = true);
+  Station("Space station", hasSeats = true),
+  Premiere("Premiere", hasSeats = true, isHall = true),
+  Colossus("Colossus", hasSeats = true, isHall = true),
+  DeepSea("Deep sea", hasSeats = true);
 
   /** Outdoors at night. */
   val stars
@@ -378,7 +381,7 @@ object CinemaLayout {
   fun modelSeat(settings: CinemaSettings): Int {
     val venue = Venue.of(settings.environment) ?: return -1
     val chair = chair(settings)
-    return if (settings.environment.isHall || venue.modelledFor(chair)) chair else -1
+    return if (settings.environment.isHall || venue.modelledFor(chair)) venue.modelAt(chair) else -1
   }
 
   /** Height of the middle of the menu, compared with the viewer's eyes. */

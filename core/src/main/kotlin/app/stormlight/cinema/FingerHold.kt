@@ -32,10 +32,10 @@ class MiddlePinch {
 }
 
 /**
- * Tells a tap of a pinch from one that is held for [holdMs]. Only time in which the pinch was really seen
+ * Tells a tap of a pinch from one that is held for [holdMs], which is asked every frame. Only time in which the pinch was really seen
  * counts, so a hand the headset loses for a moment neither gets there early nor has to start again.
  */
-class FingerHold(private val holdMs: Long) {
+class FingerHold(private val holdMs: () -> Long) {
   enum class Result { None, Tap, Held }
 
   private var active = false
@@ -48,7 +48,7 @@ class FingerHold(private val holdMs: Long) {
 
   /** How much of the hold is done, from 0 to 1, or null while there is none to show: a tap shows nothing. */
   val progress: Float?
-    get() = if (active && !spent && pinchedFor >= SHOW_AFTER) (pinchedFor.toFloat() / holdMs).coerceIn(0f, 1f) else null
+    get() = if (active && !spent && pinchedFor >= SHOW_AFTER) (pinchedFor.toFloat() / holdMs()).coerceIn(0f, 1f) else null
 
   /** Every frame. [pinched] is null while the hand can't be seen. [now] is in milliseconds. */
   fun update(pinched: Boolean?, now: Long): Result {
@@ -65,7 +65,7 @@ class FingerHold(private val holdMs: Long) {
       if (openFor == 0L && lostFor == 0L) pinchedFor += step
       openFor = 0L
       lostFor = 0L
-      if (spent || pinchedFor < holdMs) return Result.None
+      if (spent || pinchedFor < holdMs()) return Result.None
       spent = true
       return Result.Held
     }
@@ -97,8 +97,11 @@ class FingerHold(private val holdMs: Long) {
   }
 
   companion object {
-    /** How long a middle-finger pinch is held to lock or unlock bare hands. */
-    const val LOCK_MS = 3_000L
+    private const val LOCK_MS = 1_000L
+    private const val UNLOCK_MS = 2_000L
+
+    /** How long a middle-finger pinch is held to lock bare hands, or to unlock them once [locked]. */
+    fun lockMs(locked: Boolean) = if (locked) UNLOCK_MS else LOCK_MS
 
     private const val TAP = 700L
     private const val SHOW_AFTER = 350L

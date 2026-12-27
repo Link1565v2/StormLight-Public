@@ -49,6 +49,9 @@ interface PcSystem {
   /** Whether a program by this name (without ".exe") is running. */
   fun isRunning(program: String): Boolean
 
+  /** The ways to a Discord app running here. [standIn]: a test's own instead (part of a pipe's name, or a folder). */
+  fun discord(standIn: String?): Sequence<DiscordPipe>
+
   val updateKind: UpdateKind
 
   fun updater(options: Options, quit: () -> Unit): UpdateInstaller

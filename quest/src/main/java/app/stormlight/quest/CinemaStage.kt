@@ -16,7 +16,6 @@ import app.stormlight.cinema.Collider
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.HeadHeight
 import app.stormlight.cinema.Posture
-import app.stormlight.cinema.Shown
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.SnackModels
 import app.stormlight.cinema.Environment
@@ -26,6 +25,8 @@ import app.stormlight.cinema.Projection
 import app.stormlight.cinema.PadMap
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.PanelPose
+import app.stormlight.cinema.PanelSizes
+import app.stormlight.cinema.RepArt
 import app.stormlight.cinema.ScreenPlacement
 import app.stormlight.cinema.Stereo
 import app.stormlight.cinema.V3
@@ -97,8 +98,10 @@ class CinemaStage(
     get() = activity.scene
 
   private val black = SceneTexture(Color.valueOf(0f, 0f, 0f))
-  private val roomMaterial = createRoomMaterial()
-  private val filmLight = FilmLight { roomMaterial.setTexture("emissive", it) }
+  private val roomMaterial = createRoomMaterial("theatre")
+  /** For a place in the water, which has materials of its own (see material in theatreLighting.glsl). */
+  private val deepMaterial = createRoomMaterial("theatreDeep")
+  private val filmLight = FilmLight(::lightRooms)
 
   /** Places are modelled in the background on the first visit. Null while that runs. */
   private val rooms = HashMap<Environment, List<Entity>?>()
@@ -108,6 +111,9 @@ class CinemaStage(
   /** The chair each place was last modelled for. The chairs nearby get the most detail. */
   private val roomSeats = HashMap<Environment, Int>()
   private var roomCount = 0
+
+  /** The water outside the Deep sea, from the first visit on. */
+  private var sea: SeaOutside? = null
 
   /** The canvas, border and curtains around the picture, rebuilt when its size changes. */
   private var surround: Entity? = null
@@ -138,9 +144,12 @@ class CinemaStage(
   /** A song is playing, with no film: the house lights go down for it as they do for a film. */
   var songPlaying = false
 
-  /** The menu shows while nothing is on, and when it is asked for over a film or a song. */
+  /** The menu was put away while nothing is on. */
+  private var menuClosed = false
+
+  /** The menu shows while nothing is on, unless it was closed, and when it is asked for over a film or a song. */
   private val menuShows
-    get() = (playing == null && !musicShown) || menuOver
+    get() = (playing == null && !musicShown && !menuClosed) || menuOver
 
   /** The player bar may show: a film or a song is on, and the menu isn't over it. */
   private val barAllowed
@@ -150,6 +159,11 @@ class CinemaStage(
     menuOver = over
     showPanel(browse, menuShows && headHeight != null)
     if (!barAllowed && controlsVisible) setControlsVisible(false)
+  }
+
+  fun closeMenu(closed: Boolean) {
+    menuClosed = closed
+    showPanel(browse, menuShows && headHeight != null)
   }
 
   fun showMusic(shown: Boolean) {
@@ -226,6 +240,22 @@ class CinemaStage(
     val y = (at.y + along.y * far) / scale
     if (abs(x) > BAR_WIDTH / 2 || abs(y) > BAR_HEIGHT / 2) return null
     return y <= BAR_HEIGHT * (barFilled - 0.5f)
+  }
+
+  /** Where a pointer meets the main menu, across and down from its top left corner (0 to 1), or null. */
+  fun menuAt(from: Vector3, way: Vector3): Pair<Float, Float>? {
+    if (shownPanels[browse] != true || panelMove.held != null || pressesLocked) return null
+    val pose = browse.tryGetComponent<Transform>()?.transform ?: return null
+    val scale = browse.tryGetComponent<Scale>()?.scale?.x ?: 1f
+    val back = pose.q.inverse()
+    val at = back * (from - pose.t)
+    val along = back * way
+    if (abs(along.z) < 1e-4f) return null
+    val far = -at.z / along.z
+    if (far <= 0f) return null
+    val u = 0.5f + (at.x + along.x * far) / (scale * MENU_WIDTH)
+    val v = 0.5f - (at.y + along.y * far) / (scale * MENU_HEIGHT)
+    return if (u in 0f..1f && v in 0f..1f) u to v else null
   }
 
   /**
@@ -324,11 +354,13 @@ class CinemaStage(
     followHeadSetting()
     if (headHeight == null || headGuessed) measureHead() else followPosture()
     placePadlock()
+    placeReps()
     val target = if (playing?.playing == true || (playing == null && songPlaying)) 0f else 1f
     if (abs(target - houseLights) > 0.002f) {
       houseLights += (target - houseLights) * 0.03f
       updateLighting()
     }
+    sea?.tick(settings.environment.look.dimmed.let { it + (1 - it) * houseLights })
   }
 
   fun recenter() {
@@ -439,15 +471,21 @@ class CinemaStage(
     val place = CinemaLayout.panels(settings)
     panelEye = V3(eye.x, eye.y, eye.z)
     val menu =
-        panelMove.pose(0, panelEye, CinemaLayout.turn(settings, place.menu), CinemaLayout.facing(settings), 0f)
-    browse.setComponents(Transform(menu.pose()), Scale(Vector3(place.menuScale)))
-    grabBars[0] = PanelMove.bar(menu, MENU_WIDTH * place.menuScale, MENU_HEIGHT * place.menuScale)
+        panelMove.pose(
+            0, panelEye, CinemaLayout.turn(settings, place.menu), CinemaLayout.facing(settings), 0f,
+            MENU_WIDTH * place.menuScale, MENU_HEIGHT * place.menuScale)
+    val menuScale = place.menuScale * menu.size
+    browse.setComponents(Transform(menu.pose()), Scale(Vector3(menuScale)))
+    grabBars[0] = PanelMove.bar(menu, MENU_WIDTH * menuScale, MENU_HEIGHT * menuScale)
     // Below the screen and tilted up, like a tray, clear of the seat in front.
     val tray = CinemaLayout.turn(settings, place.tray)
     val (yaw, pitch) = CinemaLayout.heading(settings)
-    val bar = panelMove.pose(1, panelEye, tray, yaw, 22f - pitch)
-    controls.setComponents(Transform(bar.pose()), Scale(Vector3(place.trayScale)))
-    grabBars[1] = PanelMove.bar(bar, BAR_WIDTH * place.trayScale, BAR_HEIGHT * place.trayScale)
+    val bar =
+        panelMove.pose(
+            1, panelEye, tray, yaw, 22f - pitch, BAR_WIDTH * place.trayScale, BAR_HEIGHT * place.trayScale)
+    val barScale = place.trayScale * bar.size
+    controls.setComponents(Transform(bar.pose()), Scale(Vector3(barScale)))
+    grabBars[1] = PanelMove.bar(bar, BAR_WIDTH * barScale, BAR_HEIGHT * barScale)
   }
 
   private fun PanelPose.pose() = Pose(Vector3(centre.x, centre.y, centre.z), facing(yaw, -tilt))
@@ -511,13 +549,19 @@ class CinemaStage(
     return true
   }
 
-  /** The held panel follows the pointer, and goes further away for a positive [push]. */
-  fun dragPanel(from: Vector3, way: Vector3, push: Float, seconds: Float) {
+  /**
+   * The held panel follows the pointer, and gets bigger for a positive [grow], or by how far a second hand on it is
+   * [apart] from the first.
+   */
+  fun dragPanel(from: Vector3, way: Vector3, grow: Float, apart: Float?, seconds: Float) {
     // (One that went away while held stays where it was.)
     if (panelMove.held?.let(::grabBar) == null) return
-    panelMove.drag(panelEye, V3(from.x, from.y, from.z), V3(way.x, way.y, way.z), push, seconds)
+    panelMove.drag(panelEye, V3(from.x, from.y, from.z), V3(way.x, way.y, way.z), grow, apart, seconds)
     placePanels()
   }
+
+  /** The held panel gets a step bigger (1) or smaller (-1). */
+  fun swipePanel(way: Int) = panelMove.swipe(way)
 
   fun releasePanel() {
     if (panelMove.held == null) return
@@ -526,7 +570,13 @@ class CinemaStage(
     showPanel(controls, controlsVisible)
   }
 
-  /** Puts the menu and the player bar back in their usual places. */
+  /** Every frame: the panels grow or shrink to the sizes asked for, with a hand or in Settings ([sizes]). */
+  fun sizePanels(sizes: PanelSizes, seconds: Float) {
+    val picked = panelMove.heed(sizes)
+    if (panelMove.step(seconds) || picked) placePanels()
+  }
+
+  /** Puts the menu and the player bar back in their usual places, at their usual sizes. */
   fun resetPanels() {
     panelMove.reset()
     placePanels()
@@ -553,13 +603,15 @@ class CinemaStage(
   private val drawn = HashMap<Entity, Figure>()
   private val registered = HashSet<String>()
 
-  fun showSnacks(shown: List<Shown>) = showFigures("snacks", shown.map(Figure::of))
+  /** What each group last showed: nothing needs doing for the same again. */
+  private val shownIn = HashMap<String, List<Figure>>()
 
   /**
    * Draws [figures] for [group]: each model has a pool of copies, and unused ones are hidden. Each
    * group keeps its own pools, so one group never hides another's.
    */
   fun showFigures(group: String, figures: List<Figure>) {
+    if (shownIn.put(group, figures) === figures) return
     val byName = figures.groupBy { it.name }
     for ((key, pool) in pools) {
       if (!key.startsWith("$group/")) continue
@@ -889,6 +941,69 @@ class CinemaStage(
     }
   }
 
+  // ---- The rep counter ----
+
+  /** The digits for each place, and the labels under them (see RepArt in core). Nothing lies close behind another. */
+  private val repDigits: List<List<Entity>> by lazy {
+    val amber = glowMaterial(Color.argb(255, 255, 196, 84), through = true)
+    RepArt.digits.forEachIndexed { i, shape -> activity.registerMeshCreator("mesh://stormlight_rep_$i") { flatMesh(shape, amber) } }
+    List(RepArt.DIGITS) { List(10) { hidden("mesh://stormlight_rep_$it") } }
+  }
+  private val repLabels: List<Entity> by lazy {
+    val white = glowMaterial(Color.argb(240, 255, 255, 255), through = true)
+    RepArt.labels.mapIndexed { i, shape ->
+      activity.registerMeshCreator("mesh://stormlight_rep_label_$i") { flatMesh(shape, white) }
+      hidden("mesh://stormlight_rep_label_$i")
+    }
+  }
+  private var reps = 0
+  private var repsLabel = 0
+  private var repsSize = 1f
+  private var repsStrength = 1f
+  private val repsShown = ArrayList<Entity>()
+  private val repsWanted = ArrayList<Entity>()
+
+  /** The [count] to show low in the view, or 0 for none. [strength]: how much of it is there, as it goes away. */
+  fun showReps(count: Int, label: Int, size: Float, strength: Float) {
+    reps = count
+    repsLabel = label
+    repsSize = size
+    repsStrength = strength
+  }
+
+  private fun placeReps() {
+    if (reps <= 0 && repsShown.isEmpty()) return
+    repsWanted.clear()
+    if (reps > 0) {
+      val head = scene.getViewerPose()
+      fun show(entity: Entity, across: Float, size: Float) {
+        // (It shrinks away rather than fading: the material has one strength.)
+        val scale = RepArt.SIZE * size * repsStrength.coerceAtLeast(0.01f)
+        val at = head.t + head.q * Vector3(across * scale, RepArt.digitUp(size) * scale / size - RepArt.DOWN, RepArt.AHEAD)
+        entity.setComponents(Transform(Pose(at, head.q)), Scale(Vector3(scale)), Visible(true))
+        repsWanted += entity
+      }
+      val digits = reps.toString()
+      digits.forEachIndexed { i, digit -> show(repDigits[i][digit - '0'], RepArt.digitAt(i, digits.length), repsSize) }
+      show(repLabels[repsLabel], 0f, 1f)
+    }
+    for (entity in repsShown) if (entity !in repsWanted) entity.setComponent(Visible(false))
+    repsShown.clear()
+    repsShown += repsWanted
+  }
+
+  /** Flat triangles facing along Z, each corner an x and a y, seen from both sides. */
+  private fun flatMesh(corners: FloatArray, material: SceneMaterial): SceneMesh {
+    val count = corners.size / 2
+    val positions = FloatArray(count * 3) { if (it % 3 == 2) 0f else corners[it / 3 * 2 + it % 3] }
+    val normals = FloatArray(count * 3) { if (it % 3 == 2) 1f else 0f }
+    val indices = IntArray(count * 2) { if (it < count) it else 2 * count - 1 - it }
+    val triangles = TriangleMesh(count, indices.size, intArrayOf(0, indices.size), arrayOf(material))
+    triangles.updateGeometry(0, positions, normals, FloatArray(count * 2), IntArray(count) { -1 })
+    triangles.updatePrimitives(0, indices)
+    return SceneMesh.fromTriangleMesh(triangles, false)
+  }
+
   // ---- The pointer beams ----
 
   /** A beam from each controller to what it points at, with a dot there, as in most VR apps. */
@@ -1039,6 +1154,7 @@ class CinemaStage(
       for ((place, blocks) in rooms) {
         blocks?.forEach { it.setComponent(Visible(flat && place == environment)) }
       }
+      sea?.show(flat && scenes[environment]?.water != null)
       stars.setComponent(Visible(flat && environment.stars))
       if (environment.isSpace && !spaceAsked) makeSpace()
       space.forEach { it.setComponent(Visible(flat && environment.isSpace)) }
@@ -1049,7 +1165,15 @@ class CinemaStage(
     if (!barAllowed && controlsVisible) setControlsVisible(false)
   }
 
-  private fun updateLighting() {
+  /** The film as it lights the place, or black for none. */
+  private fun lightRooms(film: SceneTexture) {
+    roomMaterial.setTexture("emissive", film)
+    deepMaterial.setTexture("emissive", film)
+  }
+
+  private fun updateLighting() = listOf(roomMaterial, deepMaterial).forEach(::updateLighting)
+
+  private fun updateLighting(roomMaterial: SceneMaterial) {
     val place = placement ?: CinemaLayout.screen(settings, 16f / 9f)
     roomMaterial.setAttribute(
         "emissiveFactor",
@@ -1088,7 +1212,7 @@ class CinemaStage(
           if (surroundFor == wanted && !activity.isDestroyed) {
             val old = surround
             val mesh = surround(environment, wanted.second, scene, film = wanted.third)
-            surround = room("surround${surroundCount++}", mesh).also { it.setComponent(Visible(true)) }
+            surround = room("surround${surroundCount++}", mesh, scene?.water != null).also { it.setComponent(Visible(true)) }
             old?.let { discard(listOf(it)) }
           }
         },
@@ -1114,8 +1238,9 @@ class CinemaStage(
         scenes[environment] = scene
         colliders[environment] = collider
         rooms[environment] =
-            blocks.mapIndexed { i, block -> room("${environment.name}_${roomCount}_$i", block) }
+            blocks.mapIndexed { i, block -> room("${environment.name}_${roomCount}_$i", block, scene.water != null) }
         roomCount++
+        scene.water?.let { if (sea == null) sea = SeaOutside(it, ::skyPart) }
         updateRoom()
         // The new one needs a moment to appear.
         if (old != null) activity.window.decorView.postDelayed({ discard(old) }, 200)
@@ -1135,8 +1260,8 @@ class CinemaStage(
     )
   }
 
-  private fun room(name: String, mesh: Mesh3): Entity {
-    activity.registerMeshCreator("mesh://stormlight_$name") { triangleMesh(mesh, roomMaterial) }
+  private fun room(name: String, mesh: Mesh3, deep: Boolean): Entity {
+    activity.registerMeshCreator("mesh://stormlight_$name") { triangleMesh(mesh, if (deep) deepMaterial else roomMaterial) }
     return hidden("mesh://stormlight_$name")
   }
 
@@ -1156,9 +1281,9 @@ class CinemaStage(
           Visible(false),
       )
 
-  private fun createRoomMaterial(): SceneMaterial =
+  private fun createRoomMaterial(shader: String): SceneMaterial =
       SceneMaterial.custom(
-              "theatre",
+              shader,
               arrayOf(
                   SceneMaterialAttribute("emissive", SceneMaterialDataType.Texture2D),
                   SceneMaterialAttribute("grain", SceneMaterialDataType.Texture2D),
@@ -1270,7 +1395,7 @@ class CinemaStage(
     } else if (shownFormat != state.format) reshape(state)
     else if (placement != place(state)) move(current, place(state))
     filmLight.follow(screen?.surface.takeIf { lightsRoom })
-    if (!lightsRoom) roomMaterial.setTexture("emissive", black)
+    if (!lightsRoom) lightRooms(black)
     updateLighting()
   }
 
@@ -1309,7 +1434,7 @@ class CinemaStage(
     shaped = null
     player.setSurface(null)
     filmLight.follow(null)
-    roomMaterial.setTexture("emissive", black)
+    lightRooms(black)
     subtitles.setComponent(TransformParent(Entity.nullEntity()))
     subtitles.setComponent(Visible(false))
     old.entity.destroy()
@@ -1364,6 +1489,7 @@ class CinemaStage(
     withPanel(target.entity) { panel ->
       if (screen !== target) return@withPanel
       panel.reshape(config)
+      player.reshaped()
       val flat = state.format.projection == Projection.Flat
       pivot = if (flat) pivotOffset(panel, place.radius) else 0f
       shaped = place

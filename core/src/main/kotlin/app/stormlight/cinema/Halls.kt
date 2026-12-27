@@ -252,6 +252,9 @@ abstract class Hall(
             frame, Triple(across, 1, 0), warp = lean,
         )
         pillow(V3(0.35f, 0.6f, -0.04f), V3(0.036f, 0.026f, 0.22f), 0.024f, arms, frame)
+        // On the end of the arm, clear of whatever stands on it. Too small to see from further off.
+        val end = V3(0.35f, 0.617f, 0.226f)
+        if (smooth > 1) hungCupHolder(end, if (smooth > 2) 20 else 14) else if (smooth > 0) farCupHolder(end, if (frame > 0) 12 else 6)
         pillow(
             V3(0.35f, 0.29f, -0.06f), V3(0.022f, 0.29f, 0.15f), 0.02f, Surface.SeatFrame, minOf(frame, 1)) {
               V3(it.x, it.y, -0.06f + (it.z + 0.06f) * (0.65f + 0.6f * it.y))
@@ -507,12 +510,12 @@ object Palace : Hall(4.75f, 12.4f, 6.2f, 11f, Surface.PalaceCarpet, Surface.Rail
             Triple(0.64f, -0.8f, 0.1f),
             Triple(0.86f, -0.78f, 0.13f),
         )) {
-      tube(100, size, Surface.Gold, 10) { opening(it, grow) + V3(0f, 0f, z) }
+      tube(80, size, Surface.Gold, 10) { opening(it, grow) + V3(0f, 0f, z) }
     }
     // Beads along the arch.
     for (i in 0..120) {
       val at = opening(0.02f + 0.96f * i / 120, 0.5f) + V3(0f, 0f, -0.97f)
-      ball(at, V3(0.055f, 0.055f, 0.055f), Surface.Gold, 4)
+      ball(at, V3(0.055f, 0.055f, 0.055f), Surface.Gold, 3)
     }
     // A shell at the crown.
     for (i in 0..8) {

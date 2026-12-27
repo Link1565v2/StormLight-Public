@@ -175,6 +175,7 @@ class XrActivity : ComponentActivity() {
           stage.grabBars = app.grabBars
           stage.padlock = app.padlock
           stage.padlockHold = app.lockHold
+          app.showReps(stage)
         },
         draw = { eyes ->
           // A bare hand's pointer line runs along the headset's own aim, from where that starts,
