@@ -12,3 +12,8 @@ desktop/native/
 # The Linux version's Java, fetched with tools/get-linux-java.ps1.
 desktop/native-linux/
 dist/
+# Logs never go on GitHub.
+*.log
+*.log.old
+log.txt*
+tray-log.txt*

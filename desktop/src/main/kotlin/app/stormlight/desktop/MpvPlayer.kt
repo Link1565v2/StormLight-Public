@@ -6,6 +6,7 @@ import app.stormlight.VolumeBoost
 import app.stormlight.cinema.VideoFormat
 import app.stormlight.files.MpvTracks
 import app.stormlight.playback.PlaybackPlan
+import app.stormlight.playback.PlayerLog
 import com.sun.jna.CallbackReference
 import com.sun.jna.Memory
 import com.sun.jna.Pointer
@@ -88,6 +89,7 @@ class MpvPlayer(private val onUi: (() -> Unit) -> Unit) : Player, app.stormlight
   // ---- Player ----
 
   override fun load(plan: PlaybackPlan) {
+    openedIncognito = model.incognito.value
     this.plan = plan
     generation++
     reset()
@@ -110,6 +112,8 @@ class MpvPlayer(private val onUi: (() -> Unit) -> Unit) : Player, app.stormlight
     set("pause", "no")
     command("loadfile", plan.url)
   }
+
+  @Volatile private var openedIncognito = false
 
   private val photo
     get() = plan?.item?.type == "photo"
@@ -295,7 +299,9 @@ class MpvPlayer(private val onUi: (() -> Unit) -> Unit) : Player, app.stormlight
   private fun log(data: Pointer) {
     val source = data.getPointer(0).getString(0)
     val text = data.getPointer(16).getString(0, "UTF-8").trim()
-    System.err.println("mpv/$source: $text")
+    // In incognito the log mustn't say what was watched, nor later, while something opened in it is still open.
+    val hidden = openedIncognito || (::model.isInitialized && model.incognito.value)
+    System.err.println("mpv/$source: ${if (hidden) PlayerLog.clean(text, plan?.url, plan?.item?.title) else text}")
   }
 
   // ---- Helpers ----
