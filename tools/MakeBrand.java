@@ -41,6 +41,9 @@ import org.w3c.dom.Node;
  * one mask whose black shapes are cut out of the group that names it, and fill="currentColor" for
  * the parts that are white on dark and dark on light. A cut with data-min="40" is left out of
  * pictures smaller than 40 pixels (fine detail that would only be noise there).
+ *
+ * Tiny icons (SMALL pixels and under, and the tray's and the window's at every size) are the screen and the S
+ * alone: the paths with class="seat" are left out, and what remains is drawn larger. See {@link Mark#drawSmall}.
  */
 public class MakeBrand {
   static final Color AMBER = new Color(0xE5, 0xA0, 0x0D);
@@ -54,6 +57,10 @@ public class MakeBrand {
   /** How much of a tile (an app icon) the mark fills, and how round the tile's corners are. */
   static final double IN_TILE = 0.75;
   static final double TILE_ROUND = 0.20;
+  /** The largest icon drawn without the seats. At 40 pixels they are still only three blocks; at 48 they read as seats. */
+  static final int SMALL = 48;
+  /** How wide the screen is in a tiny icon, against the full logo's: a squarer one leaves the S more of the tile. */
+  static final double SMALL_SCREEN = 0.85;
 
   // ---------------------------------------------------------------- the mark
 
@@ -63,6 +70,8 @@ public class MakeBrand {
 
   static final class Mark {
     final List<Shape> body = new ArrayList<>();
+    /** The part of the body that isn't seats. */
+    Shape screen;
     final List<Cut> cuts = new ArrayList<>();
     final List<Tinted> tinted = new ArrayList<>();
 
@@ -81,6 +90,50 @@ public class MakeBrand {
       g.scale(size / 1024.0, size / 1024.0);
       g.setColor(ink);
       g.fill(body(pixels));
+      for (Tinted t : tinted) {
+        g.setColor(t.colour);
+        g.fill(t.shape);
+      }
+      g.setTransform(before);
+    }
+
+    /**
+     * Draws the screen and the S, with no seats, across the middle of a tile this many pixels wide. The screen's sides
+     * and the foot of the S fall on whole pixels, so they stay sharp.
+     */
+    void drawSmall(Graphics2D g, int size, Color ink) {
+      drawSmall(g, size, ink, null);
+    }
+
+    /**
+     * The same with nothing round it, as StormKeeper's and StormDock's small icons are: the screen in [ink] and the S
+     * in [behind]. White and dark for a dark taskbar or desktop, the other way round for a light one.
+     */
+    void drawSmall(Graphics2D g, int size, Color ink, Color behind) {
+      Area letters = new Area();
+      for (Cut c : cuts) if (size >= c.min) letters.add(c.area);
+      Rectangle2D box = screen.getBounds2D();
+      double cx = box.getCenterX(), cy = box.getCenterY();
+      AffineTransform narrow = AffineTransform.getTranslateInstance(cx, cy);
+      narrow.scale(SMALL_SCREEN, 1);
+      narrow.translate(-cx, -cy);
+      Area area = new Area(narrow.createTransformedShape(screen));
+      area.subtract(letters);
+      int edge = Math.max(1, Math.round(size / 32f));
+      int margin = behind != null ? edge : Math.max(1, Math.round(size / 18f)); // (a tile needs more room round it)
+      double scale = (size - 2 * margin) / (box.getWidth() * SMALL_SCREEN);
+      double foot = size / 2.0 + (letters.getBounds2D().getMaxY() - cy) * scale;
+      AffineTransform before = g.getTransform();
+      g.translate(size / 2.0, size / 2.0 + Math.rint(foot) - foot);
+      g.scale(scale, scale);
+      g.translate(-cx, -cy);
+      if (behind != null) {
+        Shape whole = narrow.createTransformedShape(screen);
+        g.setColor(behind);
+        g.fill(whole);
+      }
+      g.setColor(ink);
+      g.fill(area);
       for (Tinted t : tinted) {
         g.setColor(t.colour);
         g.fill(t.shape);
@@ -111,7 +164,11 @@ public class MakeBrand {
           }
         }
         case "g" -> {
-          for (Element c : children(e)) mark.body.add(shape(c));
+          for (Element c : children(e)) {
+            Shape s = shape(c);
+            mark.body.add(s);
+            if (!c.getAttribute("class").equals("seat")) mark.screen = s;
+          }
         }
         default -> mark.tinted.add(new Tinted(shape(e), Color.decode(e.getAttribute("fill"))));
       }
@@ -253,10 +310,25 @@ public class MakeBrand {
   }
 
   static BufferedImage tile(Mark mark, int size, Color back) {
+    return tile(mark, size, back, size <= SMALL);
+  }
+
+  /** The same, as [small] says: the screen and the S alone, or the whole mark. */
+  static BufferedImage tile(Mark mark, int size, Color back, boolean small) {
+    return tile(mark, size, back, small, false);
+  }
+
+  /** [light]: for a light taskbar or desktop, where a small one is the tile's colour with a white S. A large one is the same either way. */
+  static BufferedImage tile(Mark mark, int size, Color back, boolean small, boolean light) {
     return picture(size, size, size, g -> {
+      if (small) { // Nothing behind the small ones: the tile is for the large.
+        if (light) mark.drawSmall(g, size, back, WHITE);
+        else mark.drawSmall(g, size, WHITE, back);
+        return;
+      }
       g.setColor(back);
       g.fill(new RoundRectangle2D.Double(0, 0, size, size, size * TILE_ROUND * 2, size * TILE_ROUND * 2));
-      double inner = size * (size < 32 ? 0.875 : IN_TILE);
+      double inner = size * IN_TILE;
       mark.draw(g, (size - inner) / 2, (size - inner) / 2, inner, WHITE, size);
     });
   }
@@ -414,10 +486,14 @@ public class MakeBrand {
 
   /** A Windows icon: small sizes as plain bitmaps, which every part of Windows draws, and 256 as PNG. */
   static void ico(Mark mark, Color back, File file) throws Exception {
+    ico(mark, back, false, file);
+  }
+
+  static void ico(Mark mark, Color back, boolean light, File file) throws Exception {
     int[] sizes = {16, 20, 24, 32, 40, 48, 64, 128, 256};
     List<byte[]> images = new ArrayList<>();
     for (int size : sizes) {
-      BufferedImage image = tile(mark, size, back);
+      BufferedImage image = tile(mark, size, back, size <= SMALL, light);
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
       if (size >= 256) {
         ImageIO.write(image, "png", bytes);
@@ -553,9 +629,23 @@ public class MakeBrand {
     // PC: the exe's and the setup's icon, and the window's and the tray's pictures.
     ico(mark, DARK, new File("desktop/installer/stormlight.ico"));
     ico(mark, TRIAL, new File("desktop/installer/stormlight-test.ico"));
-    for (int size : new int[] {16, 20, 24, 32, 40, 48, 64, 128, 256}) {
+    // For the shortcuts while Windows is light: these go in the install folder, and setup picks.
+    ico(mark, DARK, true, new File("desktop/package/light.ico"));
+    ico(mark, TRIAL, true, new File("desktop/package/light-test.ico"));
+    for (int size : new int[] {16, 20, 22, 24, 32, 40, 48, 64, 128, 256}) { // (22 is the usual tray on Linux)
       write(tile(mark, size), new File("desktop/src/main/resources/brand/icon-" + size + ".png"));
       write(tile(mark, size, TRIAL), new File("desktop/src/main/resources/brand/test-icon-" + size + ".png"));
+      if (size <= SMALL) { // The window's and the tray's on a light taskbar.
+        write(tile(mark, size, DARK, true, true), new File("desktop/src/main/resources/brand/light-icon-" + size + ".png"));
+        write(tile(mark, size, TRIAL, true, true), new File("desktop/src/main/resources/brand/test-light-icon-" + size + ".png"));
+      }
+    }
+    // The tray and the window's corner are tiny on a sharper monitor too, where they take more pixels.
+    for (int size : new int[] {48, 64}) {
+      write(tile(mark, size, DARK, true), new File("desktop/src/main/resources/brand/small-icon-" + size + ".png"));
+      write(tile(mark, size, TRIAL, true), new File("desktop/src/main/resources/brand/test-small-icon-" + size + ".png"));
+      write(tile(mark, size, DARK, true, true), new File("desktop/src/main/resources/brand/light-small-icon-" + size + ".png"));
+      write(tile(mark, size, TRIAL, true, true), new File("desktop/src/main/resources/brand/test-light-small-icon-" + size + ".png"));
     }
     // The name in the setup window, at twice the size it is shown.
     int tall = 68, wide = (int) Math.ceil(wordWidth * tall / 100);

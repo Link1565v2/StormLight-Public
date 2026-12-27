@@ -178,6 +178,21 @@ static class Setup {
     return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk");
   }
 
+  /**
+   * The picture for a shortcut to [exe]: the program's own, whose small sizes are a white screen for a dark Start menu
+   * and taskbar, or while Windows is light the one beside it with a dark screen. Larger sizes are the same in both.
+   */
+  public static string ShortcutIcon(string exe) {
+    try {
+      string light = Path.Combine(Path.GetDirectoryName(exe), AppVersion.Test ? "light-test.ico" : "light.ico");
+      using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) {
+        object value = key == null ? null : key.GetValue("SystemUsesLightTheme");
+        if (value is int && (int) value == 1 && File.Exists(light)) return light;
+      }
+    } catch (Exception) { }
+    return exe;
+  }
+
   /** A Windows shortcut, made with the shell's own scripting object. */
   public static void MakeShortcut(string file, string target, string arguments, string description) {
     Type type = Type.GetTypeFromProgID("WScript.Shell");
@@ -187,7 +202,7 @@ static class Setup {
     linkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, link, new object[] { target });
     linkType.InvokeMember("Arguments", BindingFlags.SetProperty, null, link, new object[] { arguments });
     linkType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, link, new object[] { Path.GetDirectoryName(target) });
-    linkType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, link, new object[] { target + ",0" });
+    linkType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, link, new object[] { ShortcutIcon(target) + ",0" });
     linkType.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { description });
     linkType.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
   }
@@ -236,7 +251,8 @@ class SetupForm : Form {
 
   public SetupForm() {
     Text = Setup.Name + " setup";
-    Icon = Setup.Art("stormlight.ico", stream => new Icon(stream, 64, 64)) ?? Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+    // The taskbar shrinks this one to fit, so it is the largest of the tiny pictures, without the seats.
+    Icon = Setup.Art("stormlight.ico", stream => new Icon(stream, 40, 40)) ?? Icon.ExtractAssociatedIcon(Application.ExecutablePath);
     FormBorderStyle = FormBorderStyle.FixedSingle;
     MaximizeBox = false;
     StartPosition = FormStartPosition.CenterScreen;
@@ -567,7 +583,7 @@ class UpdateForm : Form {
     this.target = Path.GetFullPath(target);
     this.app = app;
     Text = Setup.Name;
-    Icon = Setup.Art("stormlight.ico", stream => new Icon(stream, 64, 64)) ?? Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+    Icon = Setup.Art("stormlight.ico", stream => new Icon(stream, 40, 40)) ?? Icon.ExtractAssociatedIcon(Application.ExecutablePath);
     FormBorderStyle = FormBorderStyle.FixedSingle;
     MaximizeBox = false;
     MinimizeBox = false;

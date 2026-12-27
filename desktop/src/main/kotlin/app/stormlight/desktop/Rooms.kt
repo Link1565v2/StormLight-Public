@@ -82,11 +82,12 @@ private class Tray(private val options: Options) {
       menu.add(CheckboxMenuItem(PcSystem.current.startupLabel, PcSystem.current.startup.on).apply { addItemListener { PcSystem.current.startup.set(state) } })
       menu.add(MenuItem("Quit ${TestBuild.appName}").apply { addActionListener { quit() } })
       val traySize = SystemTray.getSystemTray().trayIconSize.width
-      icon = TrayIcon(Brand.icon(traySize) ?: drawIcon(), TestBuild.appName, menu).apply {
+      icon = TrayIcon(Brand.trayIcon(traySize) ?: drawIcon(), TestBuild.appName, menu).apply {
         isImageAutoSize = true
         addActionListener { open() } // A double-click on the icon.
       }
       SystemTray.getSystemTray().add(icon)
+      if (PcSystem.current === LinuxSystem) icon?.let(Brand::fitTray)
       shows = true
     }
     listen()
