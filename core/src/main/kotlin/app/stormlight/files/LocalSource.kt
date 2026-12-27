@@ -37,6 +37,9 @@ interface LocalFiles {
 
   /** Has the system ask the viewer to let the app read everything, or with [videosOnly] just videos. */
   fun ask(videosOnly: Boolean) {}
+
+  /** What makes small pictures of files here, if anything does. */
+  fun thumbs(): ThumbMaker? = null
 }
 
 /** Files on this device, by their full paths. */

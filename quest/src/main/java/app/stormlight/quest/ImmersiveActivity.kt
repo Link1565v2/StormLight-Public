@@ -4,14 +4,19 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +30,7 @@ import app.stormlight.BuildConfig
 import app.stormlight.R
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
+import app.stormlight.cinema.FingerHold
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PullRound
@@ -53,6 +59,7 @@ import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.runtime.ReferenceSpace
 import com.meta.spatial.runtime.SessionState
 import com.meta.spatial.toolkit.AppSystemActivity
+import com.meta.spatial.toolkit.AvatarBody
 import com.meta.spatial.toolkit.AvatarSystem
 import com.meta.spatial.toolkit.Controller
 import com.meta.spatial.toolkit.ControllerType
@@ -139,7 +146,8 @@ class ImmersiveActivity : AppSystemActivity() {
             ::onButtons, ::onGrip, ::onStick, ::onAim, ::onPinch, ::handGrabs, ::onPointers, ::onSpread, ::onPull,
             ::onThumb, { model.handsLocked.value }, ::onMiddle, ::movesPanel,
             // Locked bare hands press nothing on the menus either; only snacks are theirs.
-            { bare -> stage?.lockPresses(bare && model.handsLocked.value) }) {
+            { bare -> stage?.lockPresses(bare && model.handsLocked.value) },
+            { hand -> HandReader.middle(scene, hand) }, { lockHold = it }) {
               hands = it
             })
   }
@@ -158,7 +166,8 @@ class ImmersiveActivity : AppSystemActivity() {
     )
     val store = PreferenceStore(applicationContext)
     val stage =
-        CinemaStage(this, player, PanelMove(store::get, store::set)) { model.pads.value }.also { this.stage = it }
+        CinemaStage(this, player, PanelMove(store::get, store::set), { model.pads.value }, model.headHeight).also { this.stage = it }
+    model.headHeight.offered.value = true
     scope.launch {
       // Position changes twice a second, but the scene only cares about the rest.
       combine(model.playing, model.cinema) { playing, cinema ->
@@ -270,6 +279,7 @@ class ImmersiveActivity : AppSystemActivity() {
   }
 
   private var lockShown = false
+  private var lockHold: Float? = null
   private var wasFailed = false
 
   override fun onSceneTick() {
@@ -281,6 +291,8 @@ class ImmersiveActivity : AppSystemActivity() {
       lockShown = locked
       stage.showPadlock(locked)
     }
+    // And while a hold that will change it counts, as it is now, with a ring filling round it.
+    stage.showHold(locked, lockHold)
     stage.tick()
     throwSnacks(stage)
     val playing = model.playing.value
@@ -378,7 +390,7 @@ class ImmersiveActivity : AppSystemActivity() {
     val stage = stage ?: return
     if (bare && held != 0) handBeamUntil = SystemClock.uptimeMillis() + HAND_BEAM_MS
     // B or Y puts the jump line away first, if it shows; the next press goes on to the rest.
-    // (Not for bare hands, whose B or Y is a middle-finger pinch: see onMiddle.)
+    // (Not for bare hands: their middle-finger pinch does that, see onMiddle.)
     if (!bare && pressed and BACK != 0 && hideAim()) return
     if (!music.barMode) {
       if (!bare && pressed and BACK != 0) {
@@ -391,9 +403,7 @@ class ImmersiveActivity : AppSystemActivity() {
     when {
       // A or X brings the player bar up; B or Y puts it away. The trigger leaves it be.
       pressed and SHOW != 0 -> if (!stage.controlsVisible) showControls()
-      // A bare hand's B or Y is its middle-finger pinch, which counts once let go: see onMiddle.
-      bare && pressed and HIDE != 0 -> Unit
-      pressed and HIDE != 0 -> if (stage.controlsVisible) showControls(false)
+      !bare && pressed and HIDE != 0 -> if (stage.controlsVisible) showControls(false)
     }
   }
 
@@ -521,9 +531,8 @@ class ImmersiveActivity : AppSystemActivity() {
   private var lastGripAt = 0L
 
   /**
-   * A bare hand's middle-finger pinch, which arrives as B or Y (the headset can take a ring-finger
-   * pinch for one). A short one brings the player bar up or puts it away, or goes back in the
-   * menus. [held] for a second, it locks the hands, so that no gesture does
+   * A bare hand's middle-finger pinch (see [HandReader]). A short one brings the player bar up or
+   * puts it away, or goes back in the menus. [held] for a few seconds, it locks the hands, so that no gesture does
    * anything until it is held again, and nothing on a menu is pressed; only picking up and throwing
    * snacks still works meanwhile.
    */
@@ -565,7 +574,8 @@ class ImmersiveActivity : AppSystemActivity() {
   private fun onPull(hand: Entity?): Boolean {
     val stage = stage
     val pose = hand?.tryGetComponent<Transform>()?.transform
-    if (stage == null || pose == null) {
+    // (Not while the main menu is open: a pinch just off it would move the view.)
+    if (stage == null || pose == null || !music.barMode) {
       pullHand = null
       pull = null
       return false
@@ -603,6 +613,8 @@ class ImmersiveActivity : AppSystemActivity() {
     if (model.handsLocked.value) return
     lastActivity = SystemClock.uptimeMillis()
     handBeamUntil = lastActivity + HAND_BEAM_MS
+    // The main menu keeps the viewer where they are, as it does with the sticks.
+    if (!music.barMode) return
     val forward = MicrogestureBits.LeftMicrogestureSwipeForward or MicrogestureBits.RightMicrogestureSwipeForward
     val back = MicrogestureBits.LeftMicrogestureSwipeBack or MicrogestureBits.RightMicrogestureSwipeBack
     val left = MicrogestureBits.LeftMicrogestureSwipeLeft or MicrogestureBits.RightMicrogestureSwipeLeft
@@ -641,10 +653,16 @@ class ImmersiveActivity : AppSystemActivity() {
    * Either stick pushed left or right turns the view a little that way. The left stick up or down
    * tilts a floating screen, as if looking higher or lower; the right stick up or down raises or
    * lowers the viewer. Each repeats every so often while held. (While the screen's bar is held,
-   * up and down resize it instead.)
+   * up and down resize it instead.) While the main menu is open they do nothing but scroll it.
    */
   private fun onStick(buttons: Int) {
     val now = SystemClock.uptimeMillis()
+    if (!music.barMode) {
+      nudging = 0
+      nudgingUp = 0
+      scrollMenu(buttons, now)
+      return
+    }
     val across = (if (buttons and STICK_RIGHT != 0) 1 else 0) - (if (buttons and STICK_LEFT != 0) 1 else 0)
     if (across == 0) {
       nudging = 0
@@ -672,6 +690,30 @@ class ImmersiveActivity : AppSystemActivity() {
         model.setCinema(CinemaLayout.tilted(cinema, -tilt * CinemaLayout.NUDGE_TILT))
       }
     }
+  }
+
+  /** The menu's own view, which [scrollMenu] sends the stick to. */
+  private var menuView: View? = null
+  private var menuScrolledAt = 0L
+
+  /** Scrolls the main menu though no controller points at it. (The headset itself scrolls one that is pointed at.) */
+  private fun scrollMenu(buttons: Int, now: Long) {
+    val seconds = (now - menuScrolledAt).coerceIn(0L, 50L) / 1000f
+    menuScrolledAt = now
+    val up = (if (buttons and STICK_UP != 0) 1 else 0) - (if (buttons and STICK_DOWN != 0) 1 else 0)
+    val view = menuView ?: return
+    if (up == 0 || onPanel || buttons and (STICK_LEFT or STICK_RIGHT) != 0) return
+    val properties = MotionEvent.PointerProperties().apply { toolType = MotionEvent.TOOL_TYPE_MOUSE }
+    val coords = MotionEvent.PointerCoords().apply {
+      x = view.width * 0.5f
+      y = view.height * 0.6f
+      setAxisValue(MotionEvent.AXIS_VSCROLL, up * seconds * MENU_SCROLL)
+    }
+    val event =
+        MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(properties), arrayOf(coords),
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+    view.dispatchGenericMotionEvent(event)
+    event.recycle()
   }
 
   /** Until when bare hands show a pointer line: a while after a pinch or a thumb gesture. */
@@ -742,6 +784,12 @@ class ImmersiveActivity : AppSystemActivity() {
     // On the bar under a panel, or holding it, nothing behind that counts.
     val onGrabBar = barHand != null || aimPose?.let { stage.grabBarAt(it.t, it.forward()) } != null
     stage.showHandle(if (grip != null) 2 else if (onGrabBar) 0 else aimPose?.let { stage.handleAim(it.t, it.forward()) } ?: 0)
+    // Not while the main menu is open, where a trigger just off it would move the viewer.
+    if (!music.barMode) {
+      seats.shut()
+      stage.pointAt(null)
+      return false
+    }
     // Seats can be picked with the player bar closed too: the halo shows only on a seat aimed at.
     val pose = hand?.tryGetComponent<Transform>()?.transform
     var chair: Int? = null
@@ -843,6 +891,8 @@ class ImmersiveActivity : AppSystemActivity() {
   override fun registerPanels(): List<PanelRegistration> =
       listOf(
           panel(R.id.browse_panel, CinemaStage.MENU_WIDTH, CinemaStage.MENU_HEIGHT, 656f) {
+            val view = LocalView.current
+            SideEffect { menuView = view }
             Box { BrowsePanel(model, together = together, keyboard = true, stormAmp = stormAmp, music = music, files = files, updates = updates)
             }
           },
@@ -909,6 +959,8 @@ class ImmersiveActivity : AppSystemActivity() {
   companion object {
     /** How much one thumb swipe grows or shrinks the screen: about an eighth. */
     private const val THUMB_RESIZE = 0.12f
+    /** How fast a stick scrolls the menu, in notches of a mouse wheel a second. */
+    private const val MENU_SCROLL = 4.7f
     private const val HAND_BEAM_MS = 8_000L
     private const val MIC_REQUEST = 7
     private val SHOW = ButtonBits.ButtonA or ButtonBits.ButtonX
@@ -943,14 +995,18 @@ private class RemoteSystem(
     private val onMiddle: (held: Boolean) -> Unit,
     private val movesPanel: (hand: Entity, closed: Boolean, buttons: Int, allowed: Boolean) -> Boolean,
     private val onKind: (bare: Boolean) -> Unit,
+    /** Whether the middle finger of the left (0) or right (1) hand pinches, or null while that hand isn't seen. */
+    private val middleOf: (hand: Int) -> Boolean?,
+    /** How much of a hold that locks or unlocks the hands is done, from 0 to 1, or null without one. */
+    private val onHold: (done: Float?) -> Unit,
     private val onHands: (List<Hand>) -> Unit,
 ) : SystemBase() {
   /** How far apart two pinching bare hands were last frame, while they stretch the screen. */
   private var spread: Float? = null
   /** Bare hands that are pinching, each with its trigger bit, or 0 once the pinch is spoken for. */
   private val pinches = HashMap<Entity, Int>()
-  /** Bare hands whose middle finger pinches, each with when it began, or 0 once it counted as held. */
-  private val middles = HashMap<Entity, Long>()
+  /** The left and the right hand's middle-finger pinch. */
+  private val middles = List(2) { FingerHold(FingerHold.LOCK_MS) }
   /** The bare hand whose pinch turns the view, once it has. */
   private var pulling: Entity? = null
   private var gripping: Entity? = null
@@ -968,6 +1024,8 @@ private class RemoteSystem(
     val hands = ArrayList<Hand>()
     val pinching = ArrayList<V3>()
     var pincher: Entity? = null
+    val body = Query.where { has(AvatarBody.id) }.eval().map { it.getComponent<AvatarBody>() }.firstOrNull { it.isPlayerControlled }
+    val bareHands = BooleanArray(2)
     for (entity in Query.where { has(Controller.id) }.eval().filter { it.isLocal() }) {
       val controller = entity.getComponent<Controller>()
       if (!controller.isActive) continue
@@ -978,9 +1036,13 @@ private class RemoteSystem(
       if (controller.type == ControllerType.HAND) {
         // The headset reports a finger-and-thumb pinch as A (right hand) or X (left), never as a
         // trigger. Here it stands for the trigger: it aims at seats, jumps and picks up snacks.
-        // (A middle-finger pinch arrives as B or Y, a fist as the grip.)
+        // (A ring-finger pinch arrives as B or Y, which is for nothing here, and one with the little finger,
+        // or a fist, as the grip. The middle finger's doesn't arrive at all: see HandReader.)
         buttons = pinchAsTrigger(buttons)
         down = pinchAsTrigger(down)
+        val side = if (entity == body?.leftHand) 0 else if (entity == body?.rightHand) 1 else null
+        val middle = side?.let(middleOf)
+        if (side != null) bareHands[side] = true
         // A bare hand has no grip button: a pinch, or a fist, near a snack picks it up instead
         // of pointing, and opening the hand throws it.
         val closed = buttons and (TRIGGER or GRIP) != 0
@@ -988,7 +1050,7 @@ private class RemoteSystem(
         if (movesPanel(entity, closed, 0, !locked())) {
           if (at != null) hands += Hand(entity.id.toInt(), at, false, bare = true, tracked = true)
           pinches.remove(entity)
-          middles.remove(entity)
+          follow(side, middle, taps = false, spent = true)
           aiming = entity
           continue
         }
@@ -998,20 +1060,19 @@ private class RemoteSystem(
           buttons = buttons and (TRIGGER or GRIP).inv()
           down = down and (TRIGGER or GRIP).inv()
           pinches[entity] = 0
-          middles.remove(entity)
         }
         if (locked()) {
           // Locked hands still pick up and throw snacks. Beyond that they only unlock, by the
           // middle finger held.
           pinches.remove(entity)
-          middle(entity, buttons and MIDDLE != 0, taps = false)
+          follow(side, middle, taps = false, spent = grabbing)
           continue
         }
         if (!grabbing && at != null && buttons and TRIGGER != 0) {
           pinching += at
           pincher = entity
         }
-        middle(entity, buttons and MIDDLE != 0, taps = true)
+        follow(side, middle, taps = true, spent = grabbing)
         // A pinch counts as a trigger pull only once it is let go, and only if the other hand
         // didn't pinch too meanwhile: the first pinch of a two-hand stretch must not also bring
         // up the player bar or the jump line.
@@ -1023,7 +1084,7 @@ private class RemoteSystem(
         }
         down = down and TRIGGER.inv()
         // With the middle finger pinching too, the index finger only came along.
-        if (buttons and (GRIP or MIDDLE) != 0 && entity in pinches) pinches[entity] = 0
+        if ((buttons and GRIP != 0 || middle == true) && entity in pinches) pinches[entity] = 0
         if (buttons and TRIGGER == 0) pinches.remove(entity)?.let { down = down or it }
       } else {
         actions = actions or PadButtons.actions(pads(), down)
@@ -1045,7 +1106,9 @@ private class RemoteSystem(
     }
     // A hand that went out of sight mid-pinch pulls nothing when it comes back.
     pinches.keys.retainAll(active.toSet())
-    middles.keys.retainAll(active.toSet())
+    // (A hand out of sight may only be hidden for a moment, so what it held isn't over yet.)
+    for (i in 0..1) if (!bareHands[i]) follow(i, null, taps = false)
+    onHold(middles.mapNotNull { it.progress }.maxOrNull())
     // The first hand keeps the screen until it lets go.
     val hand = gripping?.takeIf { it in grips } ?: grips.keys.firstOrNull()
     if (hand != null || gripping != null) onGrip(hand, grips[hand] ?: 0)
@@ -1087,33 +1150,28 @@ private class RemoteSystem(
     if (actions != 0) onActions(actions)
   }
 
-  /** Follows a bare hand's middle-finger pinch: a short one [taps], one held for a second locks. */
-  private fun middle(hand: Entity, pinched: Boolean, taps: Boolean) {
-    val now = SystemClock.uptimeMillis()
-    val began = middles[hand]
-    if (pinched) {
-      if (began == null) {
-        middles[hand] = now
-      } else if (began != 0L && now - began >= MIDDLE_HOLD_MS) {
-        middles[hand] = 0
-        onMiddle(true)
-      }
-    } else if (began != null) {
-      middles.remove(hand)
-      if (taps && began != 0L && now - began < MIDDLE_TAP_MS) onMiddle(false)
-    }
+  /**
+   * Follows the left (0) or right (1) hand's middle-finger pinch, null while it isn't seen: a short one [taps],
+   * one held for a few seconds locks. [spent]: the hand is busy with something else.
+   */
+  private fun follow(side: Int?, pinched: Boolean?, taps: Boolean, spent: Boolean = false) {
+    val hold = middles[side ?: return]
+    val result = hold.update(pinched, SystemClock.uptimeMillis())
+    if (spent) return hold.spend()
+    if (result == FingerHold.Result.Held) {
+      // Both hands held together are one hold, not a lock and an unlock.
+      middles.forEach { it.spend() }
+      onMiddle(true)
+    } else if (result == FingerHold.Result.Tap && taps) onMiddle(false)
   }
 
   companion object {
-    private const val MIDDLE_TAP_MS = 700L
-    private const val MIDDLE_HOLD_MS = 1_000L
-    private val MIDDLE = ButtonBits.ButtonB or ButtonBits.ButtonY
     private val GRIP = ButtonBits.ButtonSqueezeL or ButtonBits.ButtonSqueezeR
     private val TRIGGER = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR
 
-    /** A bare hand's [buttons] with its pinch (A or X) turned into that hand's trigger. */
+    /** A bare hand's [buttons] with its pinch (A or X) turned into that hand's trigger, and the ring finger's (B or Y) left out. */
     private fun pinchAsTrigger(buttons: Int): Int {
-      var out = buttons and (ButtonBits.ButtonA or ButtonBits.ButtonX).inv()
+      var out = buttons and (ButtonBits.ButtonA or ButtonBits.ButtonX or ButtonBits.ButtonB or ButtonBits.ButtonY).inv()
       if (buttons and ButtonBits.ButtonA != 0) out = out or ButtonBits.ButtonTriggerR
       if (buttons and ButtonBits.ButtonX != 0) out = out or ButtonBits.ButtonTriggerL
       return out

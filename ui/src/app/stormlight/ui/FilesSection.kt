@@ -1,16 +1,19 @@
 package app.stormlight.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,16 +24,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
@@ -38,8 +48,10 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,25 +67,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.stormlight.files.Access
+import app.stormlight.files.Crumb
+import app.stormlight.files.Crumbs
+import app.stormlight.files.Entry
 import app.stormlight.files.FileNames
 import app.stormlight.files.FileRow
 import app.stormlight.files.FileServer
 import app.stormlight.files.FileSort
+import app.stormlight.files.FileView
 import app.stormlight.files.Files
 import app.stormlight.files.FilesPage
 import app.stormlight.files.FilesState
 import app.stormlight.files.ServerField
 import app.stormlight.files.ServerForm
 import app.stormlight.files.ServerKind
+import app.stormlight.files.Thumb
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -232,22 +253,38 @@ private fun host(address: String) = address.substringAfter("://").trimStart('\\'
 @Composable
 private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files) {
   val narrow = LocalNarrow.current
+  val crumbs = remember(page, state.roots, state.servers) { Crumbs.of(page, state.roots, state.servers) }
+  val place = remember(crumbs, state.servers) { Crumbs.place(crumbs, state.servers) }
   Column(Modifier.fillMaxSize()) {
     Row(
         Modifier.fillMaxWidth().padding(if (narrow) 8.dp else 20.dp, 14.dp, if (narrow) 8.dp else 28.dp, 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 48.dp) { files.back() }
-      Label(page.title, Modifier.weight(1f), size = if (narrow) 20 else 26, weight = FontWeight.SemiBold)
-      if (!narrow) Sorts(state, files)
+      Pill("Home", icon = Icons.Default.Home) { files.home() }
+      if (narrow) Label(place, Modifier.weight(1f).align(Alignment.CenterVertically), size = 14, color = Palette.Muted)
+      else AddressBar(crumbs, files, Modifier.weight(1f))
       RoundButton(Icons.Default.Refresh, "Read the folder again", size = 48.dp) { files.refresh() }
     }
     if (narrow) {
+      AddressBar(crumbs, files, Modifier.fillMaxWidth().padding(8.dp, 0.dp, 8.dp, 8.dp))
       Row(
-          Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 8.dp),
+          Modifier.horizontalScroll(rememberScrollState()).padding(8.dp, 0.dp, 8.dp, 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        Views(state, files)
+        Sorts(state, files)
+      }
+    } else {
+      Row(
+          Modifier.fillMaxWidth().padding(32.dp, 0.dp, 28.dp, 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Label(place, Modifier.weight(1f), size = 14, color = Palette.Muted)
+        Views(state, files)
         Sorts(state, files)
       }
     }
@@ -265,10 +302,19 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files) 
       state.rows.isNotEmpty() ->
           // A new list for each folder, so one opened after a long one starts at its top.
           key(page) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(if (narrow) 8.dp else 24.dp, 4.dp, if (narrow) 8.dp else 24.dp, 24.dp),
-            ) {
+            val space = PaddingValues(if (narrow) 8.dp else 24.dp, 4.dp, if (narrow) 8.dp else 24.dp, 24.dp)
+            if (state.view != FileView.List) {
+              val large = state.view == FileView.Large
+              LazyVerticalGrid(
+                  GridCells.Adaptive(if (narrow) (if (large) 150.dp else 105.dp) else if (large) 270.dp else 170.dp),
+                  Modifier.fillMaxSize(),
+                  contentPadding = space,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                items(state.rows.size, key = { state.rows[it].entry.path }) { EntryTile(state.rows[it], large, files) }
+              }
+            } else LazyColumn(Modifier.fillMaxSize(), contentPadding = space) {
               items(state.rows, key = { it.entry.path }) { row -> EntryRow(row, files) }
             }
           }
@@ -282,9 +328,152 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files) 
   }
 }
 
+/**
+ * The folders down to this one, each a button that opens it. When they don't all fit, the middle ones fold into a
+ * "…" that lists them under the bar (in the page itself: the headsets' menus have nowhere to float a menu over).
+ */
+@Composable
+private fun AddressBar(crumbs: List<Crumb>, files: Files, modifier: Modifier) {
+  var open by remember(crumbs) { mutableStateOf(false) }
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  val style = LocalTextStyle.current.merge(TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+  val widest = if (LocalNarrow.current) 120.dp else 240.dp
+  BoxWithConstraints(modifier.clip(CardShape).background(Palette.Raised)) {
+    val room = constraints.maxWidth
+    val hidden =
+        remember(crumbs, room, density, style, widest) {
+          with(density) {
+            val widths =
+                crumbs.mapIndexed { i, crumb ->
+                  val text = measurer.measure(crumb.title, style, maxLines = 1).size.width.toDp() + CrumbEdge * 2 + 1.dp
+                  // (the last has the room the others leave, but isn't worth folding them for all of a long name)
+                  (text.coerceIn(48.dp, widest) + if (i < crumbs.lastIndex) Chevron else 0.dp).roundToPx()
+                }
+            Crumbs.fold(widths, room, (48.dp + Chevron).roundToPx())
+          }
+        }
+    Column {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        crumbs.forEachIndexed { i, crumb ->
+          if (i in hidden) {
+            if (i == hidden.first) {
+              Box(
+                  Modifier.size(48.dp).clip(CardShape).background(if (open) Palette.Raised2 else Color.Transparent)
+                      .clickable(onClickLabel = "Show the folders between") { open = !open },
+                  contentAlignment = Alignment.Center,
+              ) {
+                Label("…", size = 20, weight = FontWeight.Bold)
+              }
+              Next()
+            }
+          } else if (i < crumbs.lastIndex) {
+            CrumbText(crumb.title, Modifier.widthIn(48.dp, widest).clip(CardShape).clickable { files.jump(crumb) })
+            Next()
+          } else CrumbText(crumb.title, Modifier.weight(1f), here = true)
+        }
+      }
+      if (open && !hidden.isEmpty()) {
+        Column(Modifier.fillMaxWidth().background(Palette.Raised2).heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+          hidden.forEach { i ->
+            Row(
+                Modifier.fillMaxWidth().clickable { files.jump(crumbs[i]) }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(Icons.Default.Folder, null, Modifier.size(22.dp), tint = Palette.Bulb)
+              Label(crumbs[i].title, Modifier.weight(1f), size = 17)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+private val CrumbEdge = 12.dp
+private val Chevron = 20.dp
+
+@Composable
+private fun CrumbText(text: String, modifier: Modifier, here: Boolean = false) =
+    Box(modifier.heightIn(min = 48.dp).padding(horizontal = CrumbEdge), contentAlignment = Alignment.CenterStart) {
+      Label(text, size = 17, weight = if (here) FontWeight.SemiBold else FontWeight.Medium, color = if (here) Palette.Bulb else Palette.Text)
+    }
+
+@Composable
+private fun Next() = Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(Chevron), tint = Palette.Muted)
+
 @Composable
 private fun Sorts(state: FilesState, files: Files) =
     FileSort.entries.forEach { sort -> Pill(sort.label, selected = state.sort == sort) { files.setSort(sort) } }
+
+/** How the folder is laid out, as in a file manager. */
+@Composable
+private fun Views(state: FilesState, files: Files) {
+  FileView.entries.forEach { view ->
+    val icon =
+        when (view) {
+          FileView.List -> Icons.AutoMirrored.Filled.ViewList
+          FileView.Medium -> Icons.Default.ViewModule
+          FileView.Large -> Icons.Default.GridView
+        }
+    Pill(view.label, icon = icon, selected = state.view == view) { files.setView(view) }
+  }
+  Box(Modifier.size(1.dp, 28.dp).background(Palette.Raised2))
+}
+
+/** A small picture of a file, as every platform makes them. */
+class PictureThumb(val bitmap: ImageBitmap) : Thumb
+
+private fun icon(entry: Entry) =
+    if (entry.folder) Icons.Default.Folder else if (FileNames.isImage(entry.name)) Icons.Default.Image else Icons.Default.Movie
+
+/** A folder or file with its picture over its name. */
+@Composable
+private fun EntryTile(row: FileRow, large: Boolean, files: Files) {
+  val entry = row.entry
+  var thumb by remember(entry) { mutableStateOf(if (entry.folder) null else files.cachedThumb(entry)) }
+  if (!entry.folder) LaunchedEffect(entry) { if (thumb == null) thumb = files.thumb(entry) }
+  Column(
+      Modifier.fillMaxWidth()
+          .clip(CardShape)
+          .clickable { if (entry.folder) files.openFolder(entry) else files.play(entry) }
+          .padding(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(CardShape).background(Palette.Raised), contentAlignment = Alignment.Center) {
+      val picture = (thumb as? PictureThumb)?.bitmap
+      if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+      else Icon(icon(entry), null, Modifier.fillMaxHeight(if (entry.folder) 0.62f else 0.4f).aspectRatio(1f), tint = if (entry.folder) Palette.Bulb else Palette.Muted)
+      if (row.watched) {
+        Icon(
+            Icons.Default.Check, "Watched",
+            Modifier.align(Alignment.TopStart).padding(6.dp).size(26.dp).clip(CircleShape).background(Palette.Background).padding(3.dp), tint = Palette.Bulb)
+      }
+      if (row.positionMs > 0) {
+        Box(Modifier.align(Alignment.TopEnd).padding(4.dp).clip(CircleShape).background(Palette.Background.copy(alpha = 0.8f))) {
+          RoundButton(Icons.Default.Replay, "Start over", size = 48.dp) { files.play(entry, fromStart = true) }
+        }
+      }
+      if (row.progress > 0f) {
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Palette.Raised2)) {
+          Box(Modifier.fillMaxWidth(row.progress).fillMaxHeight().background(Palette.Bulb))
+        }
+      }
+    }
+    Column(Modifier.padding(horizontal = 4.dp)) {
+      Label(entry.name, size = if (large && !LocalNarrow.current) 17 else 15, weight = FontWeight.Medium, lines = 2)
+      if (!entry.folder && large) {
+        val facts =
+            listOfNotNull(
+                if (row.positionMs > 0) "Resume at ${clock(row.positionMs)}" else null,
+                if (row.durationMs > 0) runtime(row.durationMs) else null,
+                if (row.positionMs == 0L && entry.size > 0) size(entry.size) else null)
+        Label(facts.joinToString("   "), size = 13, color = Palette.Muted)
+      }
+    }
+  }
+}
 
 @Composable
 private fun EntryRow(row: FileRow, files: Files) {
@@ -299,7 +488,7 @@ private fun EntryRow(row: FileRow, files: Files) {
       horizontalArrangement = Arrangement.spacedBy(16.dp),
   ) {
     Icon(
-        if (entry.folder) Icons.Default.Folder else if (FileNames.isImage(entry.name)) Icons.Default.Image else Icons.Default.Movie, null, Modifier.size(28.dp),
+        icon(entry), null, Modifier.size(28.dp),
         tint = if (entry.folder) Palette.Bulb else Palette.Muted)
     Column(Modifier.weight(1f)) {
       Label(entry.name, size = 18, weight = FontWeight.Medium, lines = 2)

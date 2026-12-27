@@ -96,8 +96,8 @@ object LivingRoom :
     for (z in floatArrayOf(-1.8f, -4.6f)) lamps += Lamp(V3(0f, 2.3f, z), LAMPLIGHT * 0.3f, 1.8f)
     // The last of the daylight.
     lamps += Lamp(V3(LEFT + 0.3f, 1.5f, (WINDOW_NEAR + WINDOW_FAR) / 2), V3(0.25f, 0.4f, 0.8f) * 0.5f, 1.2f)
-    val ambient = LAMPLIGHT * 0.13f
-    return Scene(mesh.build(lamps, ambient), lamps, ambient, unseen = pane())
+    val lit = mesh.lit(lamps, LAMPLIGHT * 0.05f)
+    return Scene(lit.mesh, lamps, lit.ambient, unseen = pane())
   }
 
   /** The glass of the window, which only thrown things notice. */
@@ -149,7 +149,7 @@ object LivingRoom :
     fun board(x: Float, near: Float, far: Float) {
       // Every board is cut from a slightly different tree.
       val tone = 0.74f + 0.26f * random.nextFloat()
-      openness = { tone * shaded(it) }
+      openness = { if (Environment.LivingRoom.look.shadows) tone * tone else tone * shaded(it) }
       sheet(1, max(1, ((near - far) / 0.28f).toInt()), Surface.Oak, facing = V3(x, 50f, near)) { u, v ->
         V3(x + width * u, 0f, near + (far - near) * v)
       }
@@ -313,7 +313,7 @@ object LivingRoom :
     // One long, low cabinet on legs.
     openness = { 0.55f + 0.45f * ease(0.1f, 0.4f, it.y) }
     for (i in -1..1) {
-      pillow(V3(i * 1.16f, 0.28f, -0.29f), V3(0.575f, 0.16f, 0.23f), 0.012f, Surface.Oak, 2, Triple(4, 0, 0))
+      pillow(V3(i * 1.16f, 0.28f, -0.29f), V3(0.575f, 0.16f, 0.23f), 0.012f, Surface.OakAcross, 2, Triple(4, 0, 0))
       pillow(V3(i * 1.16f, 0.28f, -0.53f), V3(0.2f, 0.014f, 0.012f), 0.01f, Surface.Trim, 1)
     }
     for (x in floatArrayOf(-1.55f, 0f, 1.55f)) for (z in floatArrayOf(-0.14f, -0.44f)) {
@@ -393,7 +393,7 @@ object LivingRoom :
       pillow(at + V3(side * half, top / 2, -deep), V3(0.016f, top / 2, deep), 0.006f, Surface.Oak, 1, Triple(0, 5, 0))
     }
     val levels = floatArrayOf(0.1f, 0.5f, 0.88f, 1.26f, 1.63f, top - 0.016f)
-    for (y in levels) pillow(at + V3(0f, y, -deep), V3(half - 0.016f, 0.016f, deep), 0.006f, Surface.Oak, 1, Triple(3, 0, 0))
+    for (y in levels) pillow(at + V3(0f, y, -deep), V3(half - 0.016f, 0.016f, deep), 0.006f, Surface.OakAcross, 1, Triple(3, 0, 0))
     val covers =
         listOf(
             Surface.WallPanel, Surface.SeatBlue, Surface.Linen, Surface.Acoustic, Surface.Seat, Surface.Plaster,
@@ -579,8 +579,8 @@ object LivingRoom :
     // The coffee table, with what ends up on one.
     val at = V3(0.05f, 0f, -2.0f)
     openness = { 0.55f + 0.45f * ease(0.1f, 0.38f, it.y) }
-    pillow(at + V3(0f, 0.365f, 0f), V3(0.72f, 0.02f, 0.31f), 0.018f, Surface.Oak, 3, Triple(6, 0, 2))
-    pillow(at + V3(0f, 0.15f, 0f), V3(0.62f, 0.012f, 0.24f), 0.01f, Surface.Oak, 1, Triple(3, 0, 1))
+    pillow(at + V3(0f, 0.365f, 0f), V3(0.72f, 0.02f, 0.31f), 0.018f, Surface.OakAcross, 3, Triple(6, 0, 2))
+    pillow(at + V3(0f, 0.15f, 0f), V3(0.62f, 0.012f, 0.24f), 0.01f, Surface.OakAcross, 1, Triple(3, 0, 1))
     for (x in floatArrayOf(-0.62f, 0.62f)) for (z in floatArrayOf(-0.23f, 0.23f)) {
       lathe(at + V3(x, 0.01f, z), listOf(0.02f to 0f, 0.024f to 0.34f), Surface.Oak, 8)
     }
@@ -618,7 +618,7 @@ object LivingRoom :
   private fun MeshBuilder.dining(lamps: MutableList<Lamp>) {
     val at = V3(5.5f, 0f, -3.9f)
     openness = { 0.55f + 0.45f * ease(0.2f, 0.74f, it.y) }
-    pillow(at + V3(0f, 0.735f, 0f), V3(0.85f, 0.02f, 0.45f), 0.015f, Surface.Oak, 2, Triple(5, 0, 2))
+    pillow(at + V3(0f, 0.735f, 0f), V3(0.85f, 0.02f, 0.45f), 0.015f, Surface.OakAcross, 2, Triple(5, 0, 2))
     for (x in floatArrayOf(-0.76f, 0.76f)) for (z in floatArrayOf(-0.36f, 0.36f)) {
       lathe(at + V3(x, 0f, z), listOf(0.022f to 0f, 0.032f to 0.72f), Surface.Oak, 8)
     }
@@ -626,7 +626,7 @@ object LivingRoom :
         MeshBuilder().apply {
           openness = { 0.5f + 0.5f * ease(0f, 0.6f, it.y) }
           pillow(V3(0f, 0.45f, 0f), V3(0.21f, 0.022f, 0.2f), 0.02f, Surface.Acoustic, 2)
-          pillow(V3(0f, 0.72f, -0.2f), V3(0.2f, 0.11f, 0.014f), 0.012f, Surface.Oak, 2, Triple(4, 0, 0)) {
+          pillow(V3(0f, 0.72f, -0.2f), V3(0.2f, 0.11f, 0.014f), 0.012f, Surface.OakAcross, 2, Triple(4, 0, 0)) {
             V3(it.x, it.y, it.z - (it.y - 0.45f) * 0.15f + 0.8f * it.x * it.x)
           }
           for (x in floatArrayOf(-0.18f, 0.18f)) {
@@ -666,7 +666,7 @@ object LivingRoom :
     val counter = V3(0.45f, 0f, -6.28f)
     openness = { 0.5f + 0.5f * ease(0f, 0.8f, it.y) }
     pillow(counter + V3(0f, 0.44f, -0.03f), V3(1.52f, 0.44f, 0.3f), 0.015f, front, 1, Triple(9, 3, 0))
-    pillow(counter + V3(0f, COUNTER - 0.02f, 0.03f), V3(1.62f, 0.022f, 0.43f), 0.014f, Surface.Oak, 2, Triple(10, 0, 2))
+    pillow(counter + V3(0f, COUNTER - 0.02f, 0.03f), V3(1.62f, 0.022f, 0.43f), 0.014f, Surface.OakAcross, 2, Triple(10, 0, 2))
     for (x in floatArrayOf(-0.75f, 0.75f)) pendant(counter + V3(x, 1.72f, 0f), 0.15f, lamps, 1.1f)
 
     openness = { 0.55f + 0.45f * ease(0f, 0.8f, it.y) }
@@ -699,7 +699,7 @@ object LivingRoom :
     for (side in floatArrayOf(-1f, 1f)) {
       pillow(V3(x + side * 0.47f, 1.06f, BACK - 0.005f), V3(0.045f, 1.06f, 0.06f), 0.01f, Surface.Oak, 1, Triple(0, 4, 0))
     }
-    pillow(V3(x, 2.165f, BACK - 0.005f), V3(0.515f, 0.045f, 0.06f), 0.01f, Surface.Oak, 1, Triple(2, 0, 0))
+    pillow(V3(x, 2.165f, BACK - 0.005f), V3(0.515f, 0.045f, 0.06f), 0.01f, Surface.OakAcross, 1, Triple(2, 0, 0))
     pillow(V3(x + 0.33f, 1.0f, BACK + 0.075f), V3(0.055f, 0.012f, 0.012f), 0.01f, Surface.Trim, 1)
     // The console and what's on it.
     val at = V3(LEFT + 0.21f, 0f, -6.1f)

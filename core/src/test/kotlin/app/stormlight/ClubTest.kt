@@ -7,6 +7,7 @@ import app.stormlight.cinema.Club
 import app.stormlight.cinema.Collider
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Mesh3
+import app.stormlight.cinema.HeadHeight
 import app.stormlight.cinema.Posture
 import app.stormlight.cinema.ScreenMemory
 import app.stormlight.cinema.Seat
@@ -58,9 +59,12 @@ class ClubTest {
   @Test
   fun everyoneStandsAtAHumanHeight() {
     for (head in listOf(0.7f, 1.1f, 1.25f, 1.5f, 1.62f, 1.75f, 1.95f)) {
-      val eyes = head + CinemaLayout.standingLift(place, head)
+      val eyes = head + CinemaLayout.headLift(place, head)
       assertEquals(maxOf(1.62f, head), eyes, 0.001f)
-      assertEquals(0f, CinemaLayout.standingLift(CinemaSettings(Environment.Lounge), head), 0f)
+    }
+    // In a seat the eyes are where the seat has them, from a low sofa or measured while still standing.
+    for (head in listOf(0.4f, 0.85f, 1.2f, 1.7f)) for (seated in listOf(Environment.Lounge, Environment.Theatre, Environment.Void)) {
+      assertEquals(1.2f, head + CinemaLayout.headLift(CinemaSettings(seated), head), 0.001f)
     }
   }
 
@@ -76,6 +80,30 @@ class ClubTest {
     assertEquals(1, (8_020L..8_940L step 20).count { posture.changed(0.45f, it) })
     assertFalse(posture.changed(0f, 9_000L))
     assertEquals(1, (9_020L..11_540L step 20).count { posture.changed(-0.45f, it) })
+  }
+
+  @Test
+  fun sittingDownIsNoticedInASeatToo() {
+    val posture = Posture()
+    assertEquals(1, (0L..2_520L step 20).count { posture.changed(-0.45f, it, standing = false) })
+    // A look over the seats in front is allowed; staying up isn't sitting high.
+    for (t in 3_000L..7_000L step 20) assertFalse(posture.changed(0.45f, t, standing = false))
+    assertFalse(posture.changed(0f, 7_020L, standing = false))
+    assertEquals(1, (8_000L..13_020L step 20).count { posture.changed(0.45f, it, standing = false) })
+  }
+
+  @Test
+  fun ownHeadHeightIsKept() {
+    var kept: String? = null
+    val height = HeadHeight(null) { kept = it }
+    assertEquals(0f, height.raise.value, 0f)
+    height.set(0.15f)
+    assertEquals(0.15f, HeadHeight(kept) {}.raise.value, 0f)
+    height.set(9f)
+    assertEquals(HeadHeight.MOST, height.raise.value, 0f)
+    for (bad in listOf("", "NaN", "high")) assertEquals(0f, HeadHeight(bad) {}.raise.value, 0f)
+    height.measureAgain()
+    assertEquals(1, height.asked)
   }
 
   @Test

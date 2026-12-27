@@ -126,7 +126,7 @@ fun MouseHints(modifier: Modifier, gap: Dp) {
       verticalArrangement = Arrangement.spacedBy(gap),
   ) {
     Text("Mouse and keyboard", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    Hint("Click", "Menus, buttons and seats (click a seat to mark it, again to sit there)")
+    Hint("Click", "Menus, buttons and seats (while something plays, click a seat to mark it, again to sit there)")
     Hint("Right-drag", "Look around (or W A S D, or the arrow keys)")
     Hint("T", "Pick up a tomato, then click to throw it where you point")
     Hint("P", "Pick up popcorn, then click to throw it where you point")

@@ -241,6 +241,8 @@ class QuestPlayer(private val context: Context) : Player {
     val picture = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
     // Android says it can show MPEG-4 (DivX, Xvid), but smears most of it.
     val smeared = picture.any { it.mediaTrackGroup.getFormat(0).sampleMimeType == MimeTypes.VIDEO_MP4V }
+    val sound = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    val silent = sound.isNotEmpty() && sound.none { it.isSupported }
     if (picture.isNotEmpty() && (smeared || picture.none { it.isSupported })) {
       player.setVideoSurface(null)
       Handler(player.applicationLooper).post {
@@ -248,6 +250,13 @@ class QuestPlayer(private val context: Context) : Player {
         release()
         model.onPlayerError("This device can't show this kind of video (${name(picture)}). The PC version may.")
       }
+      return
+    }
+    // Sound Android has no decoder for (the MP2 of most MPG files, often AC3 and DTS), which mpv has. Not 4K:
+    // too much for it to draw smoothly on a headset.
+    if (silent && mpvCan(plan ?: return) && picture.none { it.mediaTrackGroup.getFormat(0).run { width > 1920 || height > 1920 } }) {
+      player.setVideoSurface(null)
+      Handler(player.applicationLooper).post { handOver(player) }
       return
     }
     var sounds = 0
@@ -268,8 +277,6 @@ class QuestPlayer(private val context: Context) : Player {
               id = type * 1000L + number, streamType = type, codec = codec, selected = group.isSelected,
               displayTitle = if (group.isSupported) label else "$label, can't be played here")
         }
-    val sound = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-    val silent = sound.isNotEmpty() && sound.none { it.isSupported }
     model.onTracks(found, if (silent) "No sound: this device can't play this file's kind (${name(sound)})" else null)
   }
 

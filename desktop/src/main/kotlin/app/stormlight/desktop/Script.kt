@@ -47,6 +47,7 @@ class Script(file: File, private val window: MainWindow) {
       "type" -> rest.forEach { window.typed("$it") }
       "key" -> window.key(numbers[0].toInt())
       "scroll" -> window.scrollBy(numbers[0])
+      "stick" -> window.stickBy(numbers[0])
       "look" -> window.look(numbers[0], numbers[1])
       "walk" -> window.scriptStep = Vector3f(numbers[0], numbers[1], numbers[2])
       "place" -> cinema { copy(environment = Environment.valueOf(rest)) }
@@ -54,6 +55,9 @@ class Script(file: File, private val window: MainWindow) {
       "chair" -> cinema { copy(chair = rest.toInt()) }
       "hand" -> window.scriptHands = listOf(Hand(0, window.nearEye(numbers[0], numbers[1], numbers[2]), numbers[3] > 0))
       "fling" -> window.scriptFling = window.nearEye(numbers[0], numbers[1], numbers[2]) to now
+      // What only shows in a headset: the head height page, and a hold that locks bare hands, so far done.
+      "heights" -> window.change { it.headHeight.offered.value = rest == "on" }
+      "locking" -> window.showLocking(numbers.firstOrNull())
       "size" -> cinema { copy(screenScale = numbers[0]) }
       "drag" -> {
         window.scriptMouse = numbers[0] to numbers[1]

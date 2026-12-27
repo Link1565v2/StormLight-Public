@@ -28,9 +28,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.stormlight.AppModel
+import app.stormlight.cinema.HeadHeight
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PadButton
 import app.stormlight.cinema.PadMap
+import kotlin.math.roundToInt
 
 @Composable
 private fun Page(title: String, content: @Composable ColumnScope.() -> Unit) =
@@ -51,6 +53,38 @@ internal fun PlayerBarPage(model: AppModel) =
       BarHideChoices(model)
     }
 
+/** How high the viewer's head is. */
+@Composable
+internal fun HeadHeightPage(model: AppModel) =
+    Page("Head height") {
+      Label("If you sit too low or too high, get comfortable the way you'll watch, look ahead and press Measure me again. " +
+          "Then go up or down until it feels right. It's kept for every place.",
+          size = 15, color = Palette.Muted, lines = 4)
+      HeadHeightChoice(model)
+    }
+
+/** Raises or lowers the viewer's head, or measures it again. Also beside the film, on the player bar. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HeadHeightChoice(model: AppModel) {
+  val height = model.headHeight
+  val offered by height.offered.collectAsState()
+  if (!offered) return
+  val raise by height.raise.collectAsState()
+  FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Label("Head height: ${headHeight(raise)}", Modifier.align(Alignment.CenterVertically).widthIn(min = 200.dp), color = Palette.Muted)
+    Pill("Lower") { height.set(raise - HeadHeight.STEP) }
+    Pill("Higher") { height.set(raise + HeadHeight.STEP) }
+    if (raise != 0f) Pill("Reset") { height.set(0f) }
+    Pill("Measure me again") { height.measureAgain() }
+  }
+}
+
+internal fun headHeight(raise: Float): String {
+  val cm = (raise * 100).roundToInt()
+  return if (cm == 0) "Usual" else if (cm > 0) "$cm cm up" else "${-cm} cm down"
+}
+
 /** What each button of the controllers does, for each hand. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,7 +95,7 @@ internal fun ButtonsPage(model: AppModel) =
       Label("Press one to change it. One button always selects.", size = 15, color = Palette.Muted, lines = 2)
       Label("Bare hands: pinch to select, or with the middle finger for the player bar. To turn, pinch at nothing " +
           "and pull sideways, or swipe your thumb left or right along your index finger. Hold a middle-finger pinch " +
-          "for a second to lock your hands, and again to unlock them. Locked hands press nothing on the menus: they " +
+          "for 3 seconds to lock your hands, and again to unlock them. Locked hands press nothing on the menus: they " +
           "only pick up and throw popcorn and tomatoes.", size = 15, color = Palette.Muted, lines = 4)
       HandLockChoice(model)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

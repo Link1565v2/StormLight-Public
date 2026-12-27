@@ -409,15 +409,23 @@ class Headset(private val window: Long) {
   private val posture = Posture()
 
   /**
-   * Where people stand, the viewer's eyes are at standing height whether they really stand or sit. Should they get
-   * up or sit down there, that is measured again: added to the height they have already, it would make a giant of them.
+   * The viewer's eyes are at the height the place wants, whether they really stand or sit. Should they get up or sit
+   * down, that is measured again: added to the height they have already, it would make a giant of them, or leave
+   * them low in their seat.
    */
   private fun followPosture() {
-    val anchor = anchor ?: return
-    val head = headPose ?: return
-    if (!standing) return posture.reset()
-    val up = Matrix4f(anchor).mul(head).getTranslation(Vector3f()).y
-    if (posture.changed(up, System.nanoTime() / 1_000_000)) this.anchor = Matrix4f().translation(0f, -up, 0f).mul(anchor)
+    val up = headUp() ?: return
+    if (posture.changed(up, System.nanoTime() / 1_000_000, standing)) measureHeight()
+  }
+
+  /** How far the head is above where it was measured, in metres. */
+  private fun headUp(): Float? = Matrix4f(anchor ?: return null).mul(headPose ?: return null).getTranslation(Vector3f()).y
+
+  /** Makes the height the viewer's eyes are at now the one that belongs in the cinema. Which way they face stays. */
+  fun measureHeight() {
+    val up = headUp() ?: return
+    posture.reset()
+    anchor = Matrix4f().translation(0f, -up, 0f).mul(anchor)
   }
 
   /** True when the viewer looks more than 45 degrees away from where the screen is. */

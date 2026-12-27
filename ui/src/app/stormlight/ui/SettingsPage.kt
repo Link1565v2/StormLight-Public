@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Height
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
@@ -125,6 +126,14 @@ internal fun SettingsPage(
           onOpen(SidePage.History)
         }
     SettingRow("Player bar", "When it puts itself away during a film", Icons.Default.Timer) { onOpen(SidePage.PlayerBar) }
+    // Only with a headset on is there a head to place.
+    val heights by model.headHeight.offered.collectAsState()
+    if (heights) {
+      val raise by model.headHeight.raise.collectAsState()
+      SettingRow("Head height", "Sit higher or lower, or measure your height again", Icons.Default.Height, state = headHeight(raise)) {
+        onOpen(SidePage.HeadHeight)
+      }
+    }
     // A phone or tablet has no controllers.
     if (!LocalCompact.current) {
       SettingRow("Controller buttons", "Choose what each button does", Icons.Default.SportsEsports) { onOpen(SidePage.Buttons) }

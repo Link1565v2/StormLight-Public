@@ -99,6 +99,8 @@ object PcFiles : LocalFiles {
     System.getProperty("stormlight.files")?.let { return listOf(LocalRoot(File(it).name, it)) }
     return PcSystem.current.places()
   }
+
+  override fun thumbs() = MpvThumbs()
 }
 
 /** mpv decodes practically everything, so the server rarely has to convert. */

@@ -30,19 +30,29 @@ enum class Environment(
   // Rooms send a place as its number, so new ones go last: an older app must not take one for another.
   Rooftop("City rooftop", hasSeats = true),
   LivingRoom("Living room", hasSeats = true),
-  Club("Music club", hasSeats = true);
+  Club("Music club", hasSeats = true),
+  StarVoid("Starry void"),
+  Moon("Moon", hasSeats = true),
+  Station("Space station", hasSeats = true);
 
   /** Outdoors at night. */
   val stars
     get() = this == Starlight || this == DriveIn || this == Rooftop
 
+  /** How much this place spends on looking real. */
+  val look: Look by lazy { Look.of(this) }
+
   /** Nothing but a screen, which the viewer can put anywhere. */
   val isFree
-    get() = this == Void || this == Room
+    get() = this == Void || this == StarVoid || this == Room
+
+  /** Under the stars of deep space, all round and with no air in between. */
+  val isSpace
+    get() = this == StarVoid || this == Moon || this == Station
 
   companion object {
-    /** Every place in the order the menus list them: the cinemas first. */
-    val menu = entries.sortedBy { !it.hasSeats }
+    /** Every place in the order the menus list them: the cinemas first, and the two voids side by side. */
+    val menu = entries.filter { it.hasSeats } + listOf(Starlight, Void, StarVoid, Room)
   }
 }
 
@@ -201,11 +211,12 @@ object CinemaLayout {
   fun eyeHeight(settings: CinemaSettings): Float = Venue.of(settings.environment)?.eyeHeight ?: EYE_HEIGHT
 
   /**
-   * How far to raise a viewer whose real eyes are [head] above their real floor. Where people stand, someone on
+   * How far to raise a viewer whose real eyes are [head] above their real floor, or lower them if less than 0. In a
+   * seat their eyes belong where the seat has them, however low their own sofa is. Where people stand, someone on
    * their sofa is lifted to stand with the rest. Someone who really stands isn't: they keep their own height.
    */
-  fun standingLift(settings: CinemaSettings, head: Float): Float =
-      if (Venue.of(settings.environment)?.standing == true) max(0f, Venue.STANDING_EYES - head) else 0f
+  fun headLift(settings: CinemaSettings, head: Float): Float =
+      (eyeHeight(settings) - head).let { if (Venue.of(settings.environment)?.standing == true) max(0f, it) else it }
 
   /** The chair the viewer sits in, as an index into [Venue.chairs], or -1 without chairs. */
   fun chair(settings: CinemaSettings): Int {

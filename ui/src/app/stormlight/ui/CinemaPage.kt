@@ -18,11 +18,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Nightlife
 import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
@@ -113,8 +116,11 @@ private val Environment.icon
         Environment.Club -> Icons.Default.Nightlife
         Environment.Rooftop -> Icons.Default.LocationCity
         Environment.LivingRoom -> Icons.Default.Tv
+        Environment.Moon -> Icons.Default.Landscape
+        Environment.Station -> Icons.Default.RocketLaunch
         Environment.Starlight -> Icons.Default.NightsStay
         Environment.Void -> Icons.Default.DarkMode
+        Environment.StarVoid -> Icons.Default.AutoAwesome
         Environment.Room -> Icons.Default.Visibility
         else -> Icons.Default.Theaters
       }
@@ -130,7 +136,10 @@ private val Environment.about
         Environment.Club -> "Standing room at a small gig, by the stage"
         Environment.Rooftop -> "Sofas and deckchairs high above the city lights"
         Environment.LivingRoom -> "At home on the couch, with a 100-inch TV"
-        Environment.Starlight -> "A screen under the night sky"
+        Environment.Moon -> "A terrace among the craters, with the Earth in the sky"
+        Environment.Station -> "A glass dome in orbit, high above the Earth"
+        Environment.Starlight -> "A screen on a grassy hillside at night"
         Environment.Void -> "Just the screen, in the dark"
+        Environment.StarVoid -> "Just the screen, with stars all round you"
         Environment.Room -> "The screen in your own room"
       }

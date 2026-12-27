@@ -69,6 +69,10 @@ interface LibMpv : Library {
     const val RENDER_GL_INIT = 2
     const val RENDER_GL_FBO = 3
     const val RENDER_BLOCK_FOR_TARGET_TIME = 12
+    const val RENDER_SW_SIZE = 17
+    const val RENDER_SW_FORMAT = 18
+    const val RENDER_SW_STRIDE = 19
+    const val RENDER_SW_POINTER = 20
     const val UPDATE_FRAME = 1L
 
     /** From a file, or by the name the system knows it by. */

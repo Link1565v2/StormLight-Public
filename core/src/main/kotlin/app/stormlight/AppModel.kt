@@ -1,6 +1,7 @@
 package app.stormlight
 
 import app.stormlight.cinema.BarHide
+import app.stormlight.cinema.HeadHeight
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.PadMap
 import app.stormlight.cinema.Environment
@@ -377,6 +378,9 @@ class AppModel(
   private val _barHide = MutableStateFlow(BarHide.parse(store.get(KEY_BAR_HIDE)))
   /** Whether and when the player bar puts itself away. */
   val barHide: StateFlow<BarHide> = _barHide.asStateFlow()
+
+  /** How high the viewer has set their head, in the headset versions. */
+  val headHeight = HeadHeight(store.get(KEY_HEAD_HEIGHT)) { store.set(KEY_HEAD_HEIGHT, it) }
 
   private val _handsLocked = MutableStateFlow(false)
   /** True while bare hands' gestures are switched off, until the app is next started. */
@@ -1714,6 +1718,7 @@ class AppModel(
     private const val KEY_QUALITY = "quality"
     private const val KEY_ACCENT = "menu_colour"
     private const val KEY_BAR_HIDE = "player_bar_hides"
+    private const val KEY_HEAD_HEIGHT = "head_height"
     private const val KEY_SHARP_FILM = "film_on_own_layer"
     private const val KEY_PADS = "controller_buttons"
     private const val KEY_PLAIN_FILM = "just_the_film"

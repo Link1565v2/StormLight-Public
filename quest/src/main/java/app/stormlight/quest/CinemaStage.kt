@@ -14,12 +14,14 @@ import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Collider
 import app.stormlight.cinema.Figure
+import app.stormlight.cinema.HeadHeight
 import app.stormlight.cinema.Posture
 import app.stormlight.cinema.Shown
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.SnackModels
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Mesh3
+import app.stormlight.cinema.NightSky
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.PadMap
 import app.stormlight.cinema.PanelMove
@@ -89,6 +91,7 @@ class CinemaStage(
     private val player: QuestPlayer,
     private val panelMove: PanelMove,
     private val pads: () -> PadMap,
+    private val height: HeadHeight,
 ) {
   private val scene
     get() = activity.scene
@@ -318,6 +321,7 @@ class CinemaStage(
 
   /** Called every frame. */
   fun tick() {
+    followHeadSetting()
     if (headHeight == null || headGuessed) measureHead() else followPosture()
     placePadlock()
     val target = if (playing?.playing == true || (playing == null && songPlaying)) 0f else 1f
@@ -338,51 +342,88 @@ class CinemaStage(
   // ---- Viewer and panels ----
 
   private fun measureHead() {
-    val y = scene.getViewerPose().t.y
-    // The floor the viewer is on now, which is level 0 until they are first seated.
-    val floor = placedFor?.let { CinemaLayout.seat(it)[1] + raised } ?: 0f
-    val height = listOf(y - floor, y).firstOrNull { it in 0.6f..2.2f }
+    if (moving()) return
+    val y = scene.getViewerPose().t.y - originY
+    val height = y.takeIf { it in 0.6f..2.2f }
     if (height == null && (headGuessed || ++headTries < HEAD_TRIES)) return
-    // Lying down, or a floor level set wrongly: after a couple of seconds the nearest sensible
-    // height does, rather than leaving the viewer with no menu. A real one still replaces it.
-    headHeight = height ?: (y - floor).coerceIn(0.6f, 2.2f)
+    // Lying down, or a floor level set wrongly: after a couple of seconds it does as it is, rather than
+    // leaving the viewer with no menu. A likelier one still replaces it.
+    headHeight = y
     headGuessed = height == null
     headTries = 0
     placeViewer()
   }
 
-  /** How far a viewer who really sits is raised where people stand. */
+  /** How far the viewer is raised, or lowered, to have their eyes where the place wants them. */
   private var raised = 0f
+
+  /** How high the viewer's real floor is in the cinema, and when that last changed. */
+  private var originY = 0f
+  private var originAt = 0L
+
+  /** Puts the viewer's floor where their seat, their height and what they set themselves have it, facing [yaw] or as they do. */
+  private fun moveViewer(yaw: Float? = null) {
+    val seat = CinemaLayout.seat(settings)
+    originY = seat[1] + raised + lift + headSet
+    originAt = SystemClock.uptimeMillis()
+    // (The scene keeps the head's heading when given no turn.)
+    if (yaw == null) scene.setViewOrigin(seat[0], originY, seat[2]) else scene.setViewOrigin(seat[0], originY, seat[2], yaw)
+  }
+
+  /** The head's place follows a moved viewer only a frame or two later, and says nothing until then. */
+  private fun moving() = SystemClock.uptimeMillis() - originAt < 250
+
+  /** The head height set on the menu, as last used. */
+  private var headSet = 0f
+  private var headAsked = height.asked
+
+  /** Follows the head height page: a new height, or a wish to be measured again. */
+  private fun followHeadSetting() {
+    if (height.asked != headAsked) {
+      headAsked = height.asked
+      headHeight = null
+      headGuessed = false
+      headTries = 0
+      lift = 0f
+      posture.reset()
+    }
+    if (height.raise.value == headSet) return
+    headSet = height.raise.value
+    if (headHeight == null) return
+    moveViewer()
+    placePanels()
+  }
+
   private val posture = Posture()
 
   /**
-   * Someone who gets up or sits down where people stand is measured again: the lift that made them stand while
-   * they sat would make a giant of them.
+   * Someone who gets up or sits down is measured again: the lift that made them stand while they sat would make a
+   * giant of them, and someone measured before they sat down would end up low in their seat.
    */
   private fun followPosture() {
     val head = headHeight ?: return
     val placed = placedFor ?: return
-    if (Venue.of(placed.environment)?.standing != true) return posture.reset()
-    val now = scene.getViewerPose().t.y - (CinemaLayout.seat(placed)[1] + raised + lift)
-    if (now !in 0.6f..2.2f || !posture.changed(now - head, SystemClock.uptimeMillis())) return
+    if (moving()) return
+    val now = scene.getViewerPose().t.y - originY
+    val standing = Venue.of(placed.environment)?.standing == true
+    if (now !in 0.2f..2.4f || !posture.changed(now - head, SystemClock.uptimeMillis(), standing)) return
     headHeight = now
     placeViewer()
   }
 
   private fun placeViewer() {
     val head = headHeight ?: return
-    raised = CinemaLayout.standingLift(settings, head)
+    raised = CinemaLayout.headLift(settings, head)
     val before = placedFor
     placedFor = settings
-    val seat = CinemaLayout.seat(settings)
     if (before != null && before.environment == settings.environment) {
       // Another seat, or another setting, in the same place: the viewer moves, and whichever way
-      // they face stays as it is. (The scene keeps the head's heading when given no turn.)
-      scene.setViewOrigin(seat[0], seat[1] + raised + lift, seat[2])
+      // they face stays as it is.
+      moveViewer()
     } else {
       // Opening, another place, or recentring: the way the viewer looks faces the screen.
       lift = 0f
-      scene.setViewOrigin(seat[0], seat[1] + raised, seat[2], CinemaLayout.facing(settings))
+      moveViewer(CinemaLayout.facing(settings))
     }
     pointAt(null)
     placePanels()
@@ -394,7 +435,7 @@ class CinemaStage(
   private fun placePanels() {
     val head = headHeight ?: return
     val seat = CinemaLayout.seat(settings)
-    val eye = Vector3(seat[0], seat[1] + head + raised + lift, seat[2])
+    val eye = Vector3(seat[0], seat[1] + head + raised + lift + headSet, seat[2])
     val place = CinemaLayout.panels(settings)
     panelEye = V3(eye.x, eye.y, eye.z)
     val menu =
@@ -722,8 +763,7 @@ class CinemaStage(
   fun nudgeUp(way: Int) {
     if (headHeight == null) return
     lift = (lift + way * CinemaLayout.NUDGE_LIFT).coerceIn(-CinemaLayout.MAX_LIFT, CinemaLayout.MAX_LIFT)
-    val seat = CinemaLayout.seat(settings)
-    scene.setViewOrigin(seat[0], seat[1] + raised + lift, seat[2])
+    moveViewer()
     placePanels()
   }
 
@@ -742,6 +782,16 @@ class CinemaStage(
     activity.registerMeshCreator("mesh://stormlight_padlock_open") { padlockMesh(open = true, white) }
     listOf(hidden("mesh://stormlight_padlock_shut"), hidden("mesh://stormlight_padlock_open"))
   }
+  /** The ring round the padlock, filled a step further in each. (One mesh at a time: nothing lies close behind it.) */
+  private val rings: List<Entity> by lazy {
+    val amber = glowMaterial(Color.argb(255, 255, 196, 84), through = true)
+    List(RING_STEPS) { i ->
+      activity.registerMeshCreator("mesh://stormlight_padlock_ring_$i") { ringMesh((i + 1f) / RING_STEPS, amber) }
+      hidden("mesh://stormlight_padlock_ring_$i")
+    }
+  }
+  private var ringShown = -1
+  private var padlockHold: Float? = null
   private var padlockUntil = 0L
   private var padlockOpen = false
   private var padlockShown = false
@@ -752,9 +802,16 @@ class CinemaStage(
     padlockUntil = SystemClock.uptimeMillis() + PADLOCK_MS
   }
 
+  /** While a hold counts, [done] from 0 to 1: the padlock as it is now, with its ring filled so far. */
+  fun showHold(locked: Boolean, done: Float?) {
+    padlockHold = done
+    if (done != null) padlockOpen = !locked
+  }
+
   /** Keeps the padlock up and to the right of where the viewer looks, then puts it away. */
   private fun placePadlock() {
-    val show = SystemClock.uptimeMillis() < padlockUntil
+    val hold = padlockHold
+    val show = hold != null || SystemClock.uptimeMillis() < padlockUntil
     if (!show && !padlockShown) return
     padlockShown = show
     val head = scene.getViewerPose()
@@ -766,41 +823,70 @@ class CinemaStage(
         padlock.setComponent(Visible(false))
       }
     }
+    val ring = if (hold == null) -1 else (hold * RING_STEPS).toInt().coerceIn(0, RING_STEPS - 1)
+    if (ring != ringShown && ringShown >= 0) rings[ringShown].setComponent(Visible(false))
+    ringShown = ring
+    if (ring >= 0) rings[ring].setComponents(Transform(Pose(at, head.q)), Visible(true))
   }
 
   /** A padlock about 5 cm tall, upright and facing along Z: a body with a shackle, lifted out on one side when [open]. */
-  private fun padlockMesh(open: Boolean, material: SceneMaterial): SceneMesh {
-    val size = 0.045f
-    val points = ArrayList<Float>()
-    val indices = ArrayList<Int>()
-    fun corner(x: Float, y: Float): Int {
-      points += x * size
-      points += y * size
-      points += 0f
-      return points.size / 3 - 1
-    }
-    // Both ways round, so it shows whichever way it faces.
-    fun face(a: Int, b: Int, c: Int, d: Int) { indices += listOf(a, b, c, b, d, c, a, c, b, b, c, d) }
-    fun rect(x0: Float, x1: Float, y0: Float, y1: Float) = face(corner(x0, y0), corner(x1, y0), corner(x0, y1), corner(x1, y1))
+  private fun padlockMesh(open: Boolean, material: SceneMaterial): SceneMesh = FlatShape().run {
     rect(-0.5f, 0.5f, -0.7f, 0f)
     val lift = if (open) 0.45f else 0.2f
     rect(-0.36f, -0.22f, 0f, lift)
     rect(0.22f, 0.36f, if (open) lift - 0.15f else 0f, lift)
-    val sides = 12
-    var last: Pair<Int, Int>? = null
-    for (i in 0..sides) {
-      val angle = i * Math.PI.toFloat() / sides
-      val inner = corner(cos(angle) * 0.22f, lift + sin(angle) * 0.22f)
-      val outer = corner(cos(angle) * 0.36f, lift + sin(angle) * 0.36f)
-      last?.let { face(it.first, it.second, inner, outer) }
-      last = inner to outer
+    arc(lift, 0.22f, 0.36f, 0f, Math.PI.toFloat(), 12)
+    mesh(material)
+  }
+
+  /** A ring round the padlock, the first [part] of it, clockwise from the top. */
+  private fun ringMesh(part: Float, material: SceneMaterial): SceneMesh = FlatShape().run {
+    val top = Math.PI.toFloat() / 2
+    arc(-0.1f, 1.05f, 1.19f, top, top - part * 2 * Math.PI.toFloat(), maxOf(2, (part * 48).toInt()))
+    mesh(material)
+  }
+
+  /** A flat shape in the padlock's measure, facing along Z. */
+  private class FlatShape {
+    private val points = ArrayList<Float>()
+    private val indices = ArrayList<Int>()
+
+    private fun corner(x: Float, y: Float): Int {
+      points += x * SIZE
+      points += y * SIZE
+      points += 0f
+      return points.size / 3 - 1
     }
-    val count = points.size / 3
-    val normals = FloatArray(count * 3).also { for (v in 0 until count) it[v * 3 + 2] = 1f }
-    val triangles = TriangleMesh(count, indices.size, intArrayOf(0, indices.size), arrayOf(material))
-    triangles.updateGeometry(0, points.toFloatArray(), normals, FloatArray(count * 2), IntArray(count) { -1 })
-    triangles.updatePrimitives(0, indices.toIntArray())
-    return SceneMesh.fromTriangleMesh(triangles, false)
+
+    // Both ways round, so it shows whichever way it faces.
+    private fun face(a: Int, b: Int, c: Int, d: Int) { indices += listOf(a, b, c, b, d, c, a, c, b, b, c, d) }
+
+    fun rect(x0: Float, x1: Float, y0: Float, y1: Float) = face(corner(x0, y0), corner(x1, y0), corner(x0, y1), corner(x1, y1))
+
+    /** Part of a ring about a point [y] up. */
+    fun arc(y: Float, inside: Float, outside: Float, from: Float, to: Float, sides: Int) {
+      var last: Pair<Int, Int>? = null
+      for (i in 0..sides) {
+        val angle = from + (to - from) * i / sides
+        val inner = corner(cos(angle) * inside, y + sin(angle) * inside)
+        val outer = corner(cos(angle) * outside, y + sin(angle) * outside)
+        last?.let { face(it.first, it.second, inner, outer) }
+        last = inner to outer
+      }
+    }
+
+    fun mesh(material: SceneMaterial): SceneMesh {
+      val count = points.size / 3
+      val normals = FloatArray(count * 3).also { for (v in 0 until count) it[v * 3 + 2] = 1f }
+      val triangles = TriangleMesh(count, indices.size, intArrayOf(0, indices.size), arrayOf(material))
+      triangles.updateGeometry(0, points.toFloatArray(), normals, FloatArray(count * 2), IntArray(count) { -1 })
+      triangles.updatePrimitives(0, indices.toIntArray())
+      return SceneMesh.fromTriangleMesh(triangles, false)
+    }
+
+    private companion object {
+      const val SIZE = 0.045f
+    }
   }
 
   // ---- The pointer beams ----
@@ -954,6 +1040,8 @@ class CinemaStage(
         blocks?.forEach { it.setComponent(Visible(flat && place == environment)) }
       }
       stars.setComponent(Visible(flat && environment.stars))
+      if (environment.isSpace && !spaceAsked) makeSpace()
+      space.forEach { it.setComponent(Visible(flat && environment.isSpace)) }
     }
     updateSurround(flat)
     showPanel(browse, menuShows && headHeight != null)
@@ -972,8 +1060,7 @@ class CinemaStage(
         "albedoFactor",
         Vector4(
             place.height,
-            // Night never gets darker than the moon allows.
-            if (settings.environment.stars) 0.25f + 0.75f * houseLights else houseLights,
+            settings.environment.look.dimmed.let { it + (1 - it) * houseLights },
             if (stereo == Stereo.SideBySide) 0.5f else 1f,
             if (stereo == Stereo.OverUnder) 0.5f else 1f,
         ),
@@ -1049,19 +1136,16 @@ class CinemaStage(
   }
 
   private fun room(name: String, mesh: Mesh3): Entity {
-    activity.registerMeshCreator("mesh://stormlight_$name") {
-      val triangles =
-          TriangleMesh(
-              mesh.vertexCount,
-              mesh.indices.size,
-              intArrayOf(0, mesh.indices.size),
-              arrayOf(roomMaterial),
-          )
-      triangles.updateGeometry(0, mesh.positions, mesh.normals, mesh.uvs, mesh.colors)
-      triangles.updatePrimitives(0, mesh.indices)
-      SceneMesh.fromTriangleMesh(triangles, false)
-    }
+    activity.registerMeshCreator("mesh://stormlight_$name") { triangleMesh(mesh, roomMaterial) }
     return hidden("mesh://stormlight_$name")
+  }
+
+  private fun triangleMesh(mesh: Mesh3, material: SceneMaterial): SceneMesh {
+    val triangles =
+        TriangleMesh(mesh.vertexCount, mesh.indices.size, intArrayOf(0, mesh.indices.size), arrayOf(material))
+    triangles.updateGeometry(0, mesh.positions, mesh.normals, mesh.uvs, mesh.colors)
+    triangles.updatePrimitives(0, mesh.indices)
+    return SceneMesh.fromTriangleMesh(triangles, false)
   }
 
   private fun hidden(mesh: String) =
@@ -1117,6 +1201,44 @@ class CinemaStage(
       canvas.drawCircle(random.nextFloat() * bitmap.width, y, 0.6f + random.nextFloat(), paint)
     }
     return bitmap
+  }
+
+  /** The Starry void's glow and stars. Made in the background the first time it is visited, as that takes a moment. */
+  private var space: List<Entity> = emptyList()
+  private var spaceAsked = false
+
+  private fun makeSpace() {
+    spaceAsked = true
+    thread(name = "night sky") {
+      Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+      val glow =
+          Bitmap.createBitmap(NightSky.picture(), NightSky.GLOW_WIDTH, NightSky.GLOW_HEIGHT, Bitmap.Config.ARGB_8888)
+      val spots = Bitmap.createBitmap(NightSky.spots(), NightSky.SPOTS_SIZE, NightSky.SPOTS_SIZE, Bitmap.Config.ARGB_8888)
+      val dome = NightSky.dome()
+      val squares = NightSky.squares()
+      activity.runOnUiThread {
+        if (activity.isDestroyed) return@runOnUiThread
+        // Behind everything: neither hides anything drawn after it.
+        fun material(picture: Bitmap, mode: AlphaMode) =
+            SceneMaterial(SceneTexture(picture), mode, SceneMaterial.UNLIT_SHADER).apply {
+              setSidedness(MaterialSidedness.DOUBLE_SIDED)
+              setDepthTest(DepthTest.LESS_OR_EQUAL)
+              setDepthWrite(DepthWrite.DISABLE)
+            }
+        space =
+            listOf(
+                skyPart("space_glow", dome, material(glow, AlphaMode.OPAQUE)),
+                skyPart("space_stars", squares, material(spots, AlphaMode.TRANSLUCENT)),
+            )
+        shownRoom = null
+        updateRoom()
+      }
+    }
+  }
+
+  private fun skyPart(name: String, mesh: Mesh3, material: SceneMaterial): Entity {
+    activity.registerMeshCreator("mesh://stormlight_$name") { triangleMesh(mesh, material) }
+    return hidden("mesh://stormlight_$name")
   }
 
   // ---- Screen ----
@@ -1250,7 +1372,7 @@ class CinemaStage(
         pose(target, latest, latest.width / place.width)
       } else {
         val seat = CinemaLayout.seat(settings)
-        val eyes = Vector3(seat[0], seat[1] + (headHeight ?: 1.2f) + raised, seat[2])
+        val eyes = Vector3(seat[0], seat[1] + (headHeight ?: 1.2f) + raised + lift + headSet, seat[2])
         val ahead = Quaternion(0f, CinemaLayout.facing(settings), 0f)
         target.entity.setComponents(Transform(Pose(eyes, ahead)), Scale(Vector3(1f)))
       }
@@ -1330,6 +1452,7 @@ class CinemaStage(
 
   companion object {
     private const val PADLOCK_MS = 1_800L
+    private const val RING_STEPS = 24
     /** The music panel's own width, in metres (ImmersiveActivity's panel), scaled to the screen's. */
     const val MUSIC_WIDTH = 1.6f
     /** The menu panel's own size, in metres. */

@@ -87,6 +87,16 @@ class SeatPick {
     return showed
   }
 
+  /** The main menu is open: no seat can be picked, and nothing begun before or during it counts after. */
+  fun shut() {
+    until = 0L
+    pressedAt = null
+    pressedOn = null
+    bare = false
+    fresh = false
+    away()
+  }
+
   /** The seat marked a moment ago: a click just off its edge still means it. */
   private fun lately(now: Long) = seen?.takeIf { now - seenAt <= GRACE }
 

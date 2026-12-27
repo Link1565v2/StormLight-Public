@@ -43,6 +43,7 @@ android {
 
   packaging {
     resources.excludes += setOf("META-INF/LICENSE*", "LICENSE*")
+    resources.excludes += "baked/**" // The cinemas' light: there are none on a phone.
     jniLibs.pickFirsts += "**/libc++_shared.so" // mpv brings one too.
     jniLibs.useLegacyPackaging = true // mpv for each kind of processor: packed, or the app would be huge.
   }

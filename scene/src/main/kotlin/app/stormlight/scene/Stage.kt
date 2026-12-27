@@ -7,6 +7,7 @@ import app.stormlight.cinema.Collider
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Mesh3
+import app.stormlight.cinema.NightSky
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.Scene
 import app.stormlight.cinema.ScreenPlacement
@@ -98,6 +99,7 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
   private val image = program(IMAGE_VERTEX, IMAGE_FRAGMENT, "mat4 camera", "vec4 part")
   private val model = program(MODEL_VERTEX, MODEL_FRAGMENT, "mat4 camera")
   private val points = program(STAR_VERTEX, STAR_FRAGMENT, "mat4 camera")
+  private val sky by lazy { program(IMAGE_VERTEX.replace("uniform vec4 part;", "const vec4 part = vec4(0.0, 0.0, 1.0, 1.0);"), SKY_FRAGMENT, "mat4 camera") }
 
   /** Random greys for fabric, carpet and wood, where they are looked up. */
   private val grain = if (perVertexLight) grain() else null
@@ -108,7 +110,13 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
   private val scenes = HashMap<Environment, Scene>()
   private val rooms = HashMap<Environment, VertexBuffer>()
   private val roomBlocks = HashMap<Environment, RoomBlocks>()
-  private val stars = VertexBuffer(3, 3).apply { upload(starField()) }
+  private val stars = VertexBuffer(3, 4).apply { upload(starField()) }
+
+  /** The Starry void's sky takes a moment, so it is made in the background the first time it is visited. */
+  private var spaceMaking: CompletableFuture<Pair<FloatArray, ByteBuffer>>? = null
+  private var space: Space? = null
+
+  private class Space(val stars: VertexBuffer, val dome: VertexBuffer, val glow: Picture)
   private val screen = VertexBuffer(3, 2)
   private val surround = VertexBuffer(3, 3, 2, 4)
   private val snackMesh = VertexBuffer(3, 3, 2, 4)
@@ -205,6 +213,8 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
 
   /** A small padlock in a corner of the view: shut for true, open for false, none for null. */
   var padlock: Boolean? = null
+  /** How far a hold that will lock or unlock has got, from 0 to 1, as a ring filling round the padlock. */
+  var padlockHold: Float? = null
 
   /** How far the viewer is raised in a cinema, by nudges up and down, in metres. */
   var lift = 0f
@@ -239,6 +249,7 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
     eye = Vector3f(seat[0], seat[1] + CinemaLayout.eyeHeight(settings) + lift, seat[2])
     facing = Math.toRadians(CinemaLayout.facing(settings).toDouble()).toFloat()
     updateVideo(playing)
+    if (settings.environment.isSpace && space == null) makeSpace() // Here, so that both eyes get it at once.
     val target = if (playing?.playing == true || (playing == null && songPlaying)) 0f else 1f
     houseLights += (target - houseLights) * (1 - Math.pow(0.1, seconds.toDouble())).toFloat()
   }
@@ -371,6 +382,7 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
       stars.draw(GL_POINTS)
       glDepthMask(true)
     }
+    if (flat && environment.isSpace) drawSpace(cameras)
     if (flat && environment.hasScenery) {
       roomFor(environment)?.let { drawRoom(it, cameras, eyes) }
     }
@@ -435,6 +447,57 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
     glEnable(GL_DEPTH_TEST)
   }
 
+  /** The glow behind, then the stars over it. Both stay put as the viewer moves, however far. */
+  private fun drawSpace(cameras: List<Matrix4f>) {
+    val space = space ?: return
+    glDepthMask(false)
+    val around = cameras.map { Matrix4f(it).translate(eye) }
+    sky.use()
+    around.forEachIndexed { i, camera -> sky.set("camera", i, camera) }
+    glBindTexture(GL_TEXTURE_2D, space.glow.id)
+    space.dome.draw()
+    glEnable(GL_PROGRAM_POINT_SIZE)
+    points.use()
+    around.forEachIndexed { i, camera -> points.set("camera", i, camera) }
+    space.stars.draw(GL_POINTS)
+    glDepthMask(true)
+  }
+
+  private fun makeSpace(): Space? {
+    val making =
+        spaceMaking
+            ?: CompletableFuture.supplyAsync {
+              val stars = FloatArray(NightSky.STARS * 7)
+              for (i in stars.indices) {
+                val value = NightSky.stars[i]
+                stars[i] = if (i % 7 < 3) value * NightSky.DISTANCE else if (i % 7 == 6) value * 3.5f else value
+              }
+              val pixels = ByteBuffer.allocateDirect(NightSky.GLOW_WIDTH * NightSky.GLOW_HEIGHT * 4)
+              for (colour in NightSky.picture()) {
+                pixels.put((colour shr 16).toByte()).put((colour shr 8).toByte()).put(colour.toByte()).put(-1)
+              }
+              pixels.flip()
+              stars to pixels
+            }.also { spaceMaking = it }
+    if (!making.isDone) return null
+    val (stars, pixels) = making.join()
+    val dome = NightSky.dome()
+    val corners = FloatArray(dome.vertexCount * 5)
+    for (i in 0 until dome.vertexCount) {
+      dome.positions.copyInto(corners, i * 5, i * 3, i * 3 + 3)
+      dome.uvs.copyInto(corners, i * 5 + 3, i * 2, i * 2 + 2)
+    }
+    return Space(
+            VertexBuffer(3, 4).apply { upload(stars) },
+            VertexBuffer(3, 2).apply { upload(corners, dome.indices) },
+            Picture(NightSky.GLOW_WIDTH, NightSky.GLOW_HEIGHT).apply { upload(pixels) },
+        )
+        .also {
+          space = it
+          spaceMaking = null
+        }
+  }
+
   private val padlockAt = Vector3f()
   private val padlockRight = Vector3f(1f, 0f, 0f)
   private val padlockUp = Vector3f(0f, 1f, 0f)
@@ -472,6 +535,20 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
       at(cos(angle) * r, lift + sin(angle) * r)
     })
     quad.draw()
+    val hold = padlockHold ?: return
+    // Clockwise from the top, bright over the dark whole.
+    fun ring(part: Float) {
+      quad.upload(grid(32, 1) { u, v ->
+        val angle = (0.5f - 2 * u * part) * PI.toFloat()
+        val r = 1.05f + 0.14f * v
+        at(cos(angle) * r, -0.1f + sin(angle) * r)
+      })
+      quad.draw()
+    }
+    image.set("tint", 0.22f, 0.22f, 0.22f, 1f)
+    ring(1f)
+    image.set("tint", 1f, 0.77f, 0.33f, 1f)
+    ring(hold)
   }
 
   /**
@@ -718,8 +795,7 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
     room.set(
         "params",
         place.height,
-        // Night never gets darker than the moon allows.
-        if (environment.stars) 0.25f + 0.75f * houseLights else houseLights,
+        environment.look.dimmed.let { it + (1 - it) * houseLights },
         if (format.stereo == Stereo.SideBySide) 0.5f else 1f,
         if (format.stereo == Stereo.OverUnder) 0.5f else 1f,
     )
@@ -844,7 +920,7 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
 
   private fun starField(): FloatArray {
     val random = Random(7)
-    return FloatArray(5_000 * 6).also { out ->
+    return FloatArray(5_000 * 7).also { out ->
       repeat(5_000) { i ->
         val y = random.nextFloat() * 2 - 1
         val angle = random.nextFloat() * 2 * PI.toFloat()
@@ -853,8 +929,8 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
         val warmth = (random.nextFloat() - 0.5f) * 0.25f
         floatArrayOf(
             cos(angle) * flat * 500, y * 500, sin(angle) * flat * 500,
-            brightness * (1 + warmth), brightness, brightness * (1 - warmth),
-        ).copyInto(out, i * 6)
+            brightness * (1 + warmth), brightness, brightness * (1 - warmth), 3.5f,
+        ).copyInto(out, i * 7)
       }
     }
   }
@@ -937,12 +1013,12 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
           int kind = surfaceKind(vSurface);
           vec3 light = roomLight(film, vPosition, normal, vBaked, screen, params);
           vec4 paint = PALETTE[kind];
-          vec3 albedo = material(kind, weave(kind), paint.rgb, vPosition, away);
+          vec3 albedo = material(kind, weave(kind), paint.rgb, vPosition, away, toEye);
           vec3 shine = reflections(
               film, vPosition, normal, toEye, paint.a, albedo, vBaked, screen,
               params, 0.05, bend);
           vec3 colour = albedo * metalLight(paint, light) + shine + ownGlow(paint, vSurface.y, params);
-          outColor = vec4(exposed(colour), 1.0);
+          outColor = vec4(dithered(exposed(colour), gl_FragCoord.xy), 1.0);
         }
         """
 
@@ -1010,16 +1086,17 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
         out vec4 outColor;
         //LIGHTING
         void main() {
-          vec3 albedo = material(vKind, vWeave, vPaint, vPlace.xyz, vPlace.w);
+          vec3 seenFrom = eye.xyz - vPlace.xyz;
+          seenFrom /= max(length(seenFrom), 0.001);
+          vec3 albedo = material(vKind, vWeave, vPaint, vPlace.xyz, vPlace.w, seenFrom);
           vec3 shine = vShine;
           if (vGloss > 0.0) {
-            vec3 toEye = normalize(eye.xyz - vPlace.xyz);
             vec3 normal = normalize(vNormal);
             float bend = max(length(dFdx(normal)), length(dFdy(normal)));
             shine += reflections(
-                film, vPlace.xyz, normal, toEye, vGloss, vPaint, vBaked, screen, params, 0.12, bend);
+                film, vPlace.xyz, normal, seenFrom, vGloss, vPaint, vBaked, screen, params, 0.12, bend);
           }
-          outColor = vec4(exposed(albedo * vLight + shine), 1.0);
+          outColor = vec4(dithered(exposed(albedo * vLight + shine), gl_FragCoord.xy), 1.0);
         }
         """
 
@@ -1092,16 +1169,28 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
         }
         """
 
+    /** Grain of less than one step of brightness, without which the dim glow would show rings. */
+    private const val SKY_FRAGMENT =
+        """
+        in vec2 vUv;
+        uniform sampler2D picture;
+        out vec4 outColor;
+        void main() {
+          float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+          outColor = vec4(max(texture(picture, vUv).rgb + grain * 0.0003, 0.0), 1.0);
+        }
+        """
+
     private const val STAR_VERTEX =
         """
         layout(location = 0) in vec3 position;
-        layout(location = 1) in vec3 colour;
+        layout(location = 1) in vec4 star;
         uniform mat4 camera;
         out vec3 vColour;
         void main() {
-          vColour = colour;
+          vColour = star.rgb;
           gl_Position = camera * vec4(position, 1.0);
-          gl_PointSize = 2.5;
+          gl_PointSize = star.a;
         }
         """
 
@@ -1109,7 +1198,12 @@ class Stage(private val player: VideoSource, perVertexLight: Boolean = false, pr
         """
         in vec3 vColour;
         out vec4 outColor;
-        void main() { outColor = vec4(vColour, 1.0); }
+        void main() {
+          // A soft spot some pixels wide moves smoothly; a hard dot would jump from pixel to pixel and glitter.
+          vec2 from = gl_PointCoord * 2.0 - 1.0;
+          float r = min(dot(from, from), 1.0);
+          outColor = vec4(vColour * (1.0 - r) * (1.0 - r) * exp(-2.5 * r) * 1.6, 0.0);
+        }
         """
   }
 }

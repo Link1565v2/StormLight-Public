@@ -186,6 +186,7 @@ fun BrowsePanel(
               else if (side == SidePage.Sound && sound != null) SoundPage(sound)
               else if (side == SidePage.Libraries) LibrariesPage(state, model)
               else if (side == SidePage.PlayerBar) PlayerBarPage(model)
+              else if (side == SidePage.HeadHeight) HeadHeightPage(model)
               else if (side == SidePage.History) HistoryPage(model)
               else if (side == SidePage.Buttons) ButtonsPage(model)
               else if (side == SidePage.Cinema && environments.isNotEmpty()) {
@@ -256,7 +257,7 @@ private fun TypingKeys(state: BrowseState, model: AppModel, together: Together?)
 }
 
 /** Pages of the app's own, opened from the sidebar over the Plex pages. */
-internal enum class SidePage { Settings, Sound, Colours, Libraries, StormAmp, PlayerBar, Buttons, Cinema, Files, History }
+internal enum class SidePage { Settings, Sound, Colours, Libraries, StormAmp, PlayerBar, HeadHeight, Buttons, Cinema, Files, History }
 
 /** The pages reached through Settings, which stays lit in the sidebar while one of them is open. */
 private val SettingsPages = SidePage.entries.toSet() - SidePage.StormAmp - SidePage.Cinema - SidePage.Files

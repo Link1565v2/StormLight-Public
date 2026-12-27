@@ -1,5 +1,6 @@
 package app.stormlight.cinema
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -61,25 +62,117 @@ abstract class Hall(
   protected fun floorAt(z: Float) = max(0f, (firstRow + DEPTH / 2 - z) / DEPTH * rise)
 
   protected fun MeshBuilder.rows(viewer: Int?) {
-    val side = places.filter { it >= 5.4f }
-    // Carpet is darkest under the seats.
-    fun underSeats(x: Float) =
-        if (abs(x) < 3.9f || abs(x) in 5f..(side.last() + 0.35f)) 0.45f else 0.95f
+    add(floor, V3(0f, 0f, 0f))
+    val viewers = viewers(viewer)
+    chairs.forEachIndexed { i, at ->
+      // Full detail only where a viewer can look closely. Seats behind them count as further away.
+      val distance =
+          viewers.minOf { (at - it).let { gap -> gap.length() + if (gap.z < -0.6f) 2.6f else 0f } }
+      add(model(MODELS_TO.indexOfFirst { distance < it * place.look.detail }.let { if (it < 0) MODELS_TO.size - 1 else it }, nearOf(i)), at, yaw = -at.x / 28f) // Matches chairYaw.
+    }
+  }
 
-    openness = { underSeats(it.x) }
+  override fun bake() {
+    for (detail in MODELS_TO.indices) for (i in chairs.indices) model(detail, nearOf(i))
+    build()
+  }
+
+  /** Stores the shadows that the parts of a hall round the seats throw on each other. */
+  protected fun MeshBuilder.shaded() {
+    baked("interior") { shade(Shadows(shape()), screenParts(), reach = 7f, near = 1.3f, painted = 0.5f) }
+  }
+
+  protected fun MeshBuilder.hall(lamps: List<Lamp>, ambient: V3): Scene {
+    if (!place.look.fine) swap(Look.PLAIN)
+    return scene(lamps, ambient)
+  }
+
+  /** The light that the lamps in the steps throw on the aisles. */
+  protected fun stepLamps(colour: V3) =
+      List((rowCount - 1) * 2) {
+        val row = it / 2 + 1
+        val x = if (it % 2 == 0) -4.55f else 4.55f
+        Lamp(V3(x, row * rise - 0.1f, rowZ(row) + DEPTH / 2 + bend(x) + 0.12f), colour, 0.32f)
+      }
+
+  /** What stands round a chair and shades it: whether it is in the front row, and has a chair on either side. */
+  private data class Near(val front: Boolean, val left: Boolean, val right: Boolean)
+
+  private fun nearOf(chair: Int): Near {
+    val x = places[chair % places.size]
+    return Near(chair < places.size, isPlace(x - SPACING), isPlace(x + SPACING))
+  }
+
+  private fun isPlace(x: Float) = places.any { abs(it - x) < 0.01f }
+
+  private val models = ConcurrentHashMap<Pair<Int, Near>, MeshBuilder>()
+
+  /** One chair in an amount of [detail], with the shadows it and its neighbours throw. The same from every seat, so made once. */
+  private fun model(detail: Int, near: Near) =
+      models.getOrPut(detail to near) {
+        val plain = chair(0, 0)
+        val shape =
+            when (detail) {
+              0 -> chair(3, 3)
+              1 -> chair(2, 1)
+              2 -> chair(1, 0)
+              3 -> chair(1, 0, frame = 0)
+              else -> chair(0, 0)
+            }
+        val middle = chairs[presets[1]]
+        val around = MeshBuilder()
+        around.add(shape, V3(0f, 0f, 0f))
+        for (row in -1..1) for (column in -1..1) {
+          val stands = (row != 1 || !near.front) && (column != -1 || near.left) && (column != 1 || near.right)
+          if (stands && (row != 0 || column != 0)) around.add(plain, V3(column * SPACING, -row * rise, row * DEPTH))
+        }
+        for (row in -1..1) {
+          val height = if (row == 1 && near.front) 0f else -row * rise
+          around.sheet(1, 1, carpet, facing = V3(0f, 50f, 0f)) { u, v ->
+            V3((u * 2 - 1) * 1.5f, height, (row + 0.5f - v) * DEPTH)
+          }
+        }
+        shape.baked("chair-$detail-${near.front}-${near.left}-${near.right}") {
+          shape.shade(Shadows(around.shape(), 0.12f), screenFrom(middle), reach = 3f, near = 0.7f)
+        }
+        shape
+      }
+
+  /** The steps the seats stand on, up to the stage, with the shadows of the seats. */
+  private val floor: MeshBuilder by lazy {
+    val furniture = MeshBuilder()
+    val plain = chair(0, 0)
+    for (at in chairs) furniture.add(plain, at, yaw = -at.x / 28f)
+    MeshBuilder().apply {
+      steps()
+      baked("floor") {
+        furniture.add(this, V3(0f, 0f, 0f))
+        shade(Shadows(furniture.shape(), 0.3f), screenParts(), reach = 4f, near = 0.9f)
+      }
+    }
+  }
+
+  private fun MeshBuilder.steps() {
+    // Corners where the seats' shadows begin and end, so that these stay crisp.
+    val across =
+        (listOf(-halfWidth, halfWidth) + places.flatMap { x -> listOf(x - 0.35f, x - 0.22f, x + 0.22f, x + 0.35f) })
+            .sorted()
+            .fold(ArrayList<Float>()) { all, x -> all.apply { if (isEmpty() || x - last() > 0.05f) add(x) } }
+    openness = { 1f }
     for (row in 0 until rowCount) {
       val y = row * rise
       val front = rowZ(row) + DEPTH / 2
       val rear = if (row == rowCount - 1) back - 1f else front - DEPTH
-      val above = V3(0f, 50f, front)
-      sheet(40, 2, carpet, facing = above) { u, v ->
-        val x = (u * 2 - 1) * halfWidth
-        V3(x, y, front + bend(x) * (if (row == rowCount - 1) 1 - v else 1f) + (rear - front) * v)
+      val along = listOf(0f, 0.2f, 0.36f, 0.6f, 0.86f, 1f)
+      sheet(across.size - 1, along.size - 1, carpet, facing = V3(0f, 50f, front)) { u, v ->
+        val x = stop(across, u)
+        val deep = stop(along, v)
+        V3(x, y, front + bend(x) * (if (row == rowCount - 1) 1 - deep else 1f) + (rear - front) * deep)
       }
       if (row == 0) continue
       // A rounded nose on each step.
-      sheet(40, 4, carpet, facing = V3(0f, y + 1, 60f)) { u, v ->
-        val x = (u * 2 - 1) * halfWidth
+      sheet(across.size - 1, 4, carpet, facing = V3(0f, y + 1, 60f)) { u, v ->
+        val x = stop(across, u) // The same corners as the step, so that no gap opens between them.
         val angle = (v * 1.25f - 0.25f).coerceAtLeast(0f) * PI.toFloat() / 2
         val low = if (v < 0.2f) y - rise else y - 0.04f + 0.04f * sin(angle)
         V3(x, low, front + bend(x) + 0.04f * cos(angle))
@@ -103,41 +196,24 @@ abstract class Hall(
         }
       }
     }
-    val apron = V3(0f, 50f, -3f)
-    openness = { 0.9f }
-    sheet(40, 12, carpet, facing = apron) { u, v ->
-      val x = (u * 2 - 1) * halfWidth
+    sheet(across.size - 1, 8, carpet, facing = V3(0f, 50f, -3f)) { u, v ->
+      val x = stop(across, u)
       V3(x, 0f, (rowZ(0) + DEPTH / 2 + bend(x)) * (1 - v))
     }
+  }
 
-    val fine = chair(3, 3)
-    val medium = chair(2, 1)
-    val coarse = chair(1, 0)
-    val distant = chair(1, 0, frame = 0)
-    val furthest = chair(0, 0)
-    val viewers = viewers(viewer)
-    for (at in chairs) {
-      val x = at.x
-      // Full detail only where a viewer can look closely. Seats behind them count as far away.
-      val distance =
-          viewers.minOf { (at - it).let { gap -> gap.length() + if (gap.z < -0.6f) 9f else 0f } }
-      val model =
-          when {
-            distance < 1.5f -> fine
-            distance < 2.4f -> medium
-            distance < 4.5f -> coarse
-            distance < 8f -> distant
-            else -> furthest
-          }
-      add(model, at, yaw = -x / 28f) // Matches chairYaw.
-    }
+  /** The place [t] of the way, from 0 to 1, through [stops], which are each as far apart in t. A little past either end too. */
+  private fun stop(stops: List<Float>, t: Float): Float {
+    val i = (t * (stops.size - 1)).toInt().coerceIn(0, stops.size - 2)
+    return stops[i] + (stops[i + 1] - stops[i]) * (t * (stops.size - 1) - i)
   }
 
   /** One folding seat, facing the screen. A [frame] of 0 has square edges. */
   private fun chair(smooth: Int, inner: Int, frame: Int = minOf(smooth, 2)) =
       MeshBuilder().apply {
-        openness = { 0.3f + 0.7f * ease(0.1f, 0.85f, it.y) }
+        openness = { 0.55f + 0.45f * ease(0.05f, 0.5f, it.y) }
         val across = maxOf(inner + 1, 3) // Enough to keep the top of the back a smooth curve.
+        // Plump, with a front edge that rolls over.
         pillow(
             V3(0f, 0.42f, 0.02f), V3(0.265f, 0.08f, 0.27f), 0.07f, fabric,
             if (frame == 0) 0 else smooth, Triple(inner, 0, inner),
@@ -155,20 +231,26 @@ abstract class Hall(
               it.z - (it.y - 0.45f) * 0.17f + 0.75f * it.x * it.x,
           )
         }
-        pillow(
-            V3(0f, 0.74f, -0.27f), V3(0.26f, 0.275f, 0.065f), 0.06f, fabric,
-            smooth, Triple(across, inner, 0), warp = lean,
-        )
+        if (smooth > 1) {
+          // Up close, two cushions with a deep seam between them.
+          pillow(
+              V3(0f, 0.63f, -0.262f), V3(0.26f, 0.166f, 0.072f), 0.06f, fabric,
+              smooth, Triple(across, inner, 0), warp = lean,
+          )
+          pillow(
+              V3(0f, 0.906f, -0.258f), V3(0.26f, 0.109f, 0.076f), 0.066f, fabric,
+              smooth, Triple(across, inner, 0), warp = lean,
+          )
+        } else {
+          pillow(
+              V3(0f, 0.74f, -0.27f), V3(0.26f, 0.275f, 0.065f), 0.06f, fabric,
+              smooth, Triple(across, inner, 0), warp = lean,
+          )
+        }
         pillow(
             V3(0f, 0.7f, -0.345f), V3(0.245f, 0.27f, 0.022f), 0.02f, Surface.SeatFrame,
             frame, Triple(across, 1, 0), warp = lean,
         )
-        if (smooth > 1) {
-          pillow(
-              V3(0f, 0.91f, -0.235f), V3(0.17f, 0.075f, 0.045f), 0.043f, fabric,
-              smooth, Triple(inner, 0, 0), warp = lean,
-          )
-        }
         pillow(V3(0.35f, 0.6f, -0.04f), V3(0.036f, 0.026f, 0.22f), 0.024f, arms, frame)
         pillow(
             V3(0.35f, 0.29f, -0.06f), V3(0.022f, 0.29f, 0.15f), 0.02f, Surface.SeatFrame, minOf(frame, 1)) {
@@ -179,34 +261,50 @@ abstract class Hall(
   companion object {
     private const val SPACING = 0.7f
     private const val DEPTH = 1.25f
+
+    /** How far from the viewer each amount of detail reaches, in metres. */
+    private val MODELS_TO = floatArrayOf(1.5f, 2.4f, 4.5f, 8f, Float.MAX_VALUE)
   }
 }
 
-/** A comfortable modern cinema: padded walls, soft uplights and floating ceiling panels. */
-object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame) {
+/** A comfortable modern cinema: walnut slats washed by wall lights, deep red velvet and a stage that mirrors the film. */
+object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame, Surface.Velvet) {
   private const val HEIGHT = 9.4f
   private const val COVE = 1.3f
+  private val UP = V3(0f, 1f, 0f)
 
   override fun build(viewer: Int?): Scene {
     val lamps = ArrayList<Lamp>()
     return MeshBuilder()
         .apply {
           rows(viewer)
-          shell(lamps)
-          walls(lamps)
-          ceiling(lamps)
-          stage(lamps)
+          add(shell, V3(0f, 0f, 0f))
+          lamps += lights
+          lamps += stepLamps(WARM * 0.55f)
         }
-        .scene(lamps, WARM * 0.2f)
+        .hall(lamps, WARM * 0.055f)
+  }
+
+  private val lights = ArrayList<Lamp>()
+
+  /** Everything but the seats and their floor: the same from every seat. */
+  private val shell: MeshBuilder by lazy {
+    MeshBuilder().apply {
+      shell(lights)
+      walls(lights)
+      ceiling(lights)
+      stage(lights)
+    }
   }
 
   private fun MeshBuilder.shell(lamps: MutableList<Lamp>) {
     val middle = V3(0f, 3f, back / 2)
     for (side in floatArrayOf(-1f, 1f)) {
-      openness = { 0.35f + 0.65f * ease(0f, 1.2f, it.y - floorAt(it.z)) }
+      // Fine enough for the pools of light on it.
+      openness = { 0.3f + 0.7f * ease(0f, 1.1f, it.y - floorAt(it.z)) * ease(0f, 0.8f, -it.z) }
       wall(
           V3(side * halfWidth, 0f, 0f), V3(0f, 0f, back), V3(0f, HEIGHT - COVE, 0f),
-          Surface.Wall, middle, 0.35f,
+          Surface.Slats, middle, 0.2f,
       )
       // The wall curves into the ceiling.
       openness = { 1f }
@@ -218,11 +316,14 @@ object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame)
             back * u,
         )
       }
-      tube(2, 0.03f, Surface.WarmLight, 6, glow = 0.8f) {
-        V3(side * (halfWidth - 0.06f), HEIGHT - COVE, back * it)
-      }
-      for (i in 0..7) {
-        lamps += Lamp(V3(side * (halfWidth - 0.5f), HEIGHT - COVE, back * (i + 0.5f) / 8), WARM * 0.5f, 1.3f)
+      // A shelf along the top of the slats hides a line of light, which washes the curve above.
+      pillow(
+          V3(side * (halfWidth - 0.09f), HEIGHT - COVE - 0.05f, back / 2), V3(0.09f, 0.05f, -back / 2), 0.02f,
+          Surface.SeatFrame, 1, Triple(0, 0, 40),
+      )
+      for (i in 0..11) {
+        val at = V3(side * (halfWidth - 0.2f), HEIGHT - COVE + 0.06f, back * (i + 0.5f) / 12)
+        lamps += Lamp(at, WARM * 0.62f, 1.1f, UP, 0.7f, -0.1f)
       }
     }
     openness = { 1f }
@@ -237,34 +338,20 @@ object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame)
     )
   }
 
+  /** Wall lights that shine up and down the slats. */
   private fun MeshBuilder.walls(lamps: MutableList<Lamp>) {
-    for (i in 0..7) for (side in floatArrayOf(-1f, 1f)) {
-      val z = -2.9f - i * 2.85f
-      val floor = floorAt(z)
-      val low = floor + 0.55f
-      val high = HEIGHT - COVE - 0.35f
-      openness = { 0.45f + 0.55f * ease(0f, 1.5f, it.y - floor) }
-      // Upholstered panels, fuller in the middle.
-      pillow(
-          V3(side * (halfWidth - 0.06f), (low + high) / 2, z),
-          V3(0.1f, (high - low) / 2, 1.16f), 0.09f, Surface.WallPanel,
-          3, Triple(0, 14, 5),
-      ) {
-        val bulge = 0.09f * cos((it.z - z) / 1.16f * PI.toFloat() / 2)
-        if (abs(it.x) < halfWidth - 0.06f) V3(it.x - side * bulge, it.y, it.z) else it
-      }
-      if (i == 7) continue
-      val lamp = V3(side * (halfWidth - 0.14f), floor + 2.6f, z - 1.425f)
+    for (i in 0..6) for (side in floatArrayOf(-1f, 1f)) {
+      val z = -4.3f - i * 2.85f
+      val at = V3(side * (halfWidth - 0.13f), floorAt(z) + 2.75f, z)
       openness = { 1f }
-      vase(
-          lamp - V3(0f, 0.24f, 0f),
-          listOf(0.04f to 0f, 0.075f to 0.04f, 0.085f to 0.24f, 0.075f to 0.44f, 0.04f to 0.48f),
-          Surface.Metal,
-      )
-      for (end in floatArrayOf(-0.25f, 0.25f)) {
-        ball(lamp + V3(0f, end, 0f), V3(0.055f, 0.02f, 0.055f), Surface.WarmLight, 4, 1f)
-        lamps += Lamp(lamp + V3(-side * 0.16f, end * 2.4f, 0f), WARM * 1.5f, 0.75f)
+      pillow(at, V3(0.1f, 0.15f, 0.13f), 0.018f, Surface.SeatFrame, 2)
+      for (end in floatArrayOf(-1f, 1f)) {
+        pillow(
+            at + V3(0f, end * 0.146f, 0f), V3(0.075f, 0.012f, 0.105f), 0.006f, Surface.WarmLight, 1, glow = 1f)
+        lamps += Lamp(at + V3(side * 0.02f, end * 0.13f, 0f), WARM * 3.4f, 0.85f, UP * end, 0.93f, 0.25f)
       }
+      // What the wall throws back into the room.
+      lamps += Lamp(at - V3(side * 0.5f, 0f, 0f), WARM * 0.32f, 1.3f)
     }
   }
 
@@ -274,8 +361,8 @@ object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame)
       openness = { 1f }
       // Floating panels, curved like a shallow wave.
       pillow(
-          V3(0f, HEIGHT - 0.75f, z), V3(7.2f, 0.06f, 1.55f), 0.055f, Surface.Plaster,
-          2, Triple(12, 0, 7),
+          V3(0f, HEIGHT - 0.75f, z), V3(7.2f, 0.06f, 1.55f), 0.055f, Surface.Acoustic,
+          2, Triple(16, 0, 7),
       ) {
         it + V3(0f, 0.28f * ((it.z - z) / 1.55f).pow(2) - 0.12f * (it.x / 7.2f).pow(2), 0f)
       }
@@ -287,9 +374,10 @@ object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame)
             listOf(0.085f to 0.01f, 0.1f to 0f, 0.115f to 0.02f),
             Surface.Metal, 12,
         )
-        lamps += Lamp(V3(x, y - 0.5f, z), WARM * 0.32f, 2.6f)
+        lamps += Lamp(V3(x, y - 0.1f, z), WARM * 0.30f, 5f, UP * -1f, 0.985f, 0.80f)
       }
-      lamps += Lamp(V3(0f, HEIGHT - 0.2f, z + 2f), WARM * 0.35f, 2f)
+      // Light hidden above each panel glows round its edges.
+      lamps += Lamp(V3(0f, HEIGHT - 0.25f, z + 2.05f), WARM * 0.4f, 1.5f)
     }
   }
 
@@ -301,7 +389,7 @@ object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame)
     )
     // A stage with a curved front.
     val front: (Float) -> Float = { -1.5f + 0.9f * (it / 8.8f).pow(2) }
-    sheet(40, 4, Surface.Wood, facing = V3(0f, 9f, 0f)) { u, v ->
+    sheet(40, 4, Surface.Lacquer, facing = V3(0f, 9f, 0f)) { u, v ->
       val x = (u * 2 - 1) * 8.8f
       V3(x, 0.45f, front(x) * v)
     }
@@ -313,13 +401,15 @@ object Classic : Hall(4.7f, 14.5f, 7.4f, 10f, Surface.Carpet, Surface.SeatFrame)
     for (side in floatArrayOf(-1f, 1f)) {
       val sign = V3(side * 9.2f, 7.6f, -0.62f)
       pillow(sign, V3(0.24f, 0.09f, 0.03f), 0.025f, Surface.GreenLight, 2, glow = 0.5f)
-      lamps += Lamp(V3(side * 8.6f, 5f, -2.4f), WARM * 0.5f, 2.2f)
+      // Light from above and from the floor picks out the curtains' folds.
+      lamps += Lamp(V3(side * 8.4f, 8.6f, -1.7f), WARM * 1.5f, 2.4f, V3(0f, -0.94f, 0.34f), 0.95f, 0.4f)
+      lamps += Lamp(V3(side * 8.4f, 0.5f, -1.4f), WARM * 0.9f, 1.4f, V3(0f, 0.92f, 0.39f), 0.95f, 0.3f)
     }
   }
 }
 
 /** A gilded picture palace from the 1920s. */
-object Palace : Hall(4.75f, 12.4f, 6.2f, 11f, Surface.PalaceCarpet, Surface.Wood) {
+object Palace : Hall(4.75f, 12.4f, 6.2f, 11f, Surface.PalaceCarpet, Surface.Rail, Surface.Velvet) {
   private const val SPRING = 8.4f
   private const val VAULT = 4.2f
 
@@ -328,12 +418,24 @@ object Palace : Hall(4.75f, 12.4f, 6.2f, 11f, Surface.PalaceCarpet, Surface.Wood
     return MeshBuilder()
         .apply {
           rows(viewer)
-          vault(lamps)
-          proscenium(lamps)
-          for (side in floatArrayOf(-1f, 1f)) sideWall(side, lamps)
-          chandelier(V3(0f, 0f, -12.5f), lamps)
+          add(interior, V3(0f, 0f, 0f))
+          lamps += lights
+          lamps += stepLamps(WARM * 0.5f)
         }
-        .scene(lamps, WARM * 0.17f)
+        .hall(lamps, WARM * 0.06f)
+  }
+
+  private val lights = ArrayList<Lamp>()
+
+  /** Everything but the seats and their floor: the same from every seat. */
+  private val interior: MeshBuilder by lazy {
+    MeshBuilder().apply {
+      vault(lights)
+      proscenium(lights)
+      for (side in floatArrayOf(-1f, 1f)) sideWall(side, lights)
+      chandelier(V3(0f, 0f, -12.5f), lights)
+      shaded()
+    }
   }
 
   private fun roof(x: Float) = SPRING + VAULT * sqrt(max(0f, 1 - (x / halfWidth).pow(2)))
@@ -448,7 +550,7 @@ object Palace : Hall(4.75f, 12.4f, 6.2f, 11f, Surface.PalaceCarpet, Surface.Wood
     val audience = V3(0f, 4f, -30f)
     for (i in -2..2) {
       val middle = i * 2.75f
-      sheet(22, 12, Surface.Curtain, facing = audience) { u, v ->
+      sheet(22, 12, Surface.Velvet, facing = audience) { u, v ->
         val side = u * 2 - 1
         val x = middle + side * 1.45f
         val sag = (1 - side * side)
@@ -472,7 +574,7 @@ object Palace : Hall(4.75f, 12.4f, 6.2f, 11f, Surface.PalaceCarpet, Surface.Wood
     openness = { 0.4f + 0.6f * ease(0f, 1.2f, it.y - floorAt(it.z)) }
     wall(
         V3(side * halfWidth, 0f, 0f), V3(0f, 0f, back), V3(0f, SPRING, 0f),
-        Surface.Wall, middle, 0.35f,
+        Surface.Damask, middle, 0.35f,
     )
     for (i in 0..5) {
       val z = -0.9f - i * 4.35f
@@ -572,7 +674,7 @@ object Palace : Hall(4.75f, 12.4f, 6.2f, 11f, Surface.PalaceCarpet, Surface.Wood
       ball(at, V3(0.05f, 0.08f, 0.05f), Surface.Gold, 5)
     }
     // Drapes frame the opening behind it.
-    sheet(40, 12, Surface.Curtain, facing = V3(0f, y, z)) { u, v ->
+    sheet(40, 12, Surface.Velvet, facing = V3(0f, y, z)) { u, v ->
       val across = u * 2 - 1
       val gather = 1 - 0.35f * sin(v * PI.toFloat()) * (1 - abs(across))
       V3(

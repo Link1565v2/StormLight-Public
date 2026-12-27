@@ -45,7 +45,7 @@ object Lounge : Venue(1.66f, -0.22f, 5.5f, 2.5f, menuLift = 0.17f) {
               Surface.WallPanel, V3(0f, 1f, 0f), 0.4f,
           )
         }
-        .scene(lamps, AMBER * 0.14f)
+        .lit(lamps, AMBER * 0.045f)
   }
 
   private fun MeshBuilder.floor() {
@@ -101,10 +101,10 @@ object Lounge : Venue(1.66f, -0.22f, 5.5f, 2.5f, menuLift = 0.17f) {
           lamp - V3(0f, 0.2f, 0f), listOf(0.02f to 0f, 0.05f to 0.02f, 0.06f to 0.07f),
           Surface.Gold, 12,
       )
-      lamps += Lamp(lamp + V3(-side * 0.2f, 0.1f, 0f), AMBER * 1.5f, 0.6f)
+      lamps += Lamp(lamp + V3(-side * 0.2f, 0.1f, 0f), AMBER * 3.2f, 0.62f)
     }
     for (i in 0..5) {
-      lamps += Lamp(V3(side * (HALF - 0.5f), HEIGHT - 0.3f, BACK * (i + 0.5f) / 6), VIOLET * 0.8f, 0.7f)
+      lamps += Lamp(V3(side * (HALF - 0.5f), HEIGHT - 0.3f, BACK * (i + 0.5f) / 6), VIOLET * 0.65f, 0.7f)
     }
   }
 
@@ -167,7 +167,7 @@ object Lounge : Venue(1.66f, -0.22f, 5.5f, 2.5f, menuLift = 0.17f) {
       plant(V3(side * 3.15f, 0f, -1.35f))
     }
     // A low cabinet.
-    pillow(V3(0f, 0.16f, -0.35f), V3(2.4f, 0.13f, 0.22f), 0.045f, Surface.Wood, 4, Triple(14, 0, 0))
+    pillow(V3(0f, 0.16f, -0.35f), V3(2.4f, 0.13f, 0.22f), 0.045f, Surface.Plank, 4, Triple(14, 0, 0))
   }
 
   private fun MeshBuilder.plant(base: V3) {

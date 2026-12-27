@@ -433,6 +433,7 @@ private fun CinemaSheet(model: AppModel, environments: List<Environment>) {
       model.setCinema(cinema.copy(screenGlow = it))
     }
   }
+  HeadHeightChoice(model)
   BarHideChoices(model)
   HandLockChoice(model)
   Pill("Reset to defaults") {

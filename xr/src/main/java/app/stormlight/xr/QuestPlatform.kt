@@ -51,6 +51,8 @@ class PreferenceStore(context: Context) : Store {
  * viewer agrees: to every file, on a settings page of Android's, or to videos alone, with a question.
  */
 class DeviceFiles(private val activity: Activity, override val label: String) : LocalFiles {
+  override fun thumbs() = app.stormlight.android.AndroidThumbs()
+
   private val media =
       if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_IMAGES)
       else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)

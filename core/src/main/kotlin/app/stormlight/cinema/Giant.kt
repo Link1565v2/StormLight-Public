@@ -32,12 +32,24 @@ object Giant :
     return MeshBuilder()
         .apply {
           rows(viewer)
-          shell()
-          for (side in floatArrayOf(-1f, 1f)) side(side, lamps)
-          ceiling(lamps)
-          footlights(lamps)
+          add(interior, V3(0f, 0f, 0f))
+          lamps += lights
+          lamps += stepLamps(BLUE * 0.6f)
         }
-        .scene(lamps, COOL * 0.13f)
+        .hall(lamps, COOL * 0.035f)
+  }
+
+  private val lights = ArrayList<Lamp>()
+
+  /** Everything but the seats and their floor: the same from every seat. */
+  private val interior: MeshBuilder by lazy {
+    MeshBuilder().apply {
+      shell()
+      for (side in floatArrayOf(-1f, 1f)) side(side, lights)
+      ceiling(lights)
+      footlights(lights)
+      shaded()
+    }
   }
 
   private fun MeshBuilder.shell() {
@@ -78,7 +90,7 @@ object Giant :
         // Each panel leans in a little at the top, like shingles.
         val middle = V3(side * (halfWidth - 0.2f), low + tall * (tier + 0.5f), z)
         pillow(
-            middle, V3(0.13f, tall / 2 - 0.05f, bay / 2 - 0.16f), 0.1f, Surface.Acoustic, 2,
+            middle, V3(0.13f, tall / 2 - 0.05f, bay / 2 - 0.16f), 0.1f, Surface.Ribbed, 2,
             Triple(0, 6, 4),
         ) {
           V3(it.x - side * 0.22f * ((it.y - middle.y) / tall + 0.5f), it.y, it.z)
@@ -93,7 +105,7 @@ object Giant :
       }
       for (k in 0..3) {
         val y = foot + (HEIGHT - 1.2f - foot) * (k + 0.5f) / 4
-        lamps += Lamp(V3(side * (halfWidth - 0.75f), y, gap), BLUE * 0.8f, 1.1f)
+        lamps += Lamp(V3(side * (halfWidth - 0.75f), y, gap), BLUE * 1.9f, 1.0f)
       }
     }
   }
@@ -115,9 +127,11 @@ object Giant :
         lathe(at, listOf(0f to 0f, 0.11f to 0f), Surface.WarmLight, 12, 0.8f)
         lathe(at, listOf(0.11f to 0.01f, 0.13f to -0.012f, 0.15f to 0.03f), Surface.Metal, 12)
       }
-      for (x in floatArrayOf(-7.5f, 0f, 7.5f)) {
-        lamps += Lamp(V3(x, HEIGHT - 3.5f, z), COOL * 0.55f, 5.5f)
+      // Each lights a round patch of the seats below.
+      for (x in floatArrayOf(-10.8f, -3.6f, 3.6f, 10.8f)) {
+        lamps += Lamp(V3(x, HEIGHT - 0.7f, z - x * x / 64f), COOL * 1.5f, 9f, V3(0f, -1f, 0f), 0.99f, 0.93f)
       }
+      lamps += Lamp(V3(0f, HEIGHT - 3.5f, z), COOL * 0.22f, 5.5f)
     }
   }
 

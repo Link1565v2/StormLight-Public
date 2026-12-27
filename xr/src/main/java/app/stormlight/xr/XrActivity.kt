@@ -152,7 +152,8 @@ class XrActivity : ComponentActivity() {
         eye = { stage.eye },
         showsRoom = { stage.showsRoom },
         prepare = {
-          stage.lift = app.lift
+          if (app.headAsked()) vr.measureHeight()
+          stage.lift = app.raised
           stage.passthrough = vr.passthrough
           stage.update(app.model.playing.value, app.model.cinema.value, seconds)
           // Forward stays as it is through jumps to other seats in the same place.
@@ -173,6 +174,7 @@ class XrActivity : ComponentActivity() {
           stage.handle = app.handle
           stage.grabBars = app.grabBars
           stage.padlock = app.padlock
+          stage.padlockHold = app.lockHold
         },
         draw = { eyes ->
           // A bare hand's pointer line runs along the headset's own aim, from where that starts,

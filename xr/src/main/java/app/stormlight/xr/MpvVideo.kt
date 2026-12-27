@@ -90,6 +90,7 @@ internal class MpvVideo(context: Context, private val plan: PlaybackPlan, boost:
             "hwdec-codecs" to "h264,hevc,vp9,av1",
             "ao" to "audiotrack,opensles",
             "audio-channels" to "stereo",
+            "volume-gain-max" to "12",
             "sub-auto" to "no",
             "audio-file-auto" to "no",
             "sub-visibility" to "no", // Drawn by the app, as ExoPlayer's are.
@@ -174,8 +175,8 @@ internal class MpvVideo(context: Context, private val plan: PlaybackPlan, boost:
     command("seek", "$position", "absolute")
   }
 
-  fun setBoost(boost: VolumeBoost) =
-      set("af", if (boost == VolumeBoost.Off) "" else "lavfi=[volume=${boost.decibels}dB,alimiter=limit=0.95:level=false]")
+  /** mpv's own volume: this copy of it has no sound filters, and asking for one leaves the video silent. */
+  fun setBoost(boost: VolumeBoost) = set("volume-gain", "${boost.decibels}")
 
   fun setSpeed(speed: Float) = set("speed", "%.4f".format(java.util.Locale.ROOT, speed))
 

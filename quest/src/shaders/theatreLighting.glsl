@@ -2,7 +2,7 @@
 
 // Same order as the Surface enum in Mesh.kt. The last number is gloss: how strongly the surface
 // mirrors the screen. Above 1 it is a metal, which tints its reflections.
-const int SURFACES = 49;
+const int SURFACES = 63;
 const vec4 PALETTE[SURFACES] = vec4[SURFACES](
     vec4(0.060, 0.030, 0.034, 0.00), // Carpet
     vec4(0.060, 0.046, 0.050, 0.00), // Wall
@@ -32,7 +32,7 @@ const vec4 PALETTE[SURFACES] = vec4[SURFACES](
     vec4(0.110, 0.016, 0.022, 0.00), // PalaceCarpet
     vec4(0.750, 0.620, 0.340, 0.00), // Popcorn
     vec4(0.200, 0.200, 0.205, 0.00), // Canvas
-    vec4(0.042, 0.016, 0.230, 1.00), // PaintPurple
+    vec4(0.042, 0.016, 0.230, 0.89), // PaintPurple
     vec4(0.800, 0.800, 0.780, 0.05), // PlateWhite
     vec4(0.260, 0.270, 0.285, 1.00), // Headlight
     vec4(0.017, 0.034, 0.092, 0.05), // SeatBlue
@@ -52,7 +52,21 @@ const vec4 PALETTE[SURFACES] = vec4[SURFACES](
     vec4(0.250, 0.140, 0.066, 0.14), // Oak
     vec4(0.330, 0.300, 0.250, 0.00), // Rug
     vec4(0.400, 0.365, 0.310, 0.00), // Paint
-    vec4(0.170, 0.260, 0.520, 0.00)  // Dusk
+    vec4(0.170, 0.260, 0.520, 0.00), // Dusk
+    vec4(0.105, 0.009, 0.013, 0.12), // Velvet
+    vec4(0.215, 0.108, 0.050, 0.00), // Slats
+    vec4(0.020, 0.012, 0.009, 0.92), // Lacquer
+    vec4(0.088, 0.016, 0.024, 0.06), // Damask
+    vec4(0.034, 0.036, 0.042, 0.00), // Ribbed
+    vec4(0.140, 0.066, 0.031, 0.35), // Plank
+    vec4(0.070, 0.066, 0.062, 0.00), // Lane
+    vec4(0.080, 0.075, 0.074, 0.55), // WornFloor
+    vec4(0.140, 0.066, 0.031, 0.35), // Rail
+    vec4(0.250, 0.140, 0.066, 0.14), // OakAcross
+    vec4(0.200, 0.300, 0.500, 0.00), // Earth
+    vec4(0.200, 0.300, 0.500, 0.00), // EarthFar
+    vec4(0.235, 0.228, 0.215, 0.00), // Regolith
+    vec4(0.030, 0.062, 0.210, 0.60)  // Solar
 );
 
 #ifndef STORED_FILM
@@ -94,10 +108,20 @@ int surfaceKind(vec2 surface) { return clamp(int(surface.x + 0.5), 0, SURFACES -
 vec4 weave(int kind) {
   if (kind == 0 || kind == 25) return vec4(vec3(140.0), 0.55);
   if (kind == 2 || kind == 4 || kind == 6 || kind == 31 || kind == 32) return vec4(260.0, 190.0, 260.0, 0.16);
-  if (kind == 12) return vec4(26.0, 2.2, 26.0, 0.6);
+  if (kind == 12) return vec4(46.0, 1.7, 46.0, 0.5);
+  if (kind == 54) return vec4(1.7, 46.0, 46.0, 0.5);
+  if (kind == 57) return vec4(46.0, 46.0, 1.7, 0.5);
+  if (kind == 58) return vec4(2.6, 30.0, 30.0, 0.45);
+  // For the Earth: the size of its lands, and how far off its nearest part and its edge are.
+  if (kind == 59) return vec4(0.026, 0.0, 184.0, 1.0);
+  if (kind == 60) return vec4(0.100, 222.0, 250.0, 1.0);
+  if (kind == 61) return vec4(vec3(26.0), 0.35);
   if (kind == 13 || kind == 35) return vec4(vec3(75.0), 0.16);
   if (kind == 36) return vec4(vec3(300.0), 0.22);
-  if (kind == 9) return vec4(vec3(38.0), 0.7);
+  if (kind == 9 || kind == 55) return vec4(vec3(38.0), 0.7);
+  if (kind == 52) return vec4(300.0, 160.0, 300.0, 0.14);
+  if (kind == 53) return vec4(vec3(120.0), 0.12);
+  if (kind == 56) return vec4(vec3(60.0), 0.2);
   if (kind == 22) return vec4(vec3(16.0), 0.7);
   if (kind == 21) return vec4(70.0, 20.0, 34.0, 0.75);
   if (kind == 38) return vec4(30.0, 30.0, 2.6, 0.45);
@@ -105,6 +129,8 @@ vec4 weave(int kind) {
   if (kind > 40 && kind < 45) return vec4(260.0, 190.0, 260.0, 0.16);
   if (kind == 45) return vec4(22.0, 48.0, 2.4, 0.22);
   if (kind == 46) return vec4(vec3(140.0), 0.3);
+  if (kind == 49) return vec4(260.0, 190.0, 260.0, 0.22);
+  if (kind == 50) return vec4(24.0, 2.6, 48.0, 0.30);
   return vec4(0.0);
 }
 
@@ -115,10 +141,59 @@ float seam(float off, float wide, float away) {
   return (1.0 - smoothstep(max(wide - soft, 0.0), wide + soft, off)) * wide / (wide + soft);
 }
 
-// Fades out with distance, before it could shimmer.
-vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away) {
+// Upright slats along a side wall (one that faces across the room), as light or dark. The wall is flat: the view
+// is followed into the gaps to what it would meet there, so they have depth, and hide behind the slats from the
+// side, without a single corner more. Where a pixel covers more than a slat it takes the average of them.
+float slats(vec3 p, float away, vec3 toEye) {
+  const float PITCH = 0.115;
+  const float GAP = 0.036;
+  const float DEPTH = 0.042;
+  float into = max(abs(toEye.x), 0.02);
+  float slope = -toEye.z / into; // How far along the wall the view goes for each metre into it.
+  float wide = away * 0.0012 / into; // Of the wall, in one pixel.
+  float at = p.z / PITCH;
+  float slat = floor(at);
+  float off = (at - slat - 0.5) * PITCH; // From the middle of a gap.
+  float gap = clamp((GAP * 0.5 - abs(off)) / wide + 0.5, 0.0, 1.0);
+  // Within the gap: how deep before the side of a slat is in the way.
+  float room = slope > 0.0 ? GAP * 0.5 - off : GAP * 0.5 + off;
+  float deep = clamp(room, 0.0, GAP) / max(abs(slope), 0.001) / DEPTH;
+  // Sides that face the screen catch its light, the others don't. The wall behind is nearly black.
+  float side = slope > 0.0 ? 0.5 : 0.8;
+  float dark = deep < 1.0 ? side * (1.0 - 0.85 * deep) : 0.06;
+  float tone = 0.72 + 0.56 * noise(vec3(floor(at + 0.5) * 7.0, 0.0, 3.5));
+  // Rounded edges turn away from the light.
+  tone *= 1.0 - 0.3 * smoothstep(PITCH * 0.5 - 0.014, PITCH * 0.5, PITCH * 0.5 - (abs(off) - GAP * 0.5));
+  float sharp = mix(tone, dark, gap);
+  float half_ = clamp(GAP * 0.5 / max(abs(slope), 0.001) / DEPTH, 0.0, 1.0);
+  float even = mix(1.0, half_ < 1.0 ? side * (1.0 - 0.85 * half_) : 0.06, GAP / PITCH);
+  return mix(sharp, even, smoothstep(0.3, 0.9, wide / PITCH));
+}
+
+// The Earth. p: across the side that faces the viewer, in y nothing. size: of its lands. near: 0 in the middle to 1 at its edge, where the air is seen side on.
+vec3 earth(vec3 p, float size, float near) {
+  vec3 at = p * size + vec3(60.0, 0.0, 60.0);
+  float land = 0.52 * noise(at) + 0.26 * noise(at * 2.1 + 7.0) + 0.13 * noise(at * 4.3 + 3.0) + 0.09 * noise(at * 11.0);
+  float dry = noise(at * 1.3 + 31.0);
+  vec3 colour = mix(vec3(0.010, 0.040, 0.130), vec3(0.020, 0.110, 0.190), smoothstep(0.40, 0.53, land));
+  vec3 ground = mix(vec3(0.050, 0.110, 0.030), vec3(0.330, 0.230, 0.110), smoothstep(0.35, 0.70, dry));
+  colour = mix(colour, ground * (0.6 + 0.8 * noise(at * 13.0)), smoothstep(0.53, 0.56, land));
+  // Clouds in long, torn bands.
+  vec3 sky = vec3(at.x * 0.9 + 1.3 * noise(at * 1.3 + 11.0), 0.0, at.z * 1.7 + 1.1 * noise(at * 1.1 + 23.0)) + 90.0;
+  float cloud = 0.50 * noise(sky) + 0.27 * noise(sky * 2.3) + 0.14 * noise(sky * 5.1) + 0.09 * noise(sky * 13.0);
+  colour = mix(colour, vec3(0.80, 0.83, 0.88), 0.92 * smoothstep(0.50, 0.70, cloud));
+  float air = near * near * near;
+  return mix(colour, vec3(0.22, 0.46, 0.95), 0.12 + 0.75 * air * air);
+}
+
+// Fades out with distance, before it could shimmer. toEye: direction to the viewer.
+vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away, vec3 toEye) {
   if (weave.w == 0.0) return albedo;
   vec3 scale = weave.xyz;
+  if (kind == 59) p = vec3(dot(p, vec3(0.990, 0.140, 0.0)), 0.0, dot(p, vec3(0.104, -0.738, -0.666)));
+  if (kind == 60) p = vec3(dot(p, vec3(0.835, 0.0, 0.551)), 0.0, dot(p, vec3(-0.209, -0.926, 0.317)));
+  if (kind == 59 || kind == 60) return earth(p, weave.x, clamp((away - weave.y) / (weave.z - weave.y), 0.0, 1.0));
+  if (kind == 61) albedo *= 0.55 + 0.45 * noise(p * 0.21 + 50.0) + 0.30 * noise(p * 1.3 + 50.0) + 0.22 * noise(p * 5.0 + 50.0);
   if (kind == 21 && away < 40.0) {
     // Broad patches of longer and shorter grass, with fine blades up close.
     p = vec3(p.x * 0.8 + p.z * 0.6, p.y, p.z * 0.8 - p.x * 0.6);
@@ -133,6 +208,32 @@ vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away) {
     ring += 1.0 - smoothstep(0.08, 0.11, r);
     albedo = mix(albedo, vec3(0.30, 0.16, 0.05), 0.7 * ring * (1.0 - smoothstep(5.0, 14.0, away)));
   }
+  if (kind == 49) albedo *= 0.84 + 0.32 * noise(p * vec3(11.0, 1.5, 11.0)); // Pile brushed downwards.
+  if (kind == 50) albedo *= slats(p, away, toEye);
+  if (kind == 52) {
+    // A lattice of pointed ovals with a flower in each, woven a little brighter than the silk round them.
+    vec2 at = vec2(p.z / 0.58, p.y / 0.92);
+    vec2 tile = fract(at) - 0.5;
+    float wave = 0.25 + 0.25 * cos(6.2832 * tile.y);
+    float line = abs(abs(tile.x) - wave);
+    vec2 other = abs(tile.x) < wave ? tile : fract(at + 0.5) - 0.5;
+    other.x *= 0.63;
+    float r = length(other) * (1.0 + 0.28 * cos(6.0 * atan(other.x, other.y + 0.0001)));
+    float soft = 0.012 + away * 0.0035;
+    float woven = 1.0 - smoothstep(0.022 - soft, 0.022 + soft, line);
+    woven += 1.0 - smoothstep(0.15 - soft, 0.15 + soft, r);
+    albedo *= mix(0.78 + 0.85 * min(woven, 1.0), 1.12, smoothstep(9.0, 20.0, away));
+  }
+  if (kind == 53) {
+    float rib = 0.5 + 0.5 * cos(p.z * 39.27);
+    albedo *= mix(0.45 + 0.9 * sqrt(rib), 1.0, smoothstep(7.0, 20.0, away));
+  }
+  if (kind == 55) {
+    // Damp and dusty patches, and the darker lines wheels leave along each row.
+    float damp = noise(p * 0.32 + 9.0) * 0.6 + noise(p * 1.3 + 9.0) * 0.4;
+    albedo *= 0.55 + 0.9 * damp;
+  }
+  if (kind == 56) albedo *= 0.55 + 0.55 * noise(p * 0.9 + 5.0) + 0.35 * noise(p * 4.7 + 5.0);
   if (kind == 38 && away < 16.0) {
     // Boards, each a slightly different brown.
     float across = p.x / 0.145;
@@ -186,7 +287,7 @@ vec3 roomLight(
   }
   // Light that has bounced around the room arrives from everywhere.
   float spread = length(position - screen.xyz) / size.x;
-  light = light * 6.5 + average * 0.30 / (1.0 + spread * spread);
+  light = light * 6.5 + average * 0.34 / (1.0 + 0.45 * spread * spread);
 
   // Right beside the picture, its glow takes the colour of the nearest part of its edge.
   vec2 nearest = clamp(position.xy, screen.xy - size * 0.5, screen.xy + size * 0.5);
@@ -219,7 +320,10 @@ vec3 reflections(
   tint = metal ? tint * 1.3 : vec3(0.05 + 0.75 * grazing);
   vec3 ray = reflect(-toEye, normal);
   // Lamps show up as a soft sheen.
-  vec3 result = lampLight(baked, params) * (0.5 + 0.5 * ray.y) * (metal ? 1.6 : 0.9);
+  // In smooth paint they gather in a band along the horizon, which is what makes a curved panel look polished.
+  float sheen = 0.5 + 0.5 * ray.y;
+  if (gloss > 0.7 && gloss < 0.9 && !metal) sheen += 2.4 * smoothstep(-0.06, 0.10, ray.y) * (1.0 - smoothstep(0.10, 0.62, ray.y));
+  vec3 result = lampLight(baked, params) * sheen * (metal ? 1.6 : 0.9);
   // Follow the reflection to the screen. Rougher and further means blurrier.
   if (ray.z > 0.02) {
     float travel = (screen.z - position.z) / ray.z;
@@ -249,3 +353,9 @@ vec3 ownGlow(vec4 paint, float lamp, vec4 params) {
 }
 
 vec3 exposed(vec3 colour) { return vec3(1.0) - exp(-colour * 1.4); }
+
+// Less than one step of grain, so that light fading along a dark wall leaves no bands.
+vec3 dithered(vec3 colour, vec2 pixel) {
+  float grain = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
+  return max(colour * (1.0 + 0.03 * grain) + 0.0004 * grain, 0.0);
+}

@@ -838,6 +838,11 @@ bool readHand(int h, bool aimed, const XrPosef* head, XrPosef* pose, int* button
     // The palm turned to the face calls the headset's own menu: that pinch isn't for the app.
     if (aim.status & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB) hand.pinch = hand.middlePinch = false;
   }
+  // A ring or little finger that pinches brings the middle one along, but isn't it. (The same rule as
+  // MiddlePinch in core, which the Meta version uses.)
+  const float othersApart = std::min(length(found[XR_HAND_JOINT_RING_TIP_EXT].pose.position - thumb),
+                                     length(found[XR_HAND_JOINT_LITTLE_TIP_EXT].pose.position - thumb));
+  if (middleApart + (wasMiddle ? -0.006f : 0.006f) >= othersApart) hand.middlePinch = false;
   // A closing hand can bring both fingertips to the thumb: the one that is clearly nearer is meant,
   // and the finger that pinches already keeps it when they are about the same.
   if (hand.pinch && hand.middlePinch) {

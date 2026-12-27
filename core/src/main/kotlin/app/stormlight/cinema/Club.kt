@@ -88,7 +88,7 @@ object Club : Venue(2.5f, -0.3f, 5.2f, 2.65f, menuLift = 0.3f) {
           desk(lamps)
           signs(lamps)
         }
-        .scene(lamps, V3(0.09f, 0.07f, 0.13f))
+        .lit(lamps, V3(0.03f, 0.022f, 0.045f))
   }
 
   // ---- The room ----
@@ -98,7 +98,7 @@ object Club : Venue(2.5f, -0.3f, 5.2f, 2.65f, menuLift = 0.3f) {
     openness = { (0.45f + 0.55f * ease(0f, 0.9f, HALF - abs(it.x))) * (0.5f + 0.5f * ease(0f, 0.8f, it.z - BACK)) }
     wall(
         V3(-HALF, 0f, STAGE_FRONT), V3(2 * HALF, 0f, 0f), V3(0f, 0f, BACK - STAGE_FRONT),
-        Surface.Concrete, V3(0f, 50f, 0f), 0.3f,
+        Surface.WornFloor, V3(0f, 50f, 0f), 0.24f,
     )
     openness = { 0.45f + 0.55f * ease(0f, 0.8f, it.y) * (1 - 0.5f * ease(HEIGHT - 0.7f, HEIGHT, it.y)) }
     // Posters are let into the bricks rather than laid over them, so there is only ever one surface.
@@ -531,7 +531,7 @@ object Club : Venue(2.5f, -0.3f, 5.2f, 2.65f, menuLift = 0.3f) {
       val high = low + rows.size * cell
       val end = half - 0.08f
       fun panel(x0: Float, x1: Float, y0: Float, y1: Float) =
-          wall(V3(x0, y0, z), V3(x1 - x0, 0f, 0f), V3(0f, y1 - y0, 0f), Surface.Trim, V3(0f, 0.6f, z - 9f), 0.3f)
+          wall(V3(x0, y0, z), V3(x1 - x0, 0f, 0f), V3(0f, y1 - y0, 0f), Surface.Trim, V3(0f, 0.6f, z - 9f), 0.14f)
       for ((x0, x1) in listOf(-end to -wide, -wide to wide, wide to end)) {
         panel(x0, x1, 0.12f, low)
         panel(x0, x1, high, 0.9f)
@@ -549,7 +549,7 @@ object Club : Venue(2.5f, -0.3f, 5.2f, 2.65f, menuLift = 0.3f) {
 
   private fun MeshBuilder.table(at: V3) {
     openness = { 0.45f + 0.55f * ease(0f, 0.8f, it.y) }
-    pillow(at + V3(0f, TABLE - 0.02f, 0f), V3(0.68f, 0.02f, 0.22f), 0.018f, Surface.Wood, 3, Triple(6, 0, 1))
+    pillow(at + V3(0f, TABLE - 0.02f, 0f), V3(0.68f, 0.02f, 0.22f), 0.018f, Surface.Plank, 3, Triple(6, 0, 1))
     for (side in floatArrayOf(-1f, 1f)) {
       tube(1, 0.028f, Surface.Rubber, 10) { at + V3(side * 0.42f, (TABLE - 0.03f) * it, 0f) }
       pillow(at + V3(side * 0.42f, 0.015f, 0f), V3(0.05f, 0.015f, 0.22f), 0.012f, Surface.Rubber, 1)
@@ -576,7 +576,7 @@ object Club : Venue(2.5f, -0.3f, 5.2f, 2.65f, menuLift = 0.3f) {
     val half = (near - far) / 2
     openness = { 0.45f + 0.55f * ease(0f, 0.9f, it.y) }
     pillow(
-        V3(COUNTER_X, COUNTER - 0.03f, middle), V3(0.32f, 0.03f, half), 0.026f, Surface.Wood, 3, Triple(1, 0, 16))
+        V3(COUNTER_X, COUNTER - 0.03f, middle), V3(0.32f, 0.03f, half), 0.026f, Surface.Rail, 3, Triple(1, 0, 16))
     pillow(
         V3(COUNTER_X + 0.05f, (COUNTER - 0.06f) / 2, middle), V3(0.22f, (COUNTER - 0.06f) / 2, half - 0.06f), 0.02f,
         Surface.Teal, 1, Triple(0, 3, 16))
@@ -602,7 +602,7 @@ object Club : Venue(2.5f, -0.3f, 5.2f, 2.65f, menuLift = 0.3f) {
     val glass = listOf(Surface.Leaf, Surface.Rust, Surface.Teal, Surface.Popcorn, Surface.Tomato, Surface.PaintPurple)
     val bottles = glass.map(::bottle)
     for ((s, y) in listOf(1.25f, 1.7f, 2.15f).withIndex()) {
-      pillow(V3(HALF - 0.17f, y - 0.02f, middle), V3(0.16f, 0.02f, half - 0.3f), 0.01f, Surface.Wood, 1, Triple(0, 0, 14))
+      pillow(V3(HALF - 0.17f, y - 0.02f, middle), V3(0.16f, 0.02f, half - 0.3f), 0.01f, Surface.Rail, 1, Triple(0, 0, 14))
       tube(14, 0.01f, Surface.WarmLight, 6, glow = 0.9f) {
         V3(HALF - 0.32f, y - 0.05f, near - 0.35f + (far - near + 0.7f) * it)
       }

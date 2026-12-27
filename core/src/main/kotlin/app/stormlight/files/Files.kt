@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,8 +28,11 @@ sealed interface FilesPage {
   /** This device's places, the saved servers, and adding another. */
   data object Start : FilesPage
 
-  /** A folder: [server] null for this device. */
-  data class Folder(val server: String?, val path: String, val title: String) : FilesPage
+  /**
+   * A folder: [server] null for this device. [above] is the way to it from the top, as the viewer came: a media
+   * server's folders can't be found from their paths. Empty at the top, or when it isn't known ([Crumbs] works it out).
+   */
+  data class Folder(val server: String?, val path: String, val title: String, val above: List<Step> = emptyList()) : FilesPage
 
   /** Adding a server, or changing one. */
   data object Form : FilesPage
@@ -93,6 +97,7 @@ data class FilesState(
     val servers: List<FileServer> = emptyList(),
     val rows: List<FileRow> = emptyList(),
     val sort: FileSort = FileSort.Name,
+    val view: FileView = FileView.Large,
     val loading: Boolean = false,
     val error: String? = null,
     val finding: Boolean = false,
@@ -122,7 +127,8 @@ class Files(
       MutableStateFlow(
           FilesState(
               servers = FileServer.read(model.mine.get(KEY_SERVERS)),
-              sort = FileSort.entries.find { it.name == store.get(KEY_SORT) } ?: FileSort.Name))
+              sort = FileSort.entries.find { it.name == store.get(KEY_SORT) } ?: FileSort.Name,
+              view = FileView.entries.find { it.name == store.get(KEY_VIEW) } ?: FileView.Large))
   val state: StateFlow<FilesState> = _state.asStateFlow()
 
   val deviceLabel
@@ -130,6 +136,7 @@ class Files(
 
   private val gate = FileGate()
   private val here = LocalSource()
+  private val thumbs = local.thumbs()?.let { Thumbs(it, io, ::source) { model.playing.first { film -> film == null } } }
   private val sources = HashMap<String, FileSource>()
   private val back = ArrayDeque<FilesPage>()
   private var job: Job? = null
@@ -159,6 +166,7 @@ class Files(
     model.onClearHistory {
       places.clear()
       model.mine.set(KEY_PLACES, null)
+      thumbs?.forget()
       sortAgain()
     }
     model.onPersonChange { if (model.person != person) changePerson() }
@@ -173,13 +181,14 @@ class Files(
     listOf(job, findJob, playJob).forEach { it?.cancel() }
     playing = null
     listed = emptyList()
+    thumbs?.forget()
     back.clear()
     places.clear()
     places.putAll(savedPlaces())
     val open = synchronized(sources) { sources.values.toList().also { sources.clear() } }
     scope.launch(io) { open.forEach { runCatching { it.close() } } }
     _state.update {
-      FilesState(shown = it.shown, servers = FileServer.read(model.mine.get(KEY_SERVERS)), sort = it.sort)
+      FilesState(shown = it.shown, servers = FileServer.read(model.mine.get(KEY_SERVERS)), sort = it.sort, view = it.view)
     }
     if (_state.value.shown) refresh()
   }
@@ -193,10 +202,14 @@ class Files(
   }
 
   /** They went elsewhere in the menu. */
-  fun leave() = _state.update { it.copy(shown = false) }
+  fun leave() {
+    if (_state.value.shown && thumbs != null) scope.launch { thumbs.rest() }
+    _state.update { it.copy(shown = false) }
+  }
 
   /** Reads the open page again. */
   fun refresh() {
+    thumbs?.retry()
     when (val page = _state.value.page) {
       is FilesPage.Start -> loadStart()
       is FilesPage.Folder -> loadFolder(page)
@@ -231,7 +244,14 @@ class Files(
 
   fun openFolder(entry: Entry) {
     val page = _state.value.page as? FilesPage.Folder ?: return
-    go(FilesPage.Folder(page.server, entry.path, entry.name))
+    val above = Crumbs.of(page, _state.value.roots, _state.value.servers).map { Step(it.page.path, it.title) }
+    go(FilesPage.Folder(page.server, entry.path, entry.name, above))
+  }
+
+  /** To a folder picked from the address. Back then returns to the folder it was picked in, as in a file manager. */
+  fun jump(to: Crumb) {
+    val page = _state.value.page as? FilesPage.Folder ?: return
+    if (to.page.server != page.server || to.page.path != page.path) go(to.page)
   }
 
   /** Back a page, if Files is what the menu shows and there is one: false leaves the button to others. */
@@ -268,6 +288,17 @@ class Files(
     _state.update { it.copy(sort = sort) }
     sortAgain()
   }
+
+  fun setView(view: FileView) {
+    store.set(KEY_VIEW, view.name)
+    _state.update { it.copy(view = view) }
+  }
+
+  /** The small picture of a video or photo of the open folder, if it has been made already. */
+  fun cachedThumb(entry: Entry): Thumb? = (_state.value.page as? FilesPage.Folder)?.let { thumbs?.cached(it.server, entry) }
+
+  /** Makes that picture, when its turn comes and no film is playing. Null for a file that has none. */
+  suspend fun thumb(entry: Entry): Thumb? = (_state.value.page as? FilesPage.Folder)?.let { thumbs?.get(it.server, entry) }
 
   /** Puts the rows in order again, with where the viewer has got to in each. */
   private fun sortAgain() {
@@ -592,7 +623,7 @@ class Files(
     gate.close()
     val open = synchronized(sources) { sources.values.toList().also { sources.clear() } }
     // Saying goodbye to a server can take a while, and nothing waits for it.
-    Thread { open.forEach { runCatching { it.close() } } }.apply { isDaemon = true }.start()
+    Thread { open.forEach { runCatching { it.close() } }; runCatching { thumbs?.close() } }.apply { isDaemon = true }.start()
   }
 
   private fun key(server: String?, path: String) = "${server ?: "here"}/$path"
@@ -617,6 +648,7 @@ class Files(
     const val KEY_SERVERS = "file_servers"
     const val KEY_PLACES = "file_places"
     const val KEY_SORT = "file_sort"
+    const val KEY_VIEW = "file_view"
     const val KEY_SUBTITLES = "file_subtitles"
     const val FIRST_BESIDE = 1_000_000L
     const val MOST_SUBTITLES = 40

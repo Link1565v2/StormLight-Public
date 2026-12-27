@@ -37,7 +37,7 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
 
 - Sign in with a code at plex.tv/link, then browse, search, resume and mark as watched.
 - Watch as anyone in your Plex Home, managed users included. See [More than one person](#more-than-one-person).
-- Eight cinemas. Sit in any seat, or any car at the drive-in, by pointing at it:
+- Ten cinemas. Sit in any seat, or any car at the drive-in, by pointing at it while something plays:
   - **Classic**: a modern hall with padded walls and soft lighting.
   - **Palace**: a gilded 1920s picture house with balconies and a chandelier.
   - **Giant screen**: steep stadium seating in front of a curved screen 26 metres wide.
@@ -54,8 +54,12 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
     from standing height even on your sofa, and your friends stand too. The coloured stage lights dim for a film. As with
     the rooftop, someone in a room with you needs a version that has it: with an older one they stay in the place they had, and
     the film still plays in step.
+  - **Moon**: a terrace among the craters, with a lander and a rover parked nearby and the Earth in the sky.
+  - **Space station**: a glass dome in orbit, with the Earth behind the screen. As with the rooftop, someone in a room
+    whose StormLight is too old for the Moon or the station keeps the place they were in.
 - **Starlight**: a screen on a hillside under the night sky.
-- **Black void** and **Passthrough**: just a plain floating screen, in darkness or in your own room.
+- **Black void**, **Starry void** and **Passthrough**: just a plain floating screen, in darkness, among the stars or in your
+  own room. Someone in a room whose StormLight is too old for Starry void keeps the place they were in.
 - Watch together: friends sit in the same cinema, see and hear each other, throw things at each other, and the film
   plays at the same moment for everyone. See [Watch together](#watch-together).
 - Tomatoes and popcorn beside your seat: grab them with the grip button and throw. Tomatoes splat on the screen and walls, popcorn bounces and settles. Can be turned off.
@@ -301,20 +305,21 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 | --- | --- | --- |
 | Select | Trigger | Left click |
 | Show the player bar | A or X (hand tracking: pinch with the middle finger, again to hide it) | Middle click (again to hide it) |
-| Lock bare hands, so gestures do nothing | Hold a middle-finger pinch for a second, again to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
+| Lock bare hands, so gestures do nothing | Hold a middle-finger pinch for 3 seconds, while a ring fills round a padlock, and again to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
+| Sit higher or lower | **Settings › Head height** (also under the player bar's cinema settings): Higher, Lower, or **Measure me again** once you sit the way you'll watch | |
 | Hide the jump line, then the player bar, or go back | B or Y, or the × on the bar | Right click, Esc, or the × |
 | Open the menu while a film or a song carries on | **Menu** on the player bar; **Small player** in the menu goes back to the bar | The same |
 | Stop the film or the song | **Stop** on the player bar | The same |
 | Play or pause | Button on the player bar | Space |
 | Back 10 s, forward 30 s | Buttons on the player bar | Left, right |
-| Scroll menus | Point at them, stick up or down | Wheel |
+| Scroll menus | Point at them, stick up or down. While the main menu is open the sticks only scroll it, wherever you point, so they can't turn or move you | Wheel |
 | Turn the view a little | Stick left or right (10 degrees a push). Bare hands: swipe your thumb left or right along your index finger, or pinch at nothing and pull sideways | W A S D, or the arrow keys |
 | Look a little higher or lower | Left stick up or down: a floating screen tilts. On PC the whole cinema tilts too (the Quest can't tilt a cinema). Over a menu it scrolls instead | W S, or up and down |
 | Sit a little higher or lower | Right stick up or down | - |
 | Move the menu or the player bar | Point at the bar under it, hold the trigger or grip (bare hands: pinch) and point. Stick up or down meanwhile pushes it away or pulls it closer. Facing the screen again puts it back | Drag the bar under it; Home puts it back |
-| Move the screen (Black void, Passthrough) | Point at the bar under the screen, hold the grip and point | Drag with the middle button |
-| Resize the screen (Black void, Passthrough) | While holding the bar, stick up or down. Or "Screen size" on the player bar | The wheel, or "Screen size" on the player bar |
-| Sit somewhere else (cinemas) | Point at a seat until it's marked, then trigger (the first pull brings the mark back when it has rested). Bare hands: pinch and hold, point, let go; or a quick pinch on a marked seat. Or Front, Middle, Back in the settings | Point and click |
+| Move the screen (Black void, Starry void, Passthrough) | Point at the bar under the screen, hold the grip and point | Drag with the middle button |
+| Resize the screen (Black void, Starry void, Passthrough) | While holding the bar, stick up or down. Or "Screen size" on the player bar | The wheel, or "Screen size" on the player bar |
+| Sit somewhere else (cinemas) | Point at a seat until it's marked, then trigger (the first pull brings the mark back when it has rested). Bare hands: pinch and hold, point, let go; or a quick pinch on a marked seat. Or Front, Middle, Back in the settings. Not while the main menu is open | Point and click |
 | Watch with friends | **Watch together** in the menu | Same |
 | Throw tomatoes or popcorn (cinemas) | Reach into the bowl or tub beside you, hold the grip (bare hands: pinch or make a fist), swing and let go. Look where you want it to land: throws are helped that way | Not with a mouse |
 | Face the screen again | Quest: hold the Meta button. PC: hold B or Y | F11 |
@@ -334,6 +339,13 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 | FTP server | Plain FTP only. It sends your password unprotected, so use it only on your own network. |
 
 - **Find on my network** looks for shares and media servers, and only when you press it. Servers you add are remembered.
+- **The address bar** over a folder shows the way to it, such as `NAS › Films › Heat (1995)`. Press any part to go straight to
+  that folder. When it doesn't all fit, the middle folds into **…**, which lists those folders. **Home** goes to the first page
+  of Files, and **Back** to the folder you were just in, as do Esc, B or Y, and a phone's back button.
+- **List**, **Medium** and **Large** change how a folder looks. Medium and Large show a small picture of each video and photo.
+  They are made one at a time, never while a film plays, and are kept only until you close StormLight. For files on a network, that
+  means reading part of each video and all of each photo you scroll to; **List** doesn't. A file whose picture can't be made keeps its icon, such as
+  WMV on a headset or phone.
 - Folders come first, and names sort as people count (Episode 2 before Episode 10). You can also sort by newest.
 - A subtitle file beside the video with the same name (`Film.srt`, `Film.en.srt`) is loaded with it. Audio tracks and
   subtitles inside the file can be chosen too.
@@ -342,7 +354,7 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
   they belong to the same show (`S01E01`, `S01E02`).
 - Your files are only ever read. StormLight never changes, moves or deletes them.
 - MP4, MKV, MOV, AVI, WMV, 3GP and most other kinds of video play in every version. Nothing can convert these files, as a
-  Plex server would: a headset or phone uses its own decoder where it can and mpv for the rest (WMV, DivX and Xvid),
+  Plex server would: a headset or phone uses its own decoder where it can and mpv for the rest (WMV, MPG, DivX, Xvid, and sound such as DTS),
   which is harder work, so a very large file of those kinds may not play smoothly there.
 - Passwords are kept the way the Plex sign-in is: encrypted for your Windows account on PC, and in the app's own
   private storage on a headset or phone. They are only sent to the server they belong to.
@@ -404,7 +416,7 @@ play counts keep working. Up to version 0.4.0 incognito covered them too; if you
 One person hosts a room from their Quest or PC, and up to seven friends join it. Everyone sits in the host's
 cinema and sees the others in their seats (or on their feet, in the music club). Voices come from where each person sits. Only the host controls
 playback: they pick the film, pause and skip, and guests' player bars say so. In places without seats (Starlight,
-Black void, Passthrough) everyone stands in one row, the host in the middle, and everyone sees the same row. A
+Black void, Starry void, Passthrough) everyone stands in one row, the host in the middle, and everyone sees the same row. A
 headset without passthrough shows a host's Passthrough as Black void. Small timing differences are fixed
 by playing a touch faster or slower; bigger ones jump to the right place.
 

@@ -44,7 +44,7 @@ class RooftopTest {
   /** A room sends a place as its number, and apps of different ages have to agree on those. */
   @Test
   fun placesKeepTheirNumbers() {
-    val sent = listOf("Theatre", "Palace", "Giant", "Lounge", "DriveIn", "Starlight", "Void", "Room", "Rooftop", "LivingRoom", "Club")
+    val sent = listOf("Theatre", "Palace", "Giant", "Lounge", "DriveIn", "Starlight", "Void", "Room", "Rooftop", "LivingRoom", "Club", "StarVoid", "Moon", "Station")
     assertEquals(sent, Environment.entries.map { it.name })
     assertEquals(Environment.entries.toSet(), Environment.menu.toSet())
     assertTrue(Environment.menu.indexOf(Environment.Rooftop) < Environment.menu.indexOf(Environment.Starlight))

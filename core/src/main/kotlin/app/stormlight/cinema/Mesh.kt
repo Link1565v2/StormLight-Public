@@ -5,6 +5,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -162,10 +164,51 @@ enum class Surface {
   Paint,
   /** The sky after sunset. */
   Dusk,
+  /** Deep red velvet, for the Classic's seats and curtains. */
+  Velvet,
+  /** Upright walnut slats along a side wall. The shader gives them their depth. */
+  Slats,
+  /** A stage floor polished until it mirrors the screen. */
+  Lacquer,
+  /** Silk wallpaper with a woven pattern. */
+  Damask,
+  /** Dark felt panels with fine upright ribs. */
+  Ribbed,
+  /** Timber with its grain running across the room. */
+  Plank,
+  /** Gravel worn by cars. */
+  Lane,
+  /** A concrete floor scuffed and polished by many shoes. */
+  WornFloor,
+  /** Dark wood with its grain along the room, for armrests and counters. */
+  Rail,
+  /** Pale oak with its grain across the room, for furniture. */
+  OakAcross,
+  /** The Earth from orbit: seas, land, ice and clouds. */
+  Earth,
+  /** The same, as small as it is in the Moon's sky. */
+  EarthFar,
+  /** The Moon's grey dust. */
+  Regolith,
+  /** Dark blue cells that turn sunlight into power. */
+  Solar,
 }
 
-/** A house light. Brightness halves at [reach] metres. */
-class Lamp(val at: V3, val colour: V3, val reach: Float)
+/**
+ * A house light. Brightness halves at [reach] metres. With [way] it is a spot that shines that way only (a length
+ * of 1), fading from [full] to [edge], which are cosines of the angle from its middle.
+ */
+class Lamp(
+    val at: V3,
+    val colour: V3,
+    val reach: Float,
+    val way: V3? = null,
+    val full: Float = 0.9f,
+    val edge: Float = 0.5f,
+    /** For shadows: how large the lamp is, and how close to it things no longer stand in its way. */
+    val size: Float = 0.12f,
+    val clear: Float = 0.3f,
+)
 
 private class Floats(size: Int = 4096) {
   var data = FloatArray(size)
@@ -196,6 +239,9 @@ class MeshBuilder(
   private val normals = Floats()
   private val uvs = Floats()
   private val open = Floats()
+
+  /** Like [open], but to the house lights and the light all round, as [shade] finds them. */
+  private val sheltered = Floats()
   private val indices = Ints()
 
   val vertexCount
@@ -216,7 +262,9 @@ class MeshBuilder(
     normals.add(n.z)
     uvs.add(surface.ordinal + if (thin) 0.25f else 0f) // The shader lights thin sheets from both sides.
     uvs.add(glow)
-    open.add(openness(p).coerceIn(0f, 1f))
+    val openness = openness(p).coerceIn(0f, 1f)
+    open.add(openness)
+    sheltered.add(openness)
     return vertexCount - 1
   }
 
@@ -432,17 +480,124 @@ class MeshBuilder(
       uvs.add(part.uvs.data[i * 2])
       uvs.add(part.uvs.data[i * 2 + 1])
       open.add(part.open.data[i])
+      sheltered.add(part.sheltered.data[i])
     }
     for (i in 0 until part.indices.size) indices.add(first + part.indices.data[i])
   }
 
+  /** Swaps every surface that has a cheaper one in [to] for that. */
+  fun swap(to: Map<Surface, Surface>) {
+    for (i in 0 until vertexCount) {
+      val kind = uvs.data[i * 2].toInt()
+      to[Surface.entries[kind]]?.let { uvs.data[i * 2] += it.ordinal - kind }
+    }
+  }
+
+  /**
+   * Darkens every corner by what [by] hides from it: of the screen, whose parts are at [screen], as far as
+   * [reach] metres go, and of the light all round, within [near] metres. Leaves out what is further than [within]
+   * from the middle. [painted] is how much of the shade painted by hand stays, 1 for all of it.
+   */
+  fun shade(
+      by: Shadows,
+      screen: List<V3>,
+      reach: Float,
+      near: Float,
+      within: Float = Float.MAX_VALUE,
+      painted: Float = 1f,
+  ) {
+    val spots = spots()
+    Shadows.each(vertexCount) { i ->
+        if (i % Baked.every != 0) return@each
+        val p = V3(spots[i * 3], spots[i * 3 + 1], spots[i * 3 + 2])
+        if (max(abs(p.x), abs(p.z)) > within) return@each
+        if (painted != 1f) {
+          open.data[i] = open.data[i].pow(painted)
+          sheltered.data[i] = sheltered.data[i].pow(painted)
+        }
+        val n = V3(normals.data[i * 3], normals.data[i * 3 + 1], normals.data[i * 3 + 2])
+        val round = by.openness(p, n, near)
+        sheltered.data[i] *= round
+        // Light from the screen also bounces in where the screen itself can't be seen.
+        open.data[i] *= 0.3f * round + 0.7f * by.seen(p, n, screen, reach) * (0.5f + 0.5f * round)
+      }
+  }
+
+  /**
+   * Where to follow rays from for each corner: a little inwards from the edge of its own triangles. A corner is
+   * often just inside whatever it touches, and would darken all of the surface next to it.
+   */
+  private fun spots(): FloatArray {
+    val spots = FloatArray(vertexCount * 3)
+    val shares = IntArray(vertexCount)
+    for (t in 0 until indices.size step 3) for (k in 0..2) {
+      val corner = indices.data[t + k]
+      shares[corner]++
+      for (axis in 0..2) for (other in 0..2) spots[corner * 3 + axis] += positions.data[indices.data[t + other] * 3 + axis] / 3
+    }
+    for (i in 0 until vertexCount) {
+      val p = V3(positions.data[i * 3], positions.data[i * 3 + 1], positions.data[i * 3 + 2])
+      val n = V3(normals.data[i * 3], normals.data[i * 3 + 1], normals.data[i * 3 + 2])
+      val share = max(1, shares[i])
+      val towards = V3(spots[i * 3] / share, spots[i * 3 + 1] / share, spots[i * 3 + 2] / share) - p
+      val along = towards - n * (towards.x * n.x + towards.y * n.y + towards.z * n.z)
+      val length = along.length()
+      val spot = if (length < 1e-5f) p else p + along * (min(INWARDS, length * 0.4f) / length)
+      spots[i * 3] = spot.x
+      spots[i * 3 + 1] = spot.y
+      spots[i * 3 + 2] = spot.z
+    }
+    return spots
+  }
+
+  /** Where in [indices] the parts from [unshaded] are: from, until. */
+  private val clear = ArrayList<IntRange>()
+
+  /** What [parts] adds throws no shadow: for things too thin for a mesh to hold their shadow in one piece. */
+  fun unshaded(parts: MeshBuilder.() -> Unit) {
+    val from = indices.size
+    parts()
+    clear += from until indices.size
+  }
+
+  /**
+   * What has been built so far, without any light on it. Only what is [within] so many metres of the middle, and
+   * without triangles so [tiny], in square metres, that they throw no shadow worth following a ray for.
+   */
+  fun shape(within: Float = Float.MAX_VALUE, tiny: Float = 0f): Mesh3 {
+    val whole = finished(IntArray(vertexCount))
+    if (within == Float.MAX_VALUE) return whole
+    fun corner(i: Int) = V3(whole.positions[i * 3], whole.positions[i * 3 + 1], whole.positions[i * 3 + 2])
+    val near = Ints()
+    for (t in whole.indices.indices step 3) {
+      if (clear.any { t in it }) continue
+      val (a, b, c) = List(3) { corner(whole.indices[t + it]) }
+      if (listOf(a, b, c).any { max(abs(it.x), abs(it.z)) > within }) continue
+      if ((b - a).cross(c - a).length() / 2 < tiny) continue
+      for (k in 0..2) near.add(whole.indices[t + k])
+    }
+    return Mesh3(whole.positions, whole.normals, whole.uvs, whole.colors, near.data.copyOf(near.size))
+  }
+
+  /** What [shade] found for each corner, to be stored: two bytes each. */
+  fun shadeBytes() =
+      ByteArray(vertexCount * 2) { i -> byte((if (i % 2 == 0) open else sheltered).data[i / 2]).toByte() }
+
+  /** Takes over what [shadeBytes] gave for this same shape. */
+  fun shadeFrom(bytes: ByteArray) {
+    for (i in bytes.indices) (if (i % 2 == 0) open else sheltered).data[i / 2] = (bytes[i].toInt() and 255) / 255f
+  }
+
   /**
    * Finishes the mesh and stores the light that [lamps] and the [ambient] glow of the room throw on
-   * each corner. Light is stored as its square root over three, to fit in 8 bits.
+   * each corner. Light is stored as its square root over three, to fit in 8 bits. What is in [by] stops
+   * the light of the lamps.
    */
-  fun build(lamps: List<Lamp>, ambient: V3): Mesh3 {
+  fun build(lamps: List<Lamp>, ambient: V3, by: Shadows? = null): Mesh3 {
     val colors = IntArray(vertexCount)
-    for (i in 0 until vertexCount) {
+    val spots = if (by == null) null else spots()
+    Shadows.each(vertexCount) { i ->
+      if (by != null && i % Baked.every != 0) return@each
       val px = positions.data[i * 3]
       val py = positions.data[i * 3 + 1]
       val pz = positions.data[i * 3 + 2]
@@ -460,27 +615,36 @@ class MeshBuilder(
         val squared = x * x + y * y + z * z
         val reach = lamp.reach * lamp.reach
         if (squared > reach * 60) continue
-        val angle = (x * nx + y * ny + z * nz) / sqrt(squared + 1e-6f)
-        val strength = max(0f, (angle + 0.15f) / 1.15f) * reach / (reach + squared)
+        val away = sqrt(squared + 1e-6f)
+        val angle = (x * nx + y * ny + z * nz) / away
+        var strength = max(0f, (angle + 0.15f) / 1.15f) * reach / (reach + squared)
+        lamp.way?.let { strength *= ease(lamp.edge, lamp.full, -(x * it.x + y * it.y + z * it.z) / away) }
+        if (by != null && spots != null && strength > 0.012f) {
+          strength *= by.lit(V3(spots[i * 3], spots[i * 3 + 1], spots[i * 3 + 2]), V3(nx, ny, nz), lamp, many = strength > 0.05f)
+        }
         r += lamp.colour.x * strength
         g += lamp.colour.y * strength
         b += lamp.colour.z * strength
       }
-      val spot = open.data[i]
+      val spot = sheltered.data[i]
       colors[i] =
-          (byte(spot) shl 24) or
+          (byte(open.data[i]) shl 24) or
               (byte(sqrt(r * spot / 3)) shl 16) or
               (byte(sqrt(g * spot / 3)) shl 8) or
               byte(sqrt(b * spot / 3))
     }
-    return Mesh3(
-        positions.data.copyOf(positions.size),
-        normals.data.copyOf(normals.size),
-        uvs.data.copyOf(uvs.size),
-        colors,
-        indices.data.copyOf(indices.size),
-    )
+    return finished(colors)
   }
+
+  /** The mesh with the light on each corner already known. */
+  fun finished(colors: IntArray) =
+      Mesh3(
+          positions.data.copyOf(positions.size),
+          normals.data.copyOf(normals.size),
+          uvs.data.copyOf(uvs.size),
+          colors,
+          indices.data.copyOf(indices.size),
+      )
 
   fun scene(lamps: List<Lamp>, ambient: V3) = Scene(build(lamps, ambient), lamps, ambient)
 
@@ -488,6 +652,7 @@ class MeshBuilder(
 
   companion object {
     val ORIGIN = V3(0f, 0f, 0f)
+    private const val INWARDS = 0.03f
   }
 }
 

@@ -81,7 +81,7 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
           speakers()
           city(lamps)
         }
-        .scene(lamps, V3(0.09f, 0.11f, 0.19f))
+        .lit(lamps, V3(0.05f, 0.065f, 0.12f), within = 28f)
   }
 
   // ---- The terrace ----
@@ -94,7 +94,7 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
       val front = row.z + EDGE
       val back = if (i == rows.lastIndex) row.z - 1.5f else rows[i + 1].z + EDGE
       openness = { if (abs(it.x) < 5f && it.z < row.z + 0.6f) 0.7f else 0.95f }
-      wall(V3(-DECK, row.y, front), V3(2 * DECK, 0f, 0f), V3(0f, 0f, back - front), Surface.Deck, up, 0.8f)
+      wall(V3(-DECK, row.y, front), V3(2 * DECK, 0f, 0f), V3(0f, 0f, back - front), Surface.Deck, up, 0.4f)
       val under = if (i == 1) 0f else rows[i - 1].y
       openness = { 0.35f + 0.6f * ease(under, row.y, it.y) }
       wall(V3(-DECK, under, front), V3(2 * DECK, 0f, 0f), V3(0f, row.y - under, 0f), Surface.Wood, V3(0f, 1f, 90f), 0.8f)
@@ -125,8 +125,8 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
     val rear = rows.last().z - 1.5f
     openness = { 0.55f + 0.4f * ease(0f, 1.2f, HALF - abs(it.x)) * ease(0f, 1f, FRONT - it.z) }
     // The front row stands on timber too, laid flat on the roof.
-    wall(V3(-DECK, 0f, -5.4f), V3(2 * DECK, 0f, 0f), V3(0f, 0f, front + 5.4f), Surface.Deck, up, 0.8f)
-    wall(V3(-DECK, 0f, FRONT), V3(2 * DECK, 0f, 0f), V3(0f, 0f, -5.4f - FRONT), Surface.Concrete, up, 0.8f)
+    wall(V3(-DECK, 0f, -5.4f), V3(2 * DECK, 0f, 0f), V3(0f, 0f, front + 5.4f), Surface.Deck, up, 0.4f)
+    wall(V3(-DECK, 0f, FRONT), V3(2 * DECK, 0f, 0f), V3(0f, 0f, -5.4f - FRONT), Surface.Concrete, up, 0.5f)
     for (side in floatArrayOf(-1f, 1f)) {
       wall(
           V3(side * DECK, 0f, FRONT), V3(side * (HALF - DECK), 0f, 0f), V3(0f, 0f, rear - FRONT),
@@ -349,10 +349,10 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
           it - V3(0f, 0.1f * ease(0.4f, 1.2f, it.z), 0f)
         }
         for (side in floatArrayOf(-1f, 1f)) {
-          pillow(V3(side * 0.37f, 0.6f, 0f), V3(0.075f, 0.02f, 0.3f), 0.018f, Surface.Wood, 1)
+          pillow(V3(side * 0.37f, 0.6f, 0f), V3(0.075f, 0.02f, 0.3f), 0.018f, Surface.Rail, 1)
           box(V3(side * 0.37f, 0.29f, 0.2f), V3(0.025f, 0.29f, 0.025f), Surface.Wood)
           box(V3(side * 0.37f, 0.29f, -0.24f), V3(0.025f, 0.29f, 0.025f), Surface.Wood)
-          box(V3(side * 0.31f, 0.3f, 0.36f), V3(0.022f, 0.035f, 0.78f), Surface.Wood)
+          box(V3(side * 0.31f, 0.3f, 0.36f), V3(0.022f, 0.035f, 0.78f), Surface.Rail)
           box(V3(side * 0.31f, 0.14f, 1.02f), V3(0.024f, 0.14f, 0.024f), Surface.Wood)
         }
       }
@@ -379,7 +379,7 @@ object Rooftop : Venue(4.6f, -0.25f, 11f, 5.4f, menuLift = 0.12f) {
           val x = side * 0.29f
           tube(4, 0.02f, Surface.Wood, 4) { V3(x, 0.02f + 1.05f * it, 0.12f - 0.63f * it) }
           tube(4, 0.02f, Surface.Wood, 4) { V3(x, 0.02f + 0.41f * it, -0.42f + 0.72f * it) }
-          pillow(V3(side * 0.35f, 0.6f, -0.02f), V3(0.065f, 0.02f, 0.28f), 0.018f, Surface.Wood, 1)
+          pillow(V3(side * 0.35f, 0.6f, -0.02f), V3(0.065f, 0.02f, 0.28f), 0.018f, Surface.Rail, 1)
           box(V3(side * 0.35f, 0.29f, 0.2f), V3(0.02f, 0.29f, 0.02f), Surface.Wood)
         }
       }

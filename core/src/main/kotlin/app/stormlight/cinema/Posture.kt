@@ -9,14 +9,15 @@ class Posture {
 
   /**
    * [up]: how far the head is from where it was, in metres. True once it has stayed well away for a moment, so
-   * a stretch, a jump or picking something up doesn't count. [now] is in milliseconds.
+   * a stretch, a jump or picking something up doesn't count. Where people sit ([standing] false), getting up takes
+   * longer to count, so that a look over the seats in front is possible. [now] is in milliseconds.
    */
-  fun changed(up: Float, now: Long): Boolean {
+  fun changed(up: Float, now: Long, standing: Boolean = true): Boolean {
     val heading = if (abs(up) < MOVED) 0 else if (up > 0) 1 else -1
     if (heading == 0 || heading != way) since = now.takeIf { heading != 0 }
     way = heading
     val start = since ?: return false
-    if (now - start < if (heading > 0) UP_AFTER else DOWN_AFTER) return false
+    if (now - start < if (heading < 0) DOWN_AFTER else if (standing) UP_AFTER else UP_SEATED_AFTER) return false
     reset()
     return true
   }
@@ -29,6 +30,7 @@ class Posture {
   private companion object {
     const val MOVED = 0.28f
     const val UP_AFTER = 900L
+    const val UP_SEATED_AFTER = 5_000L
     /** Longer, since people crouch for a while. */
     const val DOWN_AFTER = 2_500L
   }

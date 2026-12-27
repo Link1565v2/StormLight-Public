@@ -2,11 +2,13 @@ package app.stormlight
 
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.Stereo
+import app.stormlight.files.Crumbs
 import app.stormlight.files.Entry
 import app.stormlight.files.FileException
 import app.stormlight.files.FileServer
 import app.stormlight.files.FileSort
 import app.stormlight.files.FileSource
+import app.stormlight.files.FileView
 import app.stormlight.files.Files
 import app.stormlight.files.FilesPage
 import app.stormlight.files.FindServers
@@ -16,6 +18,8 @@ import app.stormlight.files.LocalRoot
 import app.stormlight.files.OpenFile
 import app.stormlight.files.ServerField
 import app.stormlight.files.ServerKind
+import app.stormlight.files.Thumb
+import app.stormlight.files.ThumbMaker
 import app.stormlight.playback.DeviceCapabilities
 import app.stormlight.playback.PlaybackPlan
 import app.stormlight.plex.MediaItem
@@ -23,6 +27,7 @@ import app.stormlight.plex.MediaStream
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -98,11 +103,24 @@ class FilesTest {
   private var nas: FileSource = Nas(emptyMap())
   private val asked = ArrayList<FileServer>()
 
+  private class Drawing(val address: String, val photo: Boolean) : Thumb
+
+  /** Keeps count of the pictures it was asked for, and can't do any of a file called "bad". */
+  private class Artist : ThumbMaker {
+    val made = ArrayList<Drawing>()
+
+    override fun make(address: String, photo: Boolean) = Drawing(address, photo).also { made += it }.takeIf { "bad" !in address }
+  }
+
+  private val artist = Artist()
+
   private val device =
       object : LocalFiles {
         override val label = "This PC"
 
         override fun roots() = listOf(LocalRoot("Videos", folder.path))
+
+        override fun thumbs() = artist
       }
 
   private val finder =
@@ -516,5 +534,142 @@ class FilesTest {
     assertTrue(tracks.single().selected)
     assertTrue(app.stormlight.files.MpvTracks.hasPicture(list))
     assertFalse(app.stormlight.files.MpvTracks.hasPicture(null))
+  }
+
+  private fun Files.crumbs() = state.value.let { Crumbs.of(it.page as FilesPage.Folder, it.roots, it.servers) }
+
+  private fun Files.enter(name: String) {
+    openFolder(video(name))
+    scope.runCurrent()
+  }
+
+  @Test
+  fun `a press on the address opens that folder, and Back returns`() {
+    put("Films/Heat/x.mkv", "Films/y.mkv")
+    val files = files().openMine()
+    files.enter("Films")
+    files.enter("Heat")
+    assertEquals(listOf("Videos", "Films", "Heat"), files.crumbs().map { it.title })
+    assertEquals(folder.path, Crumbs.place(files.crumbs(), emptyList()))
+    val deep = files.state.value.page
+    files.jump(files.crumbs().first())
+    scope.runCurrent()
+    assertEquals(listOf("Films"), files.state.value.rows.map { it.entry.name })
+    assertEquals(listOf("Videos"), files.crumbs().map { it.title })
+    // Back is to where the viewer just was, and from there the way they came.
+    assertTrue(files.back())
+    scope.runCurrent()
+    assertEquals(deep, files.state.value.page)
+    assertEquals(listOf("x.mkv"), files.state.value.rows.map { it.entry.name })
+    assertTrue(files.back())
+    assertEquals(listOf("Videos", "Films"), files.crumbs().map { it.title })
+    // Where they already are does nothing, to Back either.
+    files.jump(files.crumbs().last())
+    assertTrue(files.back())
+    assertEquals(listOf("Videos"), files.crumbs().map { it.title })
+    assertTrue(files.back())
+    assertEquals(FilesPage.Start, files.state.value.page)
+  }
+
+  @Test
+  fun `Home is the first page at once, with nothing behind it`() {
+    put("Films/Heat/x.mkv")
+    val files = files().openMine()
+    files.enter("Films")
+    files.enter("Heat")
+    files.home()
+    assertEquals(FilesPage.Start, files.state.value.page)
+    assertFalse(files.back())
+  }
+
+  @Test
+  fun `a media server's folders keep the names they were opened by`() {
+    nas =
+        Nas(
+            mapOf(
+                "" to listOf(Entry("Video", "64", true)), "64" to listOf(Entry("By folder", "2\$14", true)),
+                "2\$14" to listOf(Entry("Heat", "9f/3", true)), "9f/3" to emptyList()))
+    val files = files()
+    files.open()
+    files.find()
+    scope.runCurrent()
+    files.add(files.state.value.found!!.last())
+    scope.runCurrent()
+    listOf("Video", "By folder", "Heat").forEach { files.enter(it) }
+    assertEquals(
+        listOf("TV" to "", "Video" to "64", "By folder" to "2\$14", "Heat" to "9f/3"),
+        files.crumbs().map { it.title to it.page.path })
+    // From a folder jumped to, the way down is right again.
+    files.jump(files.crumbs()[1])
+    scope.runCurrent()
+    files.enter("By folder")
+    assertEquals(listOf("TV", "Video", "By folder"), files.crumbs().map { it.title })
+    files.close()
+  }
+
+  private fun Files.picture(name: String): Thumb? {
+    var thumb: Thumb? = null
+    scope.backgroundScope.launch { thumb = thumb(video(name)) }
+    scope.runCurrent()
+    return thumb
+  }
+
+  @Test
+  fun `the view picked is remembered`() {
+    assertEquals(FileView.Large, files().state.value.view)
+    files().setView(FileView.List)
+    assertEquals(FileView.List, files().state.value.view)
+  }
+
+  @Test
+  fun `a picture is made once, kept in memory only, and forgotten with the history`() {
+    put("a.mkv", "b.jpg", "bad.mkv")
+    val files = files().openMine()
+    val saved = store.map.toMap()
+    val first = files.picture("a.mkv") as Drawing
+    assertEquals(File(folder, "a.mkv").path to false, first.address to first.photo)
+    assertTrue((files.picture("b.jpg") as Drawing).photo)
+    assertTrue(first === files.picture("a.mkv") && first === files.cachedThumb(files.video("a.mkv")))
+    // One that can't be made isn't tried over and over, only when the folder is read again.
+    assertNull(files.picture("bad.mkv"))
+    assertNull(files.picture("bad.mkv"))
+    assertEquals(3, artist.made.size)
+    files.refresh()
+    scope.runCurrent()
+    files.picture("bad.mkv")
+    assertEquals(4, artist.made.size)
+    assertEquals(saved, store.map.toMap())
+    model.clearHistory()
+    assertNull(files.cachedThumb(files.video("a.mkv")))
+  }
+
+  @Test
+  fun `no pictures are made while a film plays`() {
+    put("a.mkv", "b.mkv")
+    val files = files().openMine()
+    files.start("a.mkv")
+    assertNull(files.picture("b.mkv"))
+    assertTrue(artist.made.isEmpty())
+    model.closePlayer()
+    scope.runCurrent()
+    assertEquals(1, artist.made.size)
+    assertNotNull(files.cachedThumb(files.video("b.mkv")))
+  }
+
+  @Test
+  fun `a picture from a server comes through this device, with no sign-in in its address`() {
+    nas = Nas(mapOf("" to listOf(Entry("Film.mkv", "Film.mkv", false, 5), Entry("Own.mp4", "7", false, 5, url = "http://10.0.0.8/7.mp4"))))
+    val files = files()
+    files.open()
+    files.add(ServerKind.Smb)
+    files.type("nas")
+    files.pick(ServerField.User)
+    files.type("sam")
+    files.saveForm()
+    scope.runCurrent()
+    val address = (files.picture("Film.mkv") as Drawing).address
+    assertTrue(address, address.startsWith("http://127.0.0.1:") && "sam" !in address)
+    assertEquals("http://10.0.0.8/7.mp4", (files.picture("Own.mp4") as Drawing).address)
+    files.close()
   }
 }

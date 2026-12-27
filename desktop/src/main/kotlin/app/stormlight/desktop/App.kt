@@ -841,6 +841,12 @@ class App(options: Options, quit: () -> Unit) {
 
   /** Marks the chair [ray] points at, and sits the viewer there when [clicked] (see [SeatPick]). */
   private fun aimAtChair(ray: Ray, clicked: Boolean): Boolean {
+    // Not while the main menu is open, where a click just off it would move the viewer.
+    if (!barMode) {
+      seats.shut()
+      aim = null
+      return false
+    }
     // Seats can be picked with the player bar closed too.
     val cinema = model.cinema.value
     val chair =
@@ -924,6 +930,18 @@ class App(options: Options, quit: () -> Unit) {
     return hit.distance
   }
 
+  /** Scrolls the main menu though nothing points at it: the sticks are its own while it is open. */
+  internal fun scrollMenu(scroll: Float) {
+    val menu = boards[0]
+    if (scroll == 0f || menu.board == null) return
+    lastActivity = System.nanoTime()
+    onUi {
+      menu.panel.pointer(PointerKind.Enter, 0.5f, 0.6f, false)
+      menu.panel.pointer(PointerKind.Scroll, 0.5f, 0.6f, false, scroll)
+      menu.panel.pointer(PointerKind.Exit, -1f, -1f, false)
+    }
+  }
+
   // ---- Headset ----
 
   private var activeHand = 1
@@ -960,12 +978,26 @@ class App(options: Options, quit: () -> Unit) {
   /** How far the viewer is raised in a cinema by nudges up and down, in metres, and where. */
   @Volatile var lift = 0f
     private set
+
+  /** The nudges, and the height the viewer set on the menu. */
+  val raised
+    get() = lift + model.headHeight.raise.value
+  private var headAsked = model.headHeight.asked
+
+  /** Whether the viewer has asked to have their height measured again. */
+  fun headAsked(): Boolean {
+    if (headAsked == model.headHeight.asked) return false
+    headAsked = model.headHeight.asked
+    lift = 0f
+    return true
+  }
   private var liftPlace: Environment? = null
 
   /**
    * A stick pushed left or right turns the view a little that way; up or down looks a little
    * higher or lower: a floating screen tilts, and in a cinema the viewer rises or sinks. Each
-   * repeats every so often while held. Up and down scroll a menu that's pointed at instead.
+   * repeats every so often while held. Up and down scroll a menu that's pointed at instead, and
+   * while the main menu is open the sticks do nothing but scroll it.
    */
   private fun nudge(headset: Headset, i: Int, hand: HandInput, now: Long) {
     val cinema = model.cinema.value
@@ -973,6 +1005,11 @@ class App(options: Options, quit: () -> Unit) {
       lift = 0f
       headset.tilt = 0f
       liftPlace = cinema.environment
+    }
+    if (!barMode) {
+      nudging[i] = 0
+      nudgingUp[i] = 0
+      return
     }
     val way = if (abs(hand.x) > 0.6f && abs(hand.x) > abs(hand.y)) (if (hand.x > 0) 1 else -1) else 0
     if (way == 0) {
@@ -1046,7 +1083,7 @@ class App(options: Options, quit: () -> Unit) {
         resetPanels()
       }
       nudge(headset, i, hand, now)
-      if (target != null && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
+      if ((target != null || !barMode) && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
     }
     val preferred = headset.input[activeHand]
     val hand = if (preferred.ray != null) preferred else headset.input[1 - activeHand]
@@ -1054,6 +1091,7 @@ class App(options: Options, quit: () -> Unit) {
     handle = if (moving) 2 else if (bars.hand != null) 0 else handleAim(hand.ray)
     val ray = hand.ray ?: return emptyList()
     val distance = point(ray, hand.select, scroll, wakes = false)
+    if (target == null && bars.hand == null && !barMode) scrollMenu(scroll)
     // The beam always shows, so the viewer can see what they point at.
     return listOf(ray to (distance ?: 5f))
   }

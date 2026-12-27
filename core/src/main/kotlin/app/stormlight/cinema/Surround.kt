@@ -38,7 +38,8 @@ fun surround(
           val border =
               when (environment) {
                 Environment.DriveIn -> 0.35f
-                Environment.Rooftop -> 0.14f
+                Environment.Rooftop, Environment.Moon -> 0.14f
+                Environment.Station -> 0.07f
                 Environment.Lounge -> 0.06f
                 Environment.Club -> 0.1f
                 Environment.Starlight -> 0.012f * place.width + 0.02f
@@ -48,13 +49,14 @@ fun surround(
           if (!film) canvas(place)
           frame(place, border)
           when (environment) {
-            Environment.Theatre -> drapes(place, opening = 10f, bottom = 0.02f, top = 9.4f)
-            Environment.Palace -> drapes(place, opening = 7.6f, bottom = 0.4f, top = 9.4f)
+            Environment.Theatre -> drapes(place, opening = 10f, bottom = 0.02f, top = 9.4f, Surface.Velvet)
+            Environment.Palace -> drapes(place, opening = 7.6f, bottom = 0.4f, top = 9.4f, Surface.Velvet)
             Environment.Starlight -> posts(place, border)
             Environment.DriveIn -> billboard(place)
-            Environment.Rooftop -> stilts(place, border)
+            Environment.Rooftop, Environment.Moon, Environment.Station -> stilts(place, border)
             else -> {}
           }
+          if (!environment.look.fine) swap(Look.PLAIN)
         }
         .build(scene.lamps, scene.ambient)
 
@@ -118,6 +120,7 @@ private fun MeshBuilder.drapes(
     opening: Float,
     bottom: Float,
     top: Float,
+    fabric: Surface = Surface.Curtain,
 ) {
   val side = place.wrap(place.width / 2, 0f, 0f)
   val depth = place.z - 0.28f
@@ -128,7 +131,7 @@ private fun MeshBuilder.drapes(
   if (gap < 0.12f) return
   for (side in floatArrayOf(-1f, 1f)) {
     val folds = (gap / 0.18f).toInt().coerceAtLeast(1)
-    curtain(side * edge, side * opening, bottom, { top }, depth, folds)
+    curtain(side * edge, side * opening, bottom, { top }, depth, folds, fabric)
   }
 }
 

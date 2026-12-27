@@ -355,6 +355,7 @@ class MainWindow(private val options: Options) {
       steamVrSeen = true
       app.sound.headset = true
       app.headsetOn.value = true
+      app.model.headHeight.offered.value = true
       app.plainBar = null
       app.windowBar = null
       app.hints = null
@@ -376,6 +377,7 @@ class MainWindow(private val options: Options) {
     headset = null
     app.sound.headset = false
     app.headsetOn.value = false
+    app.model.headHeight.offered.value = false
     app.headsetGone()
     // Not straight back in: SteamVR may still be closing.
     nextAutoConnect = System.nanoTime() + AUTO_CONNECT_GAP_NS
@@ -404,7 +406,8 @@ class MainWindow(private val options: Options) {
         eye = { stage.eye },
         showsRoom = { stage.showsRoom },
         prepare = {
-          stage.lift = app.lift
+          if (app.headAsked()) vr.measureHeight()
+          stage.lift = app.raised
           stage.passthrough = vr.passthrough
           stage.update(app.model.playing.value, app.model.cinema.value, seconds)
           // Forward stays as it is through jumps to other seats in the same place.
@@ -726,8 +729,17 @@ class MainWindow(private val options: Options) {
 
   fun resizeWindow(width: Int, height: Int) = glfwSetWindowSize(window, width, height)
 
+  /** As a controller's stick scrolls the open menu, wherever it points. */
+  fun stickBy(amount: Float) = app.scrollMenu(amount)
+
   fun scrollBy(amount: Float) {
     scroll += amount
+  }
+
+  /** Shows the padlock with its ring filled so far, for a test script, or puts it away. */
+  fun showLocking(done: Float?) {
+    stage.padlock = false.takeIf { done != null }
+    stage.padlockHold = done
   }
 
   fun change(action: (AppModel) -> Unit) = app.onUi { action(app.model) }

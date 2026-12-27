@@ -28,6 +28,8 @@ android {
     }
   }
 
+  externalNativeBuild { ndkBuild { path = file("src/main/cpp/Android.mk") } }
+
   sourceSets["main"].kotlin.srcDir("../android/src") // Installing updates: the same on every Android version.
   sourceSets["main"].kotlin.srcDir("../ui/src") // Screens shared with the PC version.
 
@@ -57,8 +59,20 @@ kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 // The mpv library asks for a newer Android SDK to build with than this app does, but nothing of that SDK is used here.
 tasks.configureEach { if (name.startsWith("check") && name.endsWith("AarMetadata")) enabled = false }
 
+/** OpenXR's headers for ndk-build (src/main/cpp), from the same package as the OpenXR version's loader. */
+val openxrHeaders by configurations.creating
+
+val unpackOpenxr by
+    tasks.registering(Sync::class) {
+      from({ openxrHeaders.map { zipTree(it) } }) { include("prefab/modules/headers/include/**") }
+      into(layout.buildDirectory.dir("openxr"))
+    }
+
+tasks.configureEach { if (name.startsWith("configureNdkBuild")) dependsOn(unpackOpenxr) }
+
 dependencies {
   implementation(project(":core"))
+  openxrHeaders(libs.openxr.loader)
 
   implementation(libs.spatial.base)
   implementation(libs.spatial.vr)

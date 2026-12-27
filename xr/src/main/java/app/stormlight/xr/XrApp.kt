@@ -33,6 +33,7 @@ import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
+import app.stormlight.cinema.FingerHold
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.Snack
@@ -98,7 +99,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   val model: AppModel =
       createModel(activity.applicationContext, scope, player) {
         testAccount?.let { api -> PlexAccount(it, api) } ?: PlexAccount(it)
-      }
+      }.also { it.headHeight.offered.value = true }
   val together = Together(model, scope, PreferenceStore(activity.applicationContext), model.http.client)
   private val stormAmp: StormAmpLink =
       StormAmpLink(
@@ -477,6 +478,12 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
 
   /** Marks the chair [ray] points at, and sits the viewer there when [clicked] (see [SeatPick]). */
   private fun aimAtChair(ray: Ray, clicked: Boolean): Boolean {
+    // Not while the main menu is open, where a click just off it would move the viewer.
+    if (!music.barMode) {
+      seats.shut()
+      aim = null
+      return false
+    }
     // Seats can be picked with the player bar closed too.
     val cinema = model.cinema.value
     val chair =
@@ -567,6 +574,18 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     }
   }
 
+  /** Scrolls the main menu though nothing points at it: the sticks are its own while it is open. */
+  private fun scrollMenu(scroll: Float) {
+    val menu = boards[0]
+    if (scroll == 0f || menu.board == null) return
+    lastActivity = System.nanoTime()
+    onUi {
+      menu.panel.pointer(PointerKind.Enter, 0.5f, 0.6f, false)
+      menu.panel.pointer(PointerKind.Scroll, 0.5f, 0.6f, false, scroll)
+      menu.panel.pointer(PointerKind.Exit, -1f, -1f, false)
+    }
+  }
+
   // ---- Headset ----
 
   private var activeHand = 1
@@ -603,12 +622,26 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   /** How far the viewer is raised in a cinema by nudges up and down, in metres, and where. */
   @Volatile var lift = 0f
     private set
+
+  /** The nudges, and the height the viewer set on the menu. */
+  val raised
+    get() = lift + model.headHeight.raise.value
+  private var headAsked = model.headHeight.asked
+
+  /** Whether the viewer has asked to have their height measured again. */
+  fun headAsked(): Boolean {
+    if (headAsked == model.headHeight.asked) return false
+    headAsked = model.headHeight.asked
+    lift = 0f
+    return true
+  }
   private var liftPlace: Environment? = null
 
   /**
    * A stick pushed left or right turns the view a little that way; up or down looks a little
    * higher or lower: a floating screen tilts, and in a cinema the viewer rises or sinks. Each
-   * repeats every so often while held. Up and down scroll a menu that's pointed at instead.
+   * repeats every so often while held. Up and down scroll a menu that's pointed at instead, and
+   * while the main menu is open the sticks do nothing but scroll it.
    */
   private fun nudge(headset: XrHeadset, i: Int, hand: HandInput, now: Long) {
     val cinema = model.cinema.value
@@ -616,6 +649,11 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       lift = 0f
       headset.tilt = 0f
       liftPlace = cinema.environment
+    }
+    if (!music.barMode) {
+      nudging[i] = 0
+      nudgingUp[i] = 0
+      return
     }
     val way = if (abs(hand.x) > 0.6f && abs(hand.x) > abs(hand.y)) (if (hand.x > 0) 1 else -1) else 0
     if (way == 0) {
@@ -656,7 +694,10 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   private var lockSeen = false
   private var lockShownUntil = 0L
 
-  /** The padlock to show in the corner for a moment after bare hands lock (true) or unlock (false). */
+  /**
+   * The padlock to show in the corner: for a moment after bare hands lock (true) or unlock (false), and as it is
+   * now while a hold that will change it counts (see [lockHold]).
+   */
   val padlock: Boolean?
     get() {
       val locked = model.handsLocked.value
@@ -665,8 +706,12 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         lockSeen = locked
         lockShownUntil = now + 1_800_000_000L
       }
-      return locked.takeIf { now < lockShownUntil }
+      return locked.takeIf { now < lockShownUntil || lockHold != null }
     }
+
+  /** How much of a hold that locks or unlocks the hands is done, from 0 to 1, or null without one. */
+  val lockHold: Float?
+    get() = middles.mapNotNull { it.progress }.maxOrNull()
   private var spread: Float? = null
   private val pulls = arrayOfNulls<PullRound>(2)
 
@@ -695,21 +740,29 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     togglePlayerBar()
   }
 
-  /** Since when each bare hand has pinched with its middle finger, or 0 once that has been used. */
-  private val middleSince = LongArray(2)
+  /** Each hand's middle-finger pinch. */
+  private val middles = List(2) { FingerHold(FingerHold.LOCK_MS) }
 
   /**
-   * A bare hand's middle-finger pinch began or ended. During a film it counts at once, and brings
-   * the player bar up or puts it away. In the menu it goes back when let go, as holding it locks
-   * the hands (see [lockHands]).
+   * Follows a bare hand's middle-finger pinch. A short one counts once it is let go: during a film it
+   * brings the player bar up or puts it away, and in the menu it goes back. Held, it locks or unlocks
+   * the hands (see [lockHands]). Let go in between, it does nothing.
    */
-  private fun onMiddle(i: Int, down: Boolean, now: Long) {
-    val since = middleSince[i]
-    middleSince[i] = if (down) now else 0L
-    if (model.handsLocked.value) return
-    val playing = music.barMode
-    if (down && playing) toggleBarByHand(now)
-    if (!down && !playing && since != 0L && now - since < BACK_TAP) back()
+  private fun followMiddle(i: Int, hand: HandInput, now: Long) {
+    // (A hand that isn't there may only be hidden for a moment.)
+    when (middles[i].update(if (hand.bare) hand.back else null, now / 1_000_000)) {
+      FingerHold.Result.Held -> {
+        // Both hands held together are one hold, not a lock and an unlock.
+        middles.forEach { it.spend() }
+        lockHands(!model.handsLocked.value, now)
+      }
+      FingerHold.Result.Tap ->
+          if (!model.handsLocked.value) {
+            handBeamUntil = now + HAND_BEAM
+            if (music.barMode) toggleBarByHand(now) else back()
+          }
+      FingerHold.Result.None -> Unit
+    }
   }
 
   /** Locked hands do nothing but pick up and throw snacks, as in the Meta version. */
@@ -729,6 +782,8 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     lastActivity = now
     handBeamUntil = now + HAND_BEAM
     fun way(plus: Int, minus: Int) = (if (swiped and plus != 0) 1 else 0) - (if (swiped and minus != 0) 1 else 0)
+    // The main menu keeps the viewer where they are, as it does with the sticks.
+    if (!music.barMode) return
     val across = way(HandInput.RIGHT, HandInput.LEFT)
     headset.facing += Math.toRadians((across * CinemaLayout.NUDGE).toDouble()).toFloat()
     val up = way(HandInput.FORWARD, HandInput.BACK)
@@ -776,7 +831,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       }
       if (grabs[i] && pinches[i] == Pinch.Pending) pinches[i] = Pinch.Spent
       if (locked) pinches[i] = Pinch.Spent
-      if (hand.select && spread == null && (pinches[i] == Pinch.Pending || pinches[i] == Pinch.Turning)) {
+      if (hand.select && spread == null && music.barMode && (pinches[i] == Pinch.Pending || pinches[i] == Pinch.Turning)) {
         val other = headset.input[1 - i]
         if (!(other.bare && other.select)) pullRound(headset, i, at)
       }
@@ -825,17 +880,9 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     headset.input.forEachIndexed { i, hand ->
       if (hand.selectPressed) activeHand = i
       if (hand.backChanged) {
-        if (hand.bare) {
-          onMiddle(i, hand.back, now)
-          backSince[i] = 0L
-        } else if (hand.back) backSince[i] = now else if (backSince[i] != 0L) back()
+        if (hand.bare) backSince[i] = 0L else if (hand.back) backSince[i] = now else if (backSince[i] != 0L) back()
       }
-      if (!hand.bare) {
-        middleSince[i] = 0L
-      } else if (middleSince[i] != 0L && now - middleSince[i] > LOCK_HOLD) {
-        middleSince[i] = 0L // Held, so releasing it does nothing more.
-        lockHands(!model.handsLocked.value, now)
-      }
+      followMiddle(i, hand, now)
       if (hand.back && backSince[i] != 0L && now - backSince[i] > HOLD) {
         backSince[i] = 0L // Held, so releasing it does nothing more.
         headset.recentre()
@@ -853,7 +900,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         bars.move.reset()
       }
       nudge(headset, i, hand, now)
-      if (target != null && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
+      if ((target != null || !music.barMode) && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
     }
     val preferred = headset.input[activeHand]
     val hand = if (preferred.ray != null) preferred else headset.input[1 - activeHand]
@@ -864,6 +911,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     // On a panel a bare hand presses at once; elsewhere (seats) its pinch counts once it is let go.
     val down = if (hand.bare) pinches[shown] == Pinch.Panel || taps[shown] else hand.select
     val distance = point(ray, down, scroll, wakes = false)
+    if (target == null && bars.hand == null && !music.barMode) scrollMenu(scroll)
     // A hand resting in a lap draws no line across the film.
     if (hand.bare && target == null && now >= handBeamUntil && !seats.showing(now / 1_000_000)) return emptyList()
     // The beam always shows, so the viewer can see what they point at.
@@ -901,8 +949,6 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   companion object {
 
     private const val HOLD = 800_000_000L
-    private const val LOCK_HOLD = 1_000_000_000L
-    private const val BACK_TAP = 700_000_000L
     private const val THUMB_RESIZE = 0.12f
     private const val HAND_BEAM = 8_000_000_000L
     private const val TILT = 0.384f // 22 degrees

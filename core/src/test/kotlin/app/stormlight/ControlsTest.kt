@@ -103,6 +103,20 @@ class ControlsTest {
   }
 
   @Test
+  fun `no seat is picked once the main menu opens`() {
+    val seats = SeatPick()
+    seats.aim(3, true, 0)
+    seats.press(100, same = true)
+    seats.shut()
+    assertNull(seats.marked)
+    assertFalse(seats.showing(100))
+    // Once it closes, a click is a first click again: it shows the mark, and jumps nowhere.
+    assertNull(seats.aim(3, true, 200))
+    assertEquals(3, seats.marked)
+    assertEquals(3, seats.aim(3, true, 300))
+  }
+
+  @Test
   fun `the player bar hides when it is due`() {
     assertTrue(BarHide().on)
     assertFalse(BarHide().due(6_000))

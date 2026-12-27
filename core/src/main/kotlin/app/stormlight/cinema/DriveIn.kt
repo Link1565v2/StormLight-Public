@@ -38,6 +38,9 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
   private val uteAt = V3(3.2f, 0.05f, -13f + 0.9f)
   private const val UTE_YAW = -0.16f
 
+  /** How finely a car is modelled: beside the viewer, and further and further away. */
+  private val DETAILS = floatArrayOf(1f, 0.42f, 0.3f, 0.2f)
+
   /** The camp chair in the ute's tray, from the middle of the ute. */
   private val trayChair = V3(0f, 0.58f, -1.62f)
 
@@ -97,21 +100,60 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
     val lamps = ArrayList<Lamp>()
     return MeshBuilder()
         .apply {
-          ground()
-          screen()
+          add(surroundings, V3(0f, 0f, 0f))
           cars(viewer)
-          lights(lamps)
-          kiosk(V3(9f, 0f, -38f), lamps)
+          lamps += lights
+          if (!place.look.fine) swap(Look.PLAIN)
         }
-        .scene(lamps, V3(0.07f, 0.09f, 0.16f))
+        .scene(lamps, V3(0.045f, 0.06f, 0.12f))
   }
+
+  override fun bake() {
+    surroundings
+    for (detail in DETAILS) car(Surface.PaintRed, open = false, detail)
+    for (detail in floatArrayOf(1f, 0.35f)) car(Surface.PaintRed, open = true, detail)
+    parkedUte(1f, inside = true)
+    for (detail in floatArrayOf(1f, 0.5f)) parkedUte(detail, inside = false)
+  }
+
+  private val lights = ArrayList<Lamp>()
+
+  /** Everything but the cars, with their shadows on it: the same from every car. */
+  private val surroundings: MeshBuilder by lazy {
+    MeshBuilder().apply {
+      ground()
+      screen()
+      speakers()
+      lights(lights)
+      kiosk(V3(9f, 0f, -38f), lights)
+      baked("surroundings") {
+        val all = MeshBuilder()
+        all.add(this, V3(0f, 0f, 0f))
+        all.cars(null)
+        shade(Shadows(all.shape(within = 46f, tiny = 0.0002f)), screenParts(), 6f, 1.3f, within = 46f, painted = 0.4f)
+      }
+    }
+  }
+
+  /** Shades something parked [at] a space and modelled around it, by its own [shape] and the ground alone. */
+  private fun MeshBuilder.parked(name: String, at: V3, shape: () -> MeshBuilder = { this }) = apply {
+    baked(name) {
+      val around = MeshBuilder()
+      around.add(shape(), V3(0f, 0f, 0f))
+      around.sheet(1, 1, Surface.Lane, facing = V3(0f, 90f, 0f)) { u, v -> V3(u * 12f - 6f, -at.y, v * 12f - 6f) }
+      shade(Shadows(around.shape()), screenFrom(at), reach = 4f, near = 0.9f, painted = 0.4f)
+    }
+  }
+
+  private fun parkedUte(detail: Float, inside: Boolean) =
+      ute(detail, inside).parked("ute-$detail-$inside", uteAt)
 
   private fun MeshBuilder.ground() {
     openness = { 1f }
     landscape(flat = 46f)
     openness = { 0.95f }
     // Gravel with low ridges that tip the cars up, as drive-ins have.
-    sheet(60, 90, Surface.Ground, facing = V3(0f, 900f, -20f)) { u, v ->
+    sheet(90, 140, Surface.Lane, facing = V3(0f, 900f, -20f)) { u, v ->
       val x = (u * 2 - 1) * 24f
       val z = 1f - 45f * v
       val ridge = 0.05f * cos((z + 13f) * TURN / 7.5f)
@@ -157,14 +199,14 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
     fun distance(at: V3) = seated?.let { (at - it).length() } ?: 0f
     fun detail(at: V3): Float {
       val distance = distance(at)
-      return if (distance < 4.5f) 1f else if (distance < 9f) 0.42f else if (distance < 14f) 0.3f else 0.2f
+      return DETAILS[if (distance < 4.5f) 0 else if (distance < 9f) 1 else if (distance < 14f) 2 else 3]
     }
     fun closed(paint: Surface, at: V3) =
         detail(at).let { models.getOrPut(paint to it) { car(paint, open = false, it) } }
     val parked = car(Surface.PaintRed, open = true, if (viewer == null) 1f else 0.35f)
     for ((i, space) in spaces.withIndex()) {
       if (space.cab) {
-        add(ute(if (distance(uteAt) < 5f) 1f else 0.5f, inside = i == viewer), uteAt, yaw = UTE_YAW)
+        add(parkedUte(if (distance(uteAt) < 5f) 1f else 0.5f, inside = i == viewer), uteAt, yaw = UTE_YAW)
         continue
       }
       if (space.ute) {
@@ -179,6 +221,9 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
           }
       add(model, space.at, yaw = space.yaw)
     }
+  }
+
+  private fun MeshBuilder.speakers() {
     for ((r, z) in rows.withIndex()) {
       for (column in -4..3) if (r > 0 || column != 0) speaker(V3(column * 3.3f + 1.65f, 0f, z + 0.5f))
     }
@@ -211,6 +256,12 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
    * the viewer: nothing solid stands between their eyes and the screen.
    */
   private fun car(paint: Surface, open: Boolean, detail: Float = 1f) =
+      // The wheels stand half inside the body, and would leave smudges on it.
+      carShape(paint, open, detail).parked("car-$detail-$open", V3(0f, 0.05f, rows[1])) {
+        carShape(paint, open, detail, wheels = false)
+      }
+
+  private fun carShape(paint: Surface, open: Boolean, detail: Float, wheels: Boolean = true) =
       MeshBuilder(detail).apply {
         openness = { 0.25f + 0.75f * ease(0.1f, 0.7f, it.y) }
         val length = 2.35f
@@ -245,7 +296,7 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
         }
         if (open) cockpit(paint) else cabin(paint)
         for (side in floatArrayOf(-1f, 1f)) {
-          for (z in floatArrayOf(-1.35f, 1.6f)) wheel(V3(side * 0.8f, 0.33f, z))
+          if (wheels) for (z in floatArrayOf(-1.35f, 1.6f)) wheel(V3(side * 0.8f, 0.33f, z))
           // Rear lights sit in small fins.
           pillow(
               V3(side * 0.72f, 0.86f, -1.85f), V3(0.07f, 0.08f, 0.36f), 0.065f, paint, 3,
@@ -360,7 +411,7 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
         ball(wire(bulb / 12f) - V3(0f, 0.1f, 0f), V3(0.06f, 0.08f, 0.06f), Surface.WarmLight, 5, 1f)
       }
       for (t in floatArrayOf(0.25f, 0.75f)) {
-        lamps += Lamp(wire(t) - V3(side * 0.5f, 0.2f, 0f), BULB * 1.3f, 2.6f)
+        lamps += Lamp(wire(t) - V3(side * 0.5f, 0.2f, 0f), BULB * 3f, 2.8f)
       }
     }
   }

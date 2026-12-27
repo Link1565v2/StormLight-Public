@@ -95,6 +95,60 @@ abstract class Venue(
    */
   abstract fun build(viewer: Int? = null): Scene
 
+  /**
+   * Finishes a place with the shadows that everything within [within] metres of the middle of the screen throws:
+   * from the film, from every lamp and where things meet. [painted] is how much of the shade painted by hand stays.
+   */
+  protected fun MeshBuilder.lit(
+      lamps: List<Lamp>,
+      ambient: V3,
+      within: Float = 30f,
+      near: Float = 0.9f,
+      reach: Float = 6f,
+      painted: Float = 0.4f,
+  ): Scene {
+    if (!place.look.fine) swap(Look.PLAIN)
+    if (!place.look.shadows) return scene(lamps, ambient)
+    val colours =
+        Baked.of(place, "all", vertexCount * 4) {
+          val shadows = Shadows(shape(within, tiny = 0.00006f))
+          shade(shadows, screenParts(), reach, near, within, painted)
+          bytesOf(build(lamps, ambient, shadows).colors)
+        }
+    return Scene(finished(coloursOf(colours)), lamps, ambient)
+  }
+
+  /** Which place this is. */
+  protected val place: Environment by lazy { Environment.entries.first { of(it) === this } }
+
+  /** Works out all the light that [Baked] stores for this place. */
+  internal open fun bake() {
+    build()
+  }
+
+  private fun bytesOf(colours: IntArray) =
+      ByteArray(colours.size * 4) { i -> (colours[i / 4] shr (24 - i % 4 * 8)).toByte() }
+
+  private fun coloursOf(bytes: ByteArray) =
+      IntArray(bytes.size / 4) { i -> (0..3).fold(0) { all, k -> (all shl 8) or (bytes[i * 4 + k].toInt() and 255) } }
+
+  /** Shades a part of the place with [work], or with what that gave when the app was made. */
+  protected fun MeshBuilder.baked(name: String, work: () -> Unit) {
+    if (!place.look.shadows) return
+    shadeFrom(
+        Baked.of(place, name, vertexCount * 2) {
+          work()
+          shadeBytes()
+        })
+  }
+
+  /** Parts of the screen, as seen from something that stands at [at] and was modelled around the origin. */
+  protected fun screenFrom(at: V3) = screenParts().map { it - at }
+
+  /** The middles of six parts of the largest picture. */
+  protected fun screenParts() =
+      List(6) { V3((it % 3 - 1) * maxWidth / 3, screenY + (it / 3 - 0.5f) * maxHeight / 2, screenZ) }
+
   /** The chairs to model in full detail. */
   protected fun viewers(viewer: Int?): List<V3> =
       (viewer?.let(::listOf) ?: presets).mapNotNull { chairs.getOrNull(it) }
@@ -117,6 +171,8 @@ abstract class Venue(
           Environment.Rooftop -> Rooftop
           Environment.LivingRoom -> LivingRoom
           Environment.Club -> Club
+          Environment.Moon -> Moon
+          Environment.Station -> Station
           else -> null
         }
   }
@@ -190,9 +246,10 @@ internal fun MeshBuilder.curtain(
     top: (Float) -> Float,
     z: Float,
     folds: Int,
+    fabric: Surface = Surface.Curtain,
 ) {
   openness = { 1f }
-  sheet(folds * 8, 10, Surface.Curtain, facing = V3(0f, 3f, -60f)) { u, v ->
+  sheet(folds * 8, 10, fabric, facing = V3(0f, 3f, -60f)) { u, v ->
     val x = start + (end - start) * u
     val wave = u * folds * 2 * PI.toFloat()
     // Pleats are tight at the top and fuller near the floor.
