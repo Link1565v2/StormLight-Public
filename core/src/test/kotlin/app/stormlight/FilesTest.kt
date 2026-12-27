@@ -105,11 +105,11 @@ class FilesTest {
 
   private class Drawing(val address: String, val photo: Boolean) : Thumb
 
-  /** Keeps count of the pictures it was asked for, and can't do any of a file called "bad". */
+  /** Keeps count of the pictures it was asked for, and can't do any of a file called "bad.mkv". */
   private class Artist : ThumbMaker {
     val made = ArrayList<Drawing>()
 
-    override fun make(address: String, photo: Boolean) = Drawing(address, photo).also { made += it }.takeIf { "bad" !in address }
+    override fun make(address: String, photo: Boolean) = Drawing(address, photo).also { made += it }.takeIf { !address.endsWith("bad.mkv") }
   }
 
   private val artist = Artist()

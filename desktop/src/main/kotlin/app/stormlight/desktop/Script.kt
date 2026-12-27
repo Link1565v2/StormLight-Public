@@ -66,6 +66,7 @@ class Script(file: File, private val window: MainWindow) {
       // The headsets' hidden rep counter, for a picture of it: how many, which label, and how big.
       "reps" -> window.showReps(numbers)
       "finale" -> window.finale()
+      "finalekind" -> window.change { it.reps.choose(app.stormlight.cinema.Finales.of(rest)) }
       "repsettings" -> window.change { it.reps.offered.value = true; if (rest == "shown") it.reps.hide(false) }
       "size" -> cinema { copy(screenScale = numbers[0]) }
       "drag" -> {

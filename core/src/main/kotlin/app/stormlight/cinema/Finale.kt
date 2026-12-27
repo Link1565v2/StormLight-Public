@@ -38,6 +38,7 @@ class FinaleKind(val id: String, val name: String, val words: String, val make: 
 object Finales {
   val all = listOf(
       FinaleKind("popcorn", "Popcorn", "POPCORN BURNED!") { PopcornFinale() },
+      FinaleKind("champagne", "Champagne", "CHAMPION!") { ChampagneFinale() },
       FinaleKind("money-shot", "The Money Shot", "MONEY SHOT!") { MoneyShotFinale() },
       FinaleKind("none", "None", "REPS", null),
   )
