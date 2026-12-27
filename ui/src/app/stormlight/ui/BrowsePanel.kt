@@ -45,7 +45,6 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -199,7 +198,7 @@ fun BrowsePanel(
                 if (music != null && songs?.connected == true && !connection) MusicSection(music, onFull = view?.let { { it.pick(ViewMode.FilmFull) } }) { connection = true }
                 else StormAmpPage(stormAmp, music?.takeIf { songs?.connected == true }) { connection = false }
               }
-              else if (side == SidePage.Files && files != null) FilesSection(files, inRoom = together?.state?.collectAsState()?.value?.mode.let { it != null && it != RoomMode.Off })
+              else if (side == SidePage.Files && files != null) FilesSection(files, model, inRoom = together?.state?.collectAsState()?.value?.mode.let { it != null && it != RoomMode.Off })
               else when (route) {
                 is Route.Together -> if (together != null) TogetherPage(together)
                 is Route.Library -> LibraryGrid(route, state, model)
@@ -391,7 +390,6 @@ private fun Sidebar(
     onSide: (SidePage) -> Unit,
 ) {
   val covered = side != null
-  val incognito by model.incognito.collectAsState()
   val cinema by model.cinema.collectAsState()
   Column(
       Modifier.width(236.dp)
@@ -453,9 +451,7 @@ private fun Sidebar(
         SidebarRow("Full screen", ViewMenuIcon, views) { onViews(!views) }
       }
     }
-    // (never on without saying so)
-    if (incognito) SidebarRow("Files incognito", Icons.Default.VisibilityOff, side == SidePage.History) { if (side != SidePage.History) onSide(SidePage.History) }
-    SidebarRow("Settings", Icons.Default.Settings, side in SettingsPages && !(incognito && side == SidePage.History)) { onSide(SidePage.Settings) }
+    SidebarRow("Settings", Icons.Default.Settings, side in SettingsPages) { onSide(SidePage.Settings) }
   }
 }
 
@@ -487,8 +483,6 @@ private fun TopStrip(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    val incognito by model.incognito.collectAsState()
-    if (incognito) Pill("Files incognito", icon = Icons.Default.VisibilityOff, selected = side == SidePage.History) { if (side != SidePage.History) onSide(SidePage.History) }
     if (signedOut) Pill(if (route is Route.Who) "Who's watching?" else "Sign in to Plex", icon = Icons.Default.Home, selected = !covered) { onLeave() }
     else {
       Pill("Home", icon = Icons.Default.Home, selected = route is Route.Home && !covered) { onLeave(); model.openHome() }
@@ -521,7 +515,7 @@ private fun TopStrip(
         onSide(SidePage.Cinema)
       }
     }
-    Pill("Settings", icon = Icons.Default.Settings, selected = side in SettingsPages && !(incognito && side == SidePage.History)) { onSide(SidePage.Settings) }
+    Pill("Settings", icon = Icons.Default.Settings, selected = side in SettingsPages) { onSide(SidePage.Settings) }
   }
 }
 

@@ -49,6 +49,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.stormlight.AppModel
 import app.stormlight.files.Access
 import app.stormlight.files.Crumb
 import app.stormlight.files.Crumbs
@@ -101,13 +104,26 @@ import kotlinx.coroutines.delay
 
 /** The viewer's own files: where they are, folders of them, and the servers they are on. */
 @Composable
-internal fun FilesSection(files: Files, inRoom: Boolean) {
+internal fun FilesSection(files: Files, model: AppModel, inRoom: Boolean) {
   val state by files.state.collectAsState()
   val form = state.form
   when (val page = state.page) {
-    is FilesPage.Folder -> FolderPage(page, state, files)
+    is FilesPage.Folder -> FolderPage(page, state, files, model)
     is FilesPage.Form -> if (form != null) FormPage(form, files)
-    is FilesPage.Start -> StartPage(state, files, inRoom)
+    is FilesPage.Start -> StartPage(state, files, model, inRoom)
+  }
+}
+
+/** Whether the files played from here are remembered, and the switch for it. */
+@Composable
+private fun Incognito(model: AppModel) {
+  val on by model.incognito.collectAsState()
+  Pill(
+      if (on) "Incognito is on" else "Incognito",
+      icon = if (on) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+      selected = on,
+  ) {
+    model.setIncognito(!on)
   }
 }
 
@@ -119,12 +135,15 @@ private val Wide = Modifier.widthIn(max = 720.dp)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StartPage(state: FilesState, files: Files, inRoom: Boolean) {
+private fun StartPage(state: FilesState, files: Files, model: AppModel, inRoom: Boolean) {
   Column(
       Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(edge(), 24.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Label("Files", size = 30, weight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Label("Files", Modifier.weight(1f), size = 30, weight = FontWeight.Bold)
+      Incognito(model)
+    }
     if (inRoom) {
       Label(
           "You're in a room. These files play only for you: the others see that nothing is on, and aren't told what it is.",
@@ -251,7 +270,7 @@ private fun host(address: String) = address.substringAfter("://").trimStart('\\'
 // ---- A folder ----
 
 @Composable
-private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files) {
+private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files, model: AppModel) {
   val narrow = LocalNarrow.current
   val crumbs = remember(page, state.roots, state.servers) { Crumbs.of(page, state.roots, state.servers) }
   val place = remember(crumbs, state.servers) { Crumbs.place(crumbs, state.servers) }
@@ -265,6 +284,7 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files) 
       Pill("Home", icon = Icons.Default.Home) { files.home() }
       if (narrow) Label(place, Modifier.weight(1f).align(Alignment.CenterVertically), size = 14, color = Palette.Muted)
       else AddressBar(crumbs, files, Modifier.weight(1f))
+      if (!narrow) Incognito(model)
       RoundButton(Icons.Default.Refresh, "Read the folder again", size = 48.dp) { files.refresh() }
     }
     if (narrow) {
@@ -274,6 +294,7 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files) 
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        Incognito(model)
         Views(state, files)
         Sorts(state, files)
       }

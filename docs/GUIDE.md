@@ -402,8 +402,9 @@ device itself.
 StormLight remembers your place in [your own files](#play-your-own-files), and which you've watched. **Settings › File history
 and incognito** is where you control that. It covers what you open under **Files**: this device, network shares and media servers.
 
-- **Incognito for your own files**: while it's on, StormLight keeps no place in the files you play. The menu says **Files
-  incognito**, the player bar says so while one of your files plays, and it stays on until you switch it off. A file opened with
+- **Incognito for your own files**: while it's on, StormLight keeps no place in the files you play. Switch it with the
+  **Incognito** button in **Files**, which lights up while it's on. The player bar says so while one of your files plays, and it stays on until
+  you switch it off. A file opened with
   it on stays private until you close it. A network share or media server may keep its own record of what was opened.
   On a PC, the names of files and where they are kept are also left out of the messages in `log.txt` while it's on.
 - **Clear file history**: forgets your place in your own files, and which are marked as watched, on this device.
