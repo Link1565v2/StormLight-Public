@@ -33,6 +33,7 @@ import org.w3c.dom.Node;
  *
  * <pre>
  *   java tools/MakeBrand.java            every file the apps use (run from the repository's folder)
+ *   java tools/MakeBrand.java discord    only the pictures for Discord's developer portal
  *   java tools/MakeBrand.java preview out.png mark.svg [mark2.svg ...] [--beside folder]
  * </pre>
  *
@@ -605,14 +606,18 @@ public class MakeBrand {
       g.setColor(AMBER);
       g.fill(light);
     }), new File("branding/stormlight-logo.png"));
+    discord(mark);
     steam(mark, storm, light, wordWidth);
     System.out.println("Drew StormLight's artwork from " + svg);
   }
 
   // ---------------------------------------------------------------- Steam's library
 
-  /** A stormy night: charcoal, an amber glow, and faint bolts falling across it. */
-  static void storm(Graphics2D g, Mark mark, int w, int h, double glowX, double glowY) {
+  /**
+   * A stormy night: charcoal, an amber glow, and faint [bolts], each its middle across and down and its height, in pixels.
+   * Only where there's clear space for one: a bolt behind the logo, the name or another bolt looks like a mistake.
+   */
+  static void storm(Graphics2D g, Mark mark, int w, int h, double glowX, double glowY, double[]... bolts) {
     g.setPaint(new java.awt.GradientPaint(0, 0, NIGHT, 0, h, new Color(0x0B, 0x0B, 0x0A)));
     g.fillRect(0, 0, w, h);
     float reach = (float) (Math.max(w, h) * 0.62);
@@ -622,14 +627,12 @@ public class MakeBrand {
     g.fillRect(0, 0, w, h);
     Shape bolt = mark.tinted.get(0).shape;
     Rectangle2D box = bolt.getBounds2D();
-    // Places across the picture and sizes against its shorter side, the same in every shape.
-    double[][] bolts = {{0.10, 0.30, 0.95, 26}, {0.90, 0.24, 0.75, 20}, {0.30, 0.86, 0.50, 14}, {0.74, 0.80, 0.62, 16}, {0.52, 0.10, 0.34, 10}};
     for (double[] b : bolts) {
-      double tall = Math.min(w, h) * b[2], scale = tall / box.getHeight();
-      AffineTransform place = AffineTransform.getTranslateInstance(w * b[0], h * b[1]);
+      double scale = b[2] / box.getHeight();
+      AffineTransform place = AffineTransform.getTranslateInstance(b[0], b[1]);
       place.scale(scale, scale);
       place.translate(-box.getCenterX(), -box.getCenterY());
-      g.setColor(new Color(0xE5, 0xA0, 0x0D, (int) b[3]));
+      g.setColor(new Color(0xE5, 0xA0, 0x0D, 26));
       g.fill(place.createTransformedShape(bolt));
     }
   }
@@ -691,7 +694,7 @@ public class MakeBrand {
       line(g, about, 460, 372, 26f, muted);
     }), new File(out, "wide.png"));
     write(picture(1920, 620, 512, g -> {
-      storm(g, mark, 1920, 620, 1380, 280);
+      storm(g, mark, 1920, 620, 1380, 280, new double[] {1010, 310, 340}, new double[] {1750, 310, 340});
       // The name goes over the left of this in Steam, so the mark sits to the right.
       mark.draw(g, 1160, 90, 440, new Color(255, 255, 255, 235), 512);
     }), new File(out, "hero.png"));
@@ -701,8 +704,51 @@ public class MakeBrand {
     }), new File(out, "logo.png"));
   }
 
+  /**
+   * For StormLight's page in Discord's developer portal (docs/GUIDE.md). Square to the edges, with nothing see-through:
+   * Discord rounds the corners itself, and in places cuts the app's icon to a circle, which its mark has to fit inside.
+   */
+  static void discord(Mark mark) throws Exception {
+    File folder = new File("branding/discord");
+    write(square(mark, 1024, 0.64), new File(folder, "app-icon-1024.png"));
+    // (Discord names a picture after its file, and this name is the one Discord.kt asks for)
+    write(square(mark, 1024, 0.80), new File(folder, "stormlight.png"));
+    int width = 680, height = 240;
+    write(picture(width, height, height, g -> {
+      storm(g, mark, width, height, width / 2.0, height / 2.0);
+      double size = 144, gap = 22;
+      float letters = 78;
+      double words = wordmark((Graphics2D) g.create(0, 0, 0, 0), 0, 0, letters, WHITE);
+      double x = (width - size - gap - words) / 2;
+      mark.draw(g, x, (height - size) / 2, size, WHITE, 150);
+      double capitals = impact(letters).createGlyphVector(g.getFontRenderContext(), "S").getVisualBounds().getHeight();
+      wordmark(g, x + size + gap, (height + capitals) / 2, letters, WHITE);
+    }), new File(folder, "banner-680x240.png"));
+    int wide = 1024, tall = 576;
+    write(picture(wide, tall, tall, g -> {
+      storm(g, mark, wide, tall, wide / 2.0, tall * 0.42, new double[] {190, 215, 290}, new double[] {wide - 190, 215, 290});
+      double size = 270, gap = 34;
+      float letters = 130;
+      double words = wordmark((Graphics2D) g.create(0, 0, 0, 0), 0, 0, letters, WHITE);
+      double capitals = impact(letters).createGlyphVector(g.getFontRenderContext(), "S").getVisualBounds().getHeight();
+      double top = (tall - size - gap - capitals) / 2;
+      mark.draw(g, (wide - size) / 2, top, size, WHITE, 512);
+      wordmark(g, (wide - words) / 2, top + size + gap + capitals, letters, WHITE);
+    }), new File(folder, "cover-1024x576.png"));
+  }
+
+  static BufferedImage square(Mark mark, int size, double fills) {
+    return picture(size, size, size, g -> {
+      g.setColor(DARK);
+      g.fillRect(0, 0, size, size);
+      double inner = size * fills;
+      mark.draw(g, (size - inner) / 2, (size - inner) / 2, inner, WHITE, size);
+    });
+  }
+
   public static void main(String[] args) throws Exception {
     if (args.length > 0 && args[0].equals("preview")) preview(args);
+    else if (args.length > 0 && args[0].equals("discord")) discord(read(new File("branding/stormlight-mark.svg")));
     else all();
   }
 }
