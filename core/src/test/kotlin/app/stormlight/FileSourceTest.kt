@@ -17,6 +17,7 @@ import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -161,6 +162,62 @@ class FileSourceTest {
     server.hangUp()
     assertEquals(4, source.list("Films").size)
     assertEquals(2, server.connections.get())
+  }
+
+  /** Does [what], which has to be over well before smbj would give up waiting for an answer (20 seconds). */
+  private fun <T> soon(what: () -> T): T {
+    val start = System.nanoTime()
+    return what().also {
+      val took = (System.nanoTime() - start) / 1_000_000
+      assertTrue("It took $took ms.", took < 8_000)
+    }
+  }
+
+  @Test
+  fun aListAskedForJustAsTheConnectionDropsIsAskedForAgain() {
+    val server = FakeSmb(folder).later()
+    val source = smb(server)
+    source.list("Films")
+    server.fallSilent()
+    Thread.sleep(300) // (for smbj to have told those waiting, which the next question isn't yet)
+    assertEquals(listOf("Films"), soon { source.list("") }.map { it.name })
+    assertEquals(2, server.connections.get())
+  }
+
+  /** The moment to hit is short, so many readers try for it, many times over. */
+  @Test
+  fun aReadSentJustAsTheConnectionDropsFailsAtOnce() {
+    val server = FakeSmb(folder).later()
+    repeat(40) {
+      val source = smb(server)
+      val started = CountDownLatch(8)
+      val readers = List(8) {
+        val file = source.open("Films/Film 10.mkv")
+        thread(isDaemon = true) {
+          val piece = ByteArray(1000)
+          file.read(0, piece, 0, 1000)
+          started.countDown()
+          runCatching { while (true) file.read(0, piece, 0, 1000) }
+        }
+      }
+      started.await()
+      server.fallSilent()
+      soon { readers.forEach { it.join(8_000) } }
+      assertEquals(4, soon { source.list("Films") }.size)
+    }
+  }
+
+  @Test
+  fun aSlowShareIsWaitedFor() {
+    val server = FakeSmb(folder).later()
+    val source = smb(server)
+    source.open("Films/Film 10.mkv").use { file ->
+      server.slowness = 3_000
+      val piece = ByteArray(1000)
+      assertEquals(1000, file.read(5000, piece, 0, 1000))
+      assertArrayEquals(film.copyOfRange(5000, 6000), piece)
+    }
+    assertEquals(1, server.connections.get())
   }
 
   // ---- The way to the players ----

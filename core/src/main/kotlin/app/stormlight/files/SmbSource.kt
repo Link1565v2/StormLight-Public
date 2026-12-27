@@ -8,6 +8,12 @@ import com.hierynomus.mssmb2.SMB2ImpersonationLevel
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.protocol.commons.socket.ProxySocketFactory
+import com.hierynomus.protocol.transport.PacketHandlers
+import com.hierynomus.protocol.transport.PacketReceiver
+import com.hierynomus.protocol.transport.TransportException
+import com.hierynomus.protocol.transport.TransportLayer
+import com.hierynomus.smb.SMBPacket
+import com.hierynomus.smb.SMBPacketData
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -15,7 +21,10 @@ import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import com.hierynomus.smbj.share.PipeShare
+import com.hierynomus.smbj.transport.TransportLayerFactory
+import com.hierynomus.smbj.transport.tcp.direct.DirectTcpTransportFactory
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.EnumSet
@@ -245,7 +254,49 @@ class SmbSource(private val server: FileServer) : FileSource {
         SmbConfig.builder()
             .withSocketFactory(ProxySocketFactory(6_000))
             .withTimeout(20, TimeUnit.SECONDS)
+            .withTransportLayerFactory(PromptTransports)
             .build()
+  }
+}
+
+/**
+ * smbj's own connections, but known to be lost from the moment they are. When a connection drops, smbj fails the
+ * requests then waiting for an answer and only later closes the socket; one sent in between was written to
+ * nobody, and waited out the whole timeout. Here the loss is noted before those waiting are told, so a request
+ * is either among them or is refused when it is written. A server that is only slow is waited for as before.
+ */
+private object PromptTransports : TransportLayerFactory<SMBPacketData<*>, SMBPacket<*, *>> {
+  private val plain = DirectTcpTransportFactory<SMBPacketData<*>, SMBPacket<*, *>>()
+
+  override fun createTransportLayer(
+      handlers: PacketHandlers<SMBPacketData<*>, SMBPacket<*, *>>,
+      config: SmbConfig,
+  ): TransportLayer<SMBPacket<*, *>> = Prompt(handlers, config)
+
+  private class Prompt(handlers: PacketHandlers<SMBPacketData<*>, SMBPacket<*, *>>, config: SmbConfig) :
+      TransportLayer<SMBPacket<*, *>>, PacketReceiver<SMBPacketData<*>> {
+    private val receiver = handlers.receiver
+    private val inner = plain.createTransportLayer(PacketHandlers(handlers.serializer, this, handlers.packetFactory), config)
+    @Volatile private var lost = false
+
+    override fun handle(packet: SMBPacketData<*>) = receiver.handle(packet)
+
+    override fun handleError(error: Throwable) {
+      lost = true
+      receiver.handleError(error)
+    }
+
+    // smbj has put the request among those waiting before it calls this.
+    override fun write(packet: SMBPacket<*, *>) {
+      if (lost) throw TransportException("The connection was lost.")
+      inner.write(packet)
+    }
+
+    override fun connect(address: InetSocketAddress) = inner.connect(address)
+
+    override fun disconnect() = inner.disconnect()
+
+    override fun isConnected() = !lost && inner.isConnected
   }
 }
 

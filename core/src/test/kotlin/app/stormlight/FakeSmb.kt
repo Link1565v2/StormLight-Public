@@ -39,6 +39,10 @@ class FakeSmb(
   val refused: MutableList<String> = Collections.synchronizedList(ArrayList())
   val connections = AtomicInteger()
   private val open: MutableSet<Socket> = Collections.synchronizedSet(HashSet())
+  private val silent: MutableSet<Socket> = Collections.synchronizedSet(HashSet())
+
+  /** How long to think before answering a read, as a disk that has to wake up does. */
+  @Volatile var slowness = 0L
 
   init {
     thread(isDaemon = true) {
@@ -55,6 +59,17 @@ class FakeSmb(
   fun hangUp() = synchronized(open) {
     open.forEach { runCatching { it.close() } }
     open.clear()
+  }
+
+  /**
+   * Ends its side of every connection but goes on taking what is sent, and answers none of it. That is how a
+   * connection looks to a request sent in the moment after the other end has gone, and here it stays so.
+   */
+  fun fallSilent() = synchronized(open) {
+    open.forEach {
+      silent += it
+      runCatching { it.shutdownOutput() }
+    }
   }
 
   override fun close() {
@@ -82,6 +97,7 @@ class FakeSmb(
       val output = caller.getOutputStream()
       while (true) {
         val message = ByteArray(input.readInt() and 0xffffff).also(input::readFully)
+        if (caller in silent) continue
         val b = ByteBuffer.wrap(message).order(ByteOrder.LITTLE_ENDIAN)
         val command = b.getShort(12).toInt()
         val (status, body) =
@@ -120,8 +136,13 @@ class FakeSmb(
         if (command == 3) answer.putInt(36, treeFor)
         repeat(16) { answer.put(48 + it, 0) }
         if (signs) hmac("HmacSHA256", key!!, answer.array()).copyOf(16).forEachIndexed { i, x -> answer.put(48 + i, x) }
-        output.write(ByteBuffer.allocate(4).putInt(answer.capacity()).array() + answer.array())
-        output.flush()
+        if (command == 8 && slowness > 0) Thread.sleep(slowness)
+        try {
+          output.write(ByteBuffer.allocate(4).putInt(answer.capacity()).array() + answer.array())
+          output.flush()
+        } catch (e: java.io.IOException) {
+          if (caller !in silent) throw e
+        }
       }
     }
 
