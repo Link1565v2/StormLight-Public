@@ -80,7 +80,7 @@ void begin(XrInstance instance, XrSession session, PFN_xrGetInstanceProcAddr fin
 
 // Fills [out] with the distances of the index, middle, ring and little fingertips from the thumb's, in metres,
 // and what the headset itself says of the hand (XrHandTrackingAimFlagsFB). [jointsOut] gets every joint's place and
-// radius, and [headOut] the head's place and whether that is known. False while the hand can't be seen.
+// radius, and [headOut] the head's place, whether that is known, and the way it looks. False while the hand can't be seen.
 extern "C" JNIEXPORT jboolean JNICALL Java_app_stormlight_quest_HandReader_read(
     JNIEnv* env, jobject, jlong instance, jlong session, jlong find, jint hand, jfloatArray out, jfloatArray jointsOut,
     jfloatArray headOut) {
@@ -124,7 +124,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_app_stormlight_quest_HandReader_read(
     places[j * 4 + 3] = joints[j].radius;
   }
   env->SetFloatArrayRegion(jointsOut, 0, XR_HAND_JOINT_COUNT_EXT * 4, places);
-  jfloat head[4] = {};
+  jfloat head[7] = {};
   XrSpaceLocation where{XR_TYPE_SPACE_LOCATION};
   if (hands.place && hands.head != XR_NULL_HANDLE &&
       XR_SUCCEEDED(hands.place(hands.head, hands.space, info.time, &where)) &&
@@ -133,7 +133,13 @@ extern "C" JNIEXPORT jboolean JNICALL Java_app_stormlight_quest_HandReader_read(
     head[1] = where.pose.position.y;
     head[2] = where.pose.position.z;
     head[3] = 1;
+    const XrQuaternionf& q = where.pose.orientation;
+    if (where.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) {
+      head[4] = -2 * (q.x * q.z + q.w * q.y);
+      head[5] = -2 * (q.y * q.z - q.w * q.x);
+      head[6] = -(1 - 2 * (q.x * q.x + q.y * q.y));
+    }
   }
-  env->SetFloatArrayRegion(headOut, 0, 4, head);
+  env->SetFloatArrayRegion(headOut, 0, 7, head);
   return true;
 }

@@ -140,9 +140,9 @@ internal fun ButtonsPage(model: AppModel) =
       var picking by remember { mutableStateOf<Pair<Int, PadButton>?>(null) }
       Label("Press one to change it. One button always selects.", size = 15, color = Palette.Muted, lines = 2)
       Label("Bare hands: pinch to select, or with the middle finger for the player bar. To turn, pinch at nothing " +
-          "and pull sideways, or swipe your thumb left or right along your index finger. Hold a middle-finger pinch " +
+          "and pull sideways, or swipe your thumb left or right along your index finger. Raise a still hand in front of you and hold a middle-finger pinch, index finger clear, " +
           "for 1 second to lock your hands, and for 2 to unlock them. Locked hands press nothing on the menus: they " +
-          "only pick up and throw popcorn and tomatoes, and what they hold already.", size = 15, color = Palette.Muted, lines = 5)
+          "only pick up and throw popcorn and tomatoes, and what they hold already.", size = 15, color = Palette.Muted, lines = 6)
       Label("Items, on the menu and the player bar, puts something in your hand to throw. Take hold of it (grip button, pinch or " +
           "fist), swing and let go. Pressing for the player bar, or going back, puts it away. Swing a hand into what is in the air to hit it, " +
           "or take hold to catch it.", size = 15, color = Palette.Muted, lines = 4)

@@ -39,6 +39,7 @@ import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.FingerHold
 import app.stormlight.cinema.FistShape
+import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.Snack
@@ -789,6 +790,20 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     togglePlayerBar()
   }
 
+  private val lockPoses = List(2) { LockPose() }
+
+  /** Whether hand [i] looks as if its middle-finger pinch is meant to lock or unlock. */
+  private fun meansLock(i: Int, hand: HandInput, now: Long): Boolean {
+    val joints = hand.joints
+    val head = viewer
+    if (!hand.bare || joints == null || head == null) {
+      lockPoses[i].reset()
+      return false
+    }
+    val at = floatArrayOf(head.at.x, head.at.y, head.at.z)
+    return lockPoses[i].update(joints, at, floatArrayOf(head.forward.x, head.forward.y, head.forward.z), now / 1_000_000)
+  }
+
   /** Each hand's middle-finger pinch. */
   private val middles = List(2) { FingerHold { FingerHold.lockMs(model.handsLocked.value) } }
 
@@ -799,7 +814,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
    */
   private fun followMiddle(i: Int, hand: HandInput, now: Long) {
     // (A hand that isn't there may only be hidden for a moment.)
-    when (middles[i].update(if (hand.bare) hand.back else null, now / 1_000_000)) {
+    when (middles[i].update(if (hand.bare) hand.back else null, now / 1_000_000, meansLock(i, hand, now))) {
       FingerHold.Result.Held -> {
         // Both hands held together are one hold, not a lock and an unlock.
         middles.forEach { it.spend() }

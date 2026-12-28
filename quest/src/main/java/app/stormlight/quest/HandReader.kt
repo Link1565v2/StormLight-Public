@@ -2,6 +2,7 @@ package app.stormlight.quest
 
 import android.util.Log
 import app.stormlight.cinema.FistShape
+import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.MiddlePinch
 import com.meta.spatial.core.SpatialSDKExperimentalAPI
 import com.meta.spatial.runtime.Scene
@@ -18,8 +19,17 @@ internal object HandReader {
 
   /** Each hand's joints as [middle] last saw them, for [FistShape], in the room rather than the cinema. */
   val joints = List(2) { FloatArray(FistShape.JOINTS * FistShape.STRIDE) }
-  /** Where the head was then, and 1 when that is known. */
-  val head = FloatArray(4)
+  /** Where the head was then, 1 when that is known, and the way it looked. */
+  val head = FloatArray(7)
+  private val poses = List(2) { LockPose() }
+  private val forward = FloatArray(3)
+
+  /** Whether the hand, as [middle] last saw it, looks as if its pinch is meant to lock or unlock. */
+  fun meansLock(hand: Int, now: Long): Boolean {
+    if (head[3] == 0f) return false
+    head.copyInto(forward, 0, 4, 7)
+    return poses[hand].update(joints[hand], head, forward, now)
+  }
 
   /** Whether the middle finger of the left (0) or right (1) hand pinches, or null while the hand can't be seen. */
   @OptIn(SpatialSDKExperimentalAPI::class)
@@ -30,6 +40,7 @@ internal object HandReader {
     val pinch = pinches[hand]
     if (!seen) {
       pinch.reset()
+      poses[hand].reset()
       return null
     }
     val said = values[4].toInt()

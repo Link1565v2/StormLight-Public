@@ -317,7 +317,7 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 | --- | --- | --- |
 | Select | Trigger. Bare hands: pinch, or in the main menu tap your thumb on the side of your index finger | Left click |
 | Show the player bar | A or X (hand tracking: pinch with the middle finger, again to hide it) | Middle click (again to hide it) |
-| Lock bare hands, so gestures do nothing | Hold a middle-finger pinch for 1 second, while a ring fills round a padlock, and for 2 seconds to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
+| Lock bare hands, so gestures do nothing | Raise a hand to where you are looking, keep it still, and hold a middle-finger pinch with the index finger clear of the thumb for 1 second, while a ring fills round a padlock, and for 2 seconds to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
 | Sit higher or lower | **Settings › Head height** (also under the player bar's cinema settings): Higher, Lower, or **Measure me again** once you sit the way you'll watch | |
 | Put away what you hold from Items, hide the jump line, then the player bar, or go back | B or Y, or the × on the bar | Right click, Esc, or the × |
 | Close the menu while nothing plays, to look round or pick a seat | **Close menu** in the menu, or B or Y on its first page (bare hands: a short middle-finger pinch). A, B, X or Y, or the pinch, opens it again | **Close menu**, middle click, or Esc on its first page; the same opens it again |

@@ -32,6 +32,7 @@ import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.FingerHold
+import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.FistShape
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.PadAction
@@ -1397,11 +1398,12 @@ private class RemoteSystem(
 
   /**
    * Follows the left (0) or right (1) hand's middle-finger pinch, null while it isn't seen: a short one [taps],
-   * one held for a few seconds locks. [spent]: the hand is busy with something else.
+   * one held in view and still locks (see [LockPose]). [spent]: the hand is busy with something else.
    */
   private fun follow(side: Int?, pinched: Boolean?, taps: Boolean, spent: Boolean = false) {
     val hold = middles[side ?: return]
-    val result = hold.update(pinched, SystemClock.uptimeMillis())
+    val now = SystemClock.uptimeMillis()
+    val result = hold.update(pinched, now, pinched != null && HandReader.meansLock(side, now))
     if (spent) return hold.spend()
     if (result == FingerHold.Result.Held) {
       // Both hands held together are one hold, not a lock and an unlock.

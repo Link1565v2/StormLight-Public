@@ -2,6 +2,7 @@ package app.stormlight
 
 import app.stormlight.cinema.FingerHold
 import app.stormlight.cinema.FingerHold.Result
+import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.MiddlePinch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +96,55 @@ class FingerHoldTest {
     hold.spend()
     assertEquals(emptyList<Result>(), run(true, 3_000) + run(false, 500))
     assertEquals(listOf(Result.Tap), run(true, 200) + run(false, 200))
+  }
+
+  @Test
+  fun `a pinch that doesn't look meant never holds, but still taps`() {
+    fun run(ms: Long, meant: Boolean) =
+        (0 until ms step 14).map { now += 14; hold.update(true, now, meant) }.filter { it != Result.None }
+    assertEquals(emptyList<Result>(), run(10_000, false))
+    assertNull(hold.progress)
+    // Raised after all: it counts from there.
+    assertEquals(emptyList<Result>(), run(1_900, true))
+    // A blink of doubt costs only its own time, a longer one the whole hold.
+    assertEquals(emptyList<Result>(), run(100, false))
+    assertNotNull(hold.progress)
+    assertEquals(emptyList<Result>(), run(400, false))
+    assertEquals(emptyList<Result>(), run(1_900, true))
+    assertEquals(listOf(Result.Held), run(200, true))
+    hold.reset()
+    assertEquals(emptyList<Result>(), run(200, false))
+    assertEquals(listOf(Result.Tap), run(false, 200))
+  }
+
+  /** A hand [down] and [ahead] of the head, its index and middle fingertips this far from the thumb's. */
+  private fun hand(down: Float, ahead: Float, index: Float = 0.045f, middle: Float = 0.015f, right: Float = 0.1f) =
+      FloatArray(26 * 4).also {
+        for (joint in 0 until 26) {
+          it[joint * 4] = right
+          it[joint * 4 + 1] = 1.2f - down
+          it[joint * 4 + 2] = -ahead
+        }
+        it[10 * 4] += index
+        it[15 * 4 + 1] += middle
+      }
+
+  @Test
+  fun `only a raised, still hand with the index finger clear means to lock`() {
+    val head = floatArrayOf(0f, 1.2f, 0f)
+    val ahead = floatArrayOf(0f, 0f, -1f)
+    fun means(joints: (Int) -> FloatArray): Boolean {
+      val pose = LockPose()
+      return (0..100).map { pose.update(joints(it), head, ahead, it * 14L) }.last()
+    }
+    assertTrue("raised", means { hand(0.25f, 0.4f) })
+    assertFalse("in the lap", means { hand(0.6f, 0.25f) })
+    assertFalse("on an armrest", means { hand(0.45f, 0.3f) })
+    assertFalse("behind the head", means { hand(0f, -0.3f) })
+    assertFalse("fingertips together", means { hand(0.25f, 0.4f, index = 0.025f) })
+    assertFalse("not touching", means { hand(0.25f, 0.4f, index = 0.08f, middle = 0.035f) })
+    assertTrue("trembling", means { hand(0.25f, 0.4f, right = 0.1f + 0.01f * (it % 2)) })
+    assertFalse("moving", means { hand(0.25f, 0.4f, right = -0.2f + 0.004f * it) })
   }
 
   @Test
