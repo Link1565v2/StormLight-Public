@@ -411,6 +411,11 @@ class MainWindow(private val options: Options) {
       Thread.sleep(20)
       return
     }
+    vr.lying = app.model.recline.settled
+    if (app.model.recline.due(System.nanoTime() / 1_000_000)) {
+      vr.lying = app.model.recline.settled
+      vr.recentre()
+    }
     var rays = emptyList<Pair<Ray, Float>>()
     vr.frame(
         eye = { stage.eye },
@@ -427,7 +432,7 @@ class MainWindow(private val options: Options) {
             vr.facing = stage.facing
             vr.facingFor = place
           }
-          app.updateBoards(stage)
+          app.updateBoards(stage, vr.viewerHead?.at, seconds)
           rays = app.controllers(vr, seconds)
           stage.controllers = vr.input.map { it.ray }
           vr.placeModels(stage.controllerModels, stage.eye)

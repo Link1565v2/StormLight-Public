@@ -17,6 +17,7 @@ import app.stormlight.scene.LoadedModel
 import app.stormlight.scene.ModelFile
 import app.stormlight.scene.Ray
 import app.stormlight.scene.EyeView
+import app.stormlight.scene.lyingAnchor
 import app.stormlight.scene.gl.GL_FRAMEBUFFER
 import app.stormlight.scene.gl.glBindFramebuffer
 import app.stormlight.scene.gl.glViewport
@@ -166,6 +167,9 @@ class XrHeadset(activity: Activity) {
   /** Whether the viewer is somewhere people stand. */
   var standing = false
 
+  /** Whether the viewer lies down: wherever they look when they are measured is then ahead, however steep that is. */
+  var lying = false
+
   private val posture = Posture()
 
   /**
@@ -174,6 +178,7 @@ class XrHeadset(activity: Activity) {
    * them low in their seat.
    */
   private fun followPosture() {
+    if (lying) return // They turn over rather than get up, and say so when they do.
     val up = headUp() ?: return
     if (posture.changed(up, System.nanoTime() / 1_000_000, standing)) measureHeight()
   }
@@ -183,6 +188,11 @@ class XrHeadset(activity: Activity) {
 
   /** Makes the height the viewer's eyes are at now the one that belongs in the cinema. Which way they face stays. */
   fun measureHeight() {
+    if (lying) {
+      anchor = null
+      tilt = 0f
+      return
+    }
     val up = headUp() ?: return
     posture.reset()
     anchor = Matrix4f().translation(0f, -up, 0f).mul(anchor)
@@ -350,6 +360,7 @@ class XrHeadset(activity: Activity) {
   private fun measureAnchor(): Matrix4f? {
     if (frame[2] == 0f) return null
     val pose = pose(3)
+    if (lying) return lyingAnchor(pose)
     val position = pose.getTranslation(Vector3f())
     val forward = pose.transformDirection(Vector3f(0f, 0f, -1f))
     return Matrix4f().rotateY(-atan2(-forward.x, -forward.z)).translate(-position.x, -position.y, -position.z)

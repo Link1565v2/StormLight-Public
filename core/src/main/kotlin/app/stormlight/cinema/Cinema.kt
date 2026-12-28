@@ -372,7 +372,41 @@ object CinemaLayout {
   /** Where the menu and the player bar float, as seen from the viewer's chair. */
   fun panels(settings: CinemaSettings): PanelPlace =
       Venue.of(settings.environment)?.panelsAt(chair(settings))
-          ?: PanelPlace(V3(0f, menuHeight(settings), 1.75f), 1f, V3(0f, -0.36f, 0.66f), 1f)
+          ?: PanelPlace(V3(0f, menuHeight(settings), 1.75f) * NEAR, NEAR, V3(0f, -0.24f, 0.72f), 1f)
+
+  /**
+   * The menu is modelled as it would be 1.75 metres away, and floats this much nearer and smaller: as large to the eye, but
+   * within a seated viewer's own space.
+   */
+  const val NEAR = 0.72f
+
+  /** The usual place of a panel: how far it is from the viewer's eyes, its turn to the right and how far its top leans away, in degrees. */
+  class PanelSpot(val offset: V3, val yaw: Float, val tilt: Float)
+
+  /** Where the menu goes, facing the viewer, [lean] degrees further up for one who lies down in a place that can't lean with them. */
+  fun menuSpot(settings: CinemaSettings, lean: Float = 0f): PanelSpot = spot(settings, panels(settings).menu, 0f, lean)
+
+  /** Where it goes in a window, over everything: with no seats to clear it needn't be raised, which would put its top outside. */
+  fun menuInWindow(settings: CinemaSettings): PanelSpot =
+      spot(settings, panels(settings).menu.let { V3(it.x, -0.05f * NEAR, it.z) }, 0f, 0f)
+
+  /** Where the player bar goes: below the screen and tilted up, like a tray, clear of the seat in front. */
+  fun traySpot(settings: CinemaSettings, lean: Float = 0f): PanelSpot = spot(settings, panels(settings).tray, TRAY_TILT, lean)
+
+  private fun spot(settings: CinemaSettings, at: V3, tilt: Float, lean: Float): PanelSpot {
+    val (yaw, pitch) = heading(settings)
+    return PanelSpot(turn(at, yaw, pitch + lean), yaw, tilt - pitch - lean)
+  }
+
+  private const val TRAY_TILT = 22f
+
+  /** How far up the panels can go in a place that stays level, below its ceiling: not at all under a car's roof. */
+  fun leanMost(settings: CinemaSettings): Float =
+      when {
+        settings.environment.isFree -> 0f // They go with its screen.
+        settings.environment == Environment.DriveIn && DriveIn.modelledFor(chair(settings)) -> 0f
+        else -> 35f
+      }
 
   /**
    * The chair a place is modelled around, or -1 for one model from every chair. The halls look

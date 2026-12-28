@@ -9,13 +9,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.stormlight.AppModel
 import app.stormlight.cinema.Finales
@@ -38,19 +34,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-private fun Page(title: String, content: @Composable ColumnScope.() -> Unit) =
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp).widthIn(max = 680.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Label(title, size = 30, weight = FontWeight.Bold)
-      content()
+private fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    BackPage(title, onBack) {
+      Column(Modifier.widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 
 /** When the player bar puts itself away. */
 @Composable
-internal fun PlayerBarPage(model: AppModel) =
-    Page("Player bar") {
+internal fun PlayerBarPage(model: AppModel, onBack: () -> Unit) =
+    Page("Player bar", onBack) {
       Label("During a film, the player bar and any settings open on it go away once you leave them alone for a while. The bar stays while the film is paused.",
           size = 15, color = Palette.Muted, lines = 3)
       BarHideChoices(model)
@@ -58,8 +50,8 @@ internal fun PlayerBarPage(model: AppModel) =
 
 /** How big the menu and the player bar are. [mouse]: this is the PC, where a mouse can do it as well. */
 @Composable
-internal fun PanelSizesPage(model: AppModel, mouse: Boolean) =
-    Page("Menu and player bar size") {
+internal fun PanelSizesPage(model: AppModel, mouse: Boolean, onBack: () -> Unit) =
+    Page("Menu and player bar size", onBack) {
       val sizes = model.panelSizes
       val asked by sizes.asked.collectAsState()
       if (mouse) Label("Mouse: hold the bar under the menu or the player bar and turn the wheel, up for smaller and down for bigger.",
@@ -82,8 +74,8 @@ private val SIZES = listOf(0.8f, 1f, 1.2f, 1.4f)
 /** How the hidden rep counter ends. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RepsPage(model: AppModel) =
-    Page("Rep counter") {
+internal fun RepsPage(model: AppModel, onBack: () -> Unit) =
+    Page("Rep counter", onBack) {
       val reps = model.reps
       val finale by reps.finale.collectAsState()
       val seconds by reps.seconds.collectAsState()
@@ -101,8 +93,8 @@ internal fun RepsPage(model: AppModel) =
 
 /** How high the viewer's head is. */
 @Composable
-internal fun HeadHeightPage(model: AppModel) =
-    Page("Head height") {
+internal fun HeadHeightPage(model: AppModel, onBack: () -> Unit) =
+    Page("Head height", onBack) {
       Label("If you sit too low or too high, get comfortable the way you'll watch, look ahead and press Measure me again. " +
           "Then go up or down until it feels right. It's kept for every place.",
           size = 15, color = Palette.Muted, lines = 4)
@@ -124,7 +116,29 @@ internal fun HeadHeightChoice(model: AppModel) {
     if (raise != 0f) Pill("Reset") { height.set(0f) }
     Pill("Measure me again") { height.measureAgain() }
   }
+  LyingDownChoice(model)
 }
+
+/** Brings the screen to where someone who lies down looks. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LyingDownChoice(model: AppModel) {
+  val recline = model.recline
+  val lying by recline.lying.collectAsState()
+  val seconds by recline.seconds.collectAsState()
+  FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Label("Lying down: ${lyingDown(lying, seconds)}", Modifier.align(Alignment.CenterVertically).widthIn(min = 200.dp), color = Palette.Muted)
+    Pill(if (lying) "Sit up" else "Lie down") { recline.set(!lying) }
+    if (lying) Pill("Aim again") { recline.aim() }
+  }
+  Label(if (seconds > 0) "Lie back and look where you want the screen..."
+      else if (recline.roomsLean) "Lie back and look where you want the screen, even at the ceiling. After 3 seconds the whole place leans to it."
+      else "Lie back and look where you want the screen. After 3 seconds a floating screen goes there. Cinema rooms stay level in this version, " +
+          "so pick a place like Black void or Passthrough.",
+      size = 15, color = Palette.Muted, lines = 3)
+}
+
+internal fun lyingDown(lying: Boolean, seconds: Int) = if (seconds > 0) "in $seconds" else if (lying) "On" else "Off"
 
 internal fun headHeight(raise: Float): String {
   val cm = (raise * 100).roundToInt()
@@ -134,8 +148,8 @@ internal fun headHeight(raise: Float): String {
 /** What each button of the controllers does, for each hand. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ButtonsPage(model: AppModel) =
-    Page("Controller buttons") {
+internal fun ButtonsPage(model: AppModel, onBack: () -> Unit) =
+    Page("Controller buttons", onBack) {
       val pads by model.pads.collectAsState()
       var picking by remember { mutableStateOf<Pair<Int, PadButton>?>(null) }
       Label("Press one to change it. One button always selects.", size = 15, color = Palette.Muted, lines = 2)

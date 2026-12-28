@@ -19,13 +19,15 @@ class PanelBarsTest {
   private val eye = Vector3f(0f, 1.2f, 0f)
   private val from = Vector3f(0.2f, 0.9f, 0.3f)
   private val usual = Board(Vector3f(0f, 1.15f, 1.75f), 1.95f, 1.22f)
-  private val bars = PanelBars(PanelMove({ null }, { _, _ -> }))
+  private val bars = PanelBars(PanelMove({ null }, { _, _ -> })) { now }
+  private var now = 0L
   private val hands = listOf(HandInput(0), HandInput(1))
   private val hand = hands[1]
   private var menu: Board? = null
 
   /** One frame: the hand points at [at] with [buttons] held. */
   private fun frame(at: Vector3f, buttons: Int, locked: Boolean = false) {
+    now += 14
     menu = bars.place(0, usual, eye)
     bars.place(1, null, eye)
     hand.ray = Ray(Vector3f(from), Vector3f(at).sub(from).normalize())
@@ -44,7 +46,8 @@ class PanelBarsTest {
     assertFalse(hand.select || hand.selectPressed || hand.grip)
     val goal = Vector3f(0.9f, 1f, 1.4f)
     repeat(100) { frame(goal, button) }
-    frame(goal, 0)
+    // (A bare hand's pinch may only be out of sight for a moment.)
+    repeat(if (hand.bare) 30 else 1) { frame(goal, 0) }
     assertNull(bars.hand)
     assertTrue("moved to ${menu!!.centre}", menu!!.centre.x > 0.7f)
     assertEquals(usual.centre.distance(eye), menu!!.centre.distance(eye), 0.001f)
@@ -104,7 +107,8 @@ class PanelBarsTest {
     for (one in hands) one.bare = true
     frame(eye, 0)
     both(0.4f, 0)
-    both(0.4f, PadButton.Trigger.bit)
+    // (A short pinch could be a thumb that slides.)
+    repeat(20) { both(0.4f, PadButton.Trigger.bit) }
     repeat(100) {
       both(0.5f, PadButton.Trigger.bit)
       assertFalse(other.select || other.selectPressed)
@@ -112,7 +116,7 @@ class PanelBarsTest {
     }
     assertEquals(usual.width * 1.25f, menu!!.width, 0.02f)
     // The first lets go: the second's pinch is still spoken for.
-    both(0.9f, PadButton.Trigger.bit, held = 0)
+    repeat(30) { both(0.5f, PadButton.Trigger.bit, held = 0) }
     assertNull(bars.hand)
     assertFalse(other.select)
     both(0.9f, 0, held = 0)

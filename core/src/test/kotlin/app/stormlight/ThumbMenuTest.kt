@@ -43,23 +43,35 @@ class ThumbMenuTest {
 
   @Test
   fun `a swipe glides to a stop, and the other way turns it round at once`() {
-    thumbs.swipe(-1)
+    thumbs.swipe(-1, 0)
     val steps = glide(1.5f)
     assertEquals(-5f, steps.sum(), 0.001f)
     assertTrue(steps[0] < steps[10] && steps[10] < 0f)
     assertEquals(0f, thumbs.scroll(1f), 0f)
-    repeat(9) { thumbs.swipe(1) }
+    repeat(9) { thumbs.swipe(1, 0) }
     assertTrue(thumbs.scroll(1 / 72f) > 0f)
-    thumbs.swipe(-1)
+    thumbs.swipe(-1, 0)
     assertEquals(-5f, glide(1.5f).sum(), 0.001f)
   }
 
   @Test
   fun `closing the menu drops both`() {
-    thumbs.swipe(1)
+    thumbs.swipe(1, 0)
     thumbs.tap(0, 1000, button)
     thumbs.stop()
     assertEquals(0f, thumbs.scroll(0.1f), 0f)
     assertNull(thumbs.due(2000))
+  }
+
+  @Test
+  fun `nothing scrolls while a thumb resizes, or just after`() {
+    thumbs.swipe(1, 900)
+    thumbs.resizing(1000)
+    thumbs.swipe(1, 1500)
+    thumbs.tap(0, 1500, button)
+    assertEquals(0f, thumbs.scroll(0.1f), 0f)
+    assertNull(thumbs.due(3000))
+    thumbs.swipe(1, 1900)
+    assertTrue(thumbs.scroll(0.1f) > 0f)
   }
 }

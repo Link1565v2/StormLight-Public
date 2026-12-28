@@ -15,6 +15,8 @@ import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Collider
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.HeadHeight
+import app.stormlight.cinema.PanelEye
+import app.stormlight.cinema.Recline
 import app.stormlight.cinema.Posture
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.SnackModels
@@ -93,6 +95,9 @@ class CinemaStage(
     private val panelMove: PanelMove,
     private val pads: () -> PadMap,
     private val height: HeadHeight,
+    private val recline: Recline,
+    /** Puts the floating screen that many degrees to the right and up. */
+    private val aimScreen: (yaw: Float, pitch: Float) -> Unit,
 ) {
   private val scene
     get() = activity.scene
@@ -324,7 +329,7 @@ class CinemaStage(
     val moved = placedFor?.let { CinemaLayout.chair(it) } != CinemaLayout.chair(settings)
     if (placedFor?.environment != settings.environment || moved) {
       placeViewer()
-    } else if (controlsVisible) placePanels()
+    } else placePanels()
   }
 
   /** True while there is a screen that the viewer can move. */
@@ -336,6 +341,7 @@ class CinemaStage(
 
   fun setControlsVisible(visible: Boolean) {
     controlsVisible = visible && barAllowed
+    followEyes(0f)
     if (controlsVisible) placePanels()
     showPanel(controls, controlsVisible)
   }
@@ -352,7 +358,15 @@ class CinemaStage(
   /** Called every frame. */
   fun tick() {
     followHeadSetting()
+    if (recline.due(SystemClock.uptimeMillis())) {
+      recenter()
+      if (!recline.settled) leanBack(0f, 0f)
+    }
     if (headHeight == null || headGuessed) measureHead() else followPosture()
+    if (leanWanted && headHeight != null && !moving()) measureLean()
+    val now = SystemClock.uptimeMillis()
+    if (followEyes(if (eyesAt == 0L) 0f else (now - eyesAt) / 1000f)) placePanels()
+    eyesAt = now
     placePadlock()
     placeReps()
     val target = if (playing?.playing == true || (playing == null && songPlaying)) 0f else 1f
@@ -369,6 +383,7 @@ class CinemaStage(
     headGuessed = false
     headTries = 0
     placedFor = null
+    leanWanted = recline.settled
   }
 
   // ---- Viewer and panels ----
@@ -376,7 +391,7 @@ class CinemaStage(
   private fun measureHead() {
     if (moving()) return
     val y = scene.getViewerPose().t.y - originY
-    val height = y.takeIf { it in 0.6f..2.2f }
+    val height = y.takeIf { it in 0.6f..2.2f || recline.settled && it in 0.1f..2.2f }
     if (height == null && (headGuessed || ++headTries < HEAD_TRIES)) return
     // Lying down, or a floor level set wrongly: after a couple of seconds it does as it is, rather than
     // leaving the viewer with no menu. A likelier one still replaces it.
@@ -433,6 +448,7 @@ class CinemaStage(
    * giant of them, and someone measured before they sat down would end up low in their seat.
    */
   private fun followPosture() {
+    if (recline.settled) return // They turn over rather than get up, and say so when they do.
     val head = headHeight ?: return
     val placed = placedFor ?: return
     if (moving()) return
@@ -458,31 +474,82 @@ class CinemaStage(
       moveViewer(CinemaLayout.facing(settings))
     }
     pointAt(null)
+    if (before?.environment != settings.environment && settings.environment.isFree) {
+      if (recline.settled && !leanWanted) leanBack(leanYaw, leanPitch)
+      else if (!recline.settled && settings.environment in leant) leanBack(0f, 0f)
+    }
     placePanels()
     placeMusic()
     showPanel(browse, menuShows)
     showMusicPanel()
   }
 
-  private fun placePanels() {
-    val head = headHeight ?: return
+  // ---- Lying down ----
+
+  /**
+   * Which way a viewer who lies down looks, in degrees from straight ahead. The Quest's own system can turn the world
+   * round the viewer but not tilt it, so a cinema stays level here: what floats, the screen and the panels, goes overhead.
+   */
+  private var leanYaw = 0f
+  private var leanPitch = 0f
+  private var leanWanted = recline.settled
+  /** The places whose floating screen went overhead, to be put back once the viewer sits up. */
+  private val leant = HashSet<Environment>()
+
+  private fun measureLean() {
+    leanWanted = false
+    if (!recline.settled) return
+    val head = scene.getViewerPose()
+    val forward = head.forward()
+    val up = head.q * Vector3(0f, 1f, 0f)
+    val (yaw, pitch) = Recline.heading(V3(forward.x, forward.y, forward.z), V3(up.x, up.y, up.z))
+    leanBack(yaw - CinemaLayout.facing(settings), pitch.coerceIn(0f, 80f))
+  }
+
+  private fun leanBack(yaw: Float, pitch: Float) {
+    leanYaw = yaw
+    leanPitch = pitch
+    if (settings.environment.isFree && (recline.settled || settings.environment in leant)) {
+      if (recline.settled) leant += settings.environment else leant -= settings.environment
+      aimScreen(yaw, pitch)
+    }
+    placePanels()
+  }
+
+  private val eyes = PanelEye()
+  private var eyesAt = 0L
+
+  /** Where the seat has the viewer's eyes. */
+  private fun seatEye(): V3? {
+    val head = headHeight ?: return null
     val seat = CinemaLayout.seat(settings)
-    val eye = Vector3(seat[0], seat[1] + head + raised + lift + headSet, seat[2])
+    return V3(seat[0], seat[1] + head + raised + lift + headSet, seat[2])
+  }
+
+  /** The panels float round the viewer's own eyes ([PanelEye]). True when those are somewhere else now. */
+  private fun followEyes(seconds: Float): Boolean {
+    val head = if (moving()) null else scene.getViewerPose().t
+    return eyes.follow(
+        head?.let { V3(it.x, it.y, it.z) }, seatEye() ?: return false, menuShows || controlsVisible, panelMove.held != null,
+        SystemClock.uptimeMillis(), seconds)
+  }
+
+  private fun placePanels() {
+    panelEye = (seatEye() ?: return) + eyes.offset
     val place = CinemaLayout.panels(settings)
-    panelEye = V3(eye.x, eye.y, eye.z)
+    val lean = if (recline.settled) minOf(leanPitch, CinemaLayout.leanMost(settings)) else 0f
+    val menuSpot = CinemaLayout.menuSpot(settings, lean)
     val menu =
         panelMove.pose(
-            0, panelEye, CinemaLayout.turn(settings, place.menu), CinemaLayout.facing(settings), 0f,
+            0, panelEye, menuSpot.offset, menuSpot.yaw, menuSpot.tilt,
             MENU_WIDTH * place.menuScale, MENU_HEIGHT * place.menuScale)
     val menuScale = place.menuScale * menu.size
     browse.setComponents(Transform(menu.pose()), Scale(Vector3(menuScale)))
     grabBars[0] = PanelMove.bar(menu, MENU_WIDTH * menuScale, MENU_HEIGHT * menuScale)
-    // Below the screen and tilted up, like a tray, clear of the seat in front.
-    val tray = CinemaLayout.turn(settings, place.tray)
-    val (yaw, pitch) = CinemaLayout.heading(settings)
+    val tray = CinemaLayout.traySpot(settings, lean)
     val bar =
         panelMove.pose(
-            1, panelEye, tray, yaw, 22f - pitch, BAR_WIDTH * place.trayScale, BAR_HEIGHT * place.trayScale)
+            1, panelEye, tray.offset, tray.yaw, tray.tilt, BAR_WIDTH * place.trayScale, BAR_HEIGHT * place.trayScale)
     val barScale = place.trayScale * bar.size
     controls.setComponents(Transform(bar.pose()), Scale(Vector3(barScale)))
     grabBars[1] = PanelMove.bar(bar, BAR_WIDTH * barScale, BAR_HEIGHT * barScale)

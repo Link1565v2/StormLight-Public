@@ -406,6 +406,9 @@ class Headset(private val window: Long) {
   /** Whether the viewer is somewhere people stand. */
   var standing = false
 
+  /** Whether the viewer lies down: wherever they look when they are measured is then ahead, however steep that is. */
+  var lying = false
+
   private val posture = Posture()
 
   /**
@@ -414,6 +417,7 @@ class Headset(private val window: Long) {
    * them low in their seat.
    */
   private fun followPosture() {
+    if (lying) return // They turn over rather than get up, and say so when they do.
     val up = headUp() ?: return
     if (posture.changed(up, System.nanoTime() / 1_000_000, standing)) measureHeight()
   }
@@ -423,6 +427,11 @@ class Headset(private val window: Long) {
 
   /** Makes the height the viewer's eyes are at now the one that belongs in the cinema. Which way they face stays. */
   fun measureHeight() {
+    if (lying) {
+      anchor = null
+      tilt = 0f
+      return
+    }
     val up = headUp() ?: return
     posture.reset()
     anchor = Matrix4f().translation(0f, -up, 0f).mul(anchor)
@@ -587,6 +596,7 @@ class Headset(private val window: Long) {
 
   private fun measureAnchor(stack: MemoryStack, time: Long): Matrix4f? {
     val pose = locate(stack, head, time) ?: return null
+    if (lying) return lyingAnchor(pose)
     val position = pose.getTranslation(Vector3f())
     val forward = pose.transformDirection(Vector3f(0f, 0f, -1f))
     return Matrix4f()

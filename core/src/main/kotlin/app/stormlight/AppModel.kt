@@ -152,6 +152,8 @@ sealed interface Route {
       val servers: List<PlexResource> = emptyList(),
       val busy: Boolean = true,
       val error: String? = null,
+      /** A server is open already, and can stay so. */
+      val canLeave: Boolean = false,
   ) : Route
 
   data object Home : Route
@@ -391,6 +393,12 @@ class AppModel(
   /** How high the viewer has set their head, in the headset versions. */
   val headHeight = HeadHeight(store.get(KEY_HEAD_HEIGHT)) { store.set(KEY_HEAD_HEIGHT, it) }
 
+  /** The app's own pages that are open in the menu. */
+  val pages = MenuPages()
+
+  /** Whether the viewer watches lying down, in the headset versions. */
+  val recline = app.stormlight.cinema.Recline(store.get(KEY_RECLINE)) { store.set(KEY_RECLINE, it) }
+
   /** How big the menu and the player bar are, for Settings. */
   val panelSizes = app.stormlight.cinema.PanelSizes()
 
@@ -448,6 +456,8 @@ class AppModel(
   var shared: Shared? = null
 
   private val backStack = ArrayDeque<Route>()
+  /** "Who's watching?" was opened from the choice of servers, and goes back to it. */
+  private var whoFromServers = false
   private var signInJob: Job? = null
   private var routeJob: Job? = null
   private var gridJob: Job? = null
@@ -535,6 +545,7 @@ class AppModel(
     server = null
     pin = ""
     backStack.clear()
+    pages.forget()
     _browse.value = BrowseState()
   }
 
@@ -552,7 +563,17 @@ class AppModel(
   // ---- The Plex Home ----
 
   /** The viewer wants to switch user, or somebody has to be chosen: shows who there is. */
-  fun whoIsWatching() = whoIsWatching(null)
+  fun whoIsWatching() {
+    val from = _browse.value.route
+    if (from !is Route.Who) whoFromServers = from is Route.PickServer && from.canLeave
+    stepAside()
+    whoIsWatching(null)
+  }
+
+  /** A choice of user or server opens: the page it was opened from is kept, to go back to. */
+  private fun stepAside() {
+    if (_browse.value.route.let { it !is Route.SignIn && it !is Route.Who && it !is Route.PickServer }) pages.setAside()
+  }
 
   private fun whoIsWatching(note: String?) {
     val main = store.get(KEY_TOKEN) ?: return signIn()
@@ -622,6 +643,9 @@ class AppModel(
     when {
       !choosing && user.key == watching?.user?.key -> {
         setAskAtStart(page.ask)
+        // (chosen, not gone back from: on to what there is to watch)
+        pages.forget()
+        whoFromServers = false
         leaveWho()
       }
       user.hasPin -> setRoute(page.copy(asking = user, digits = 0, error = null))
@@ -663,9 +687,16 @@ class AppModel(
     when {
       page.asking != null -> setRoute(page.copy(asking = null, digits = 0, error = null, busy = false))
       choosing -> Unit
-      server != null -> openHome()
+      server != null && whoFromServers -> pickServer()
+      server != null -> leaveChoice()
       else -> pickServer(autoConnect = true)
     }
+  }
+
+  /** Back from a choice of user or server with nothing chosen, to the page it was opened from. */
+  private fun leaveChoice() {
+    openHome()
+    pages.resume()
   }
 
   private fun switchTo(user: HomeUser) {
@@ -750,15 +781,16 @@ class AppModel(
 
   fun pickServer(autoConnect: Boolean = false) {
     val token = token() ?: return whoIsWatching()
+    if (!autoConnect) stepAside()
     backStack.clear()
-    setRoute(Route.PickServer())
+    setRoute(picker())
     launchRoute {
       try {
         val servers = account.servers(token)
         val remembered = servers.find { it.clientIdentifier == store.get(KEY_SERVER) }
         val choice = remembered ?: servers.singleOrNull()
         setRoute(
-            Route.PickServer(
+            picker(
                 servers,
                 busy = false,
                 error = if (servers.isEmpty()) noServers() else null,
@@ -767,11 +799,19 @@ class AppModel(
         if (autoConnect && choice != null) openServer(choice, token)
       } catch (e: PlexException) {
         if (e.status == 401) watching?.takeIf { !it.main }?.let { nobody("${it.user.name}'s sign-in has ended. Choose who's watching again.") } ?: signOut(ENDED)
-        else setRoute(Route.PickServer(busy = false, error = e.userMessage()))
+        else setRoute(picker(busy = false, error = e.userMessage()))
       } catch (e: IOException) {
-        setRoute(Route.PickServer(busy = false, error = e.userMessage()))
+        setRoute(picker(busy = false, error = e.userMessage()))
       }
     }
+  }
+
+  private fun picker(servers: List<PlexResource> = emptyList(), busy: Boolean = true, error: String? = null) =
+      Route.PickServer(servers, busy, error, canLeave = server != null)
+
+  /** Back from the choice of servers, with the one that was open still open. */
+  fun leaveServers() {
+    if ((_browse.value.route as? Route.PickServer)?.canLeave == true) leaveChoice()
   }
 
   private fun noServers() =
@@ -784,16 +824,17 @@ class AppModel(
   }
 
   private suspend fun openServer(resource: PlexResource, token: String) {
-    val picker = _browse.value.route as? Route.PickServer ?: Route.PickServer()
+    val picker = _browse.value.route as? Route.PickServer ?: picker()
     setRoute(picker.copy(busy = true, error = null))
     try {
       val connected = account.connect(resource, token)
       // (asked for by a room, say, as someone else took over: this sign-in isn't theirs)
       if (token != token()) return
+      // (only once it answers: until then the one that was open can be gone back to)
+      val sections = connected.sections()
+      if (token != token()) return
       server = connected
       store.set(KEY_SERVER, resource.clientIdentifier)
-      val sections = connected.sections()
-      if (server !== connected) return
       val hidden = hiddenLibraries(connected, sections)
       _browse.update {
         BrowseState(
@@ -803,6 +844,7 @@ class AppModel(
             allSections = sections,
         )
       }
+      pages.forget()
       personal.launch { refreshHome() }
       loadHome()
     } catch (e: IOException) {
@@ -954,6 +996,7 @@ class AppModel(
 
   fun back() {
     if (_browse.value.route is Route.Who) return leaveWho()
+    if (_browse.value.route is Route.PickServer) return leaveServers()
     when (val previous = backStack.removeLastOrNull() ?: return) {
       is Route.Detail -> showDetail(previous.item)
       is Route.Album -> showAlbum(previous.item)
@@ -966,7 +1009,12 @@ class AppModel(
   }
 
   val canGoBack
-    get() = (_browse.value.route as? Route.Who)?.let { it.asking != null || it.canLeave } ?: backStack.isNotEmpty()
+    get() =
+        when (val route = _browse.value.route) {
+          is Route.Who -> route.asking != null || route.canLeave
+          is Route.PickServer -> route.canLeave
+          else -> backStack.isNotEmpty()
+        }
 
   fun setWatched(item: MediaItem, watched: Boolean) {
     launchRoute {
@@ -1737,6 +1785,7 @@ class AppModel(
     private const val KEY_ACCENT = "menu_colour"
     private const val KEY_BAR_HIDE = "player_bar_hides"
     private const val KEY_HEAD_HEIGHT = "head_height"
+    private const val KEY_RECLINE = "lying_down"
     private const val KEY_REPS = "rep_counter"
     private const val KEY_ITEMS = "items"
     private const val KEY_SHARP_FILM = "film_on_own_layer"

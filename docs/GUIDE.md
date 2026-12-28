@@ -181,7 +181,7 @@ in the tray icon's menu.
 | I | Open Items, to pick something to throw; click to throw it where you point, right-click to put it away |
 | T or P | Pick up a tomato or popcorn; click to throw it where you point |
 | Click something you threw | Knock it up in the air again; click its left side to send it right, and the other way round |
-| Esc | Show or hide the player bar, or go back |
+| Esc | Show or hide the player bar, or go up one page in the menu, as **Back** at the top of a page does |
 | Left and right arrows, with the player bar open | Skip back or ahead 10 seconds, or a photo; A and D still look around |
 | Space, J, L | Play or pause, skip back 10 seconds or ahead 30. With photos: slideshow, previous, next |
 | Drag the bar under the menu or the player bar | Move it; Home puts it back |
@@ -319,6 +319,7 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 | Show the player bar | A or X (hand tracking: pinch with the middle finger, again to hide it) | Middle click (again to hide it) |
 | Lock bare hands, so gestures do nothing | Raise a hand to where you are looking, keep it still, and hold a middle-finger pinch with the index finger clear of the thumb for 1 second, while a ring fills round a padlock, and for 2 seconds to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
 | Sit higher or lower | **Settings › Head height** (also under the player bar's cinema settings): Higher, Lower, or **Measure me again** once you sit the way you'll watch | |
+| Watch lying down | **Settings › Lying down**: lie back and look where you want the screen. After 3 seconds it goes there. **Aim again** (under Head height), or Face the screen again, moves it to where you look now. Quest (Meta) version: only a floating screen goes overhead, as in Black void or Passthrough; cinema rooms stay level | |
 | Put away what you hold from Items, hide the jump line, then the player bar, or go back | B or Y, or the × on the bar | Right click, Esc, or the × |
 | Close the menu while nothing plays, to look round or pick a seat | **Close menu** in the menu, or B or Y on its first page (bare hands: a short middle-finger pinch). A, B, X or Y, or the pinch, opens it again | **Close menu**, middle click, or Esc on its first page; the same opens it again |
 | Open the menu while a film or a song carries on | **Menu** on the player bar; **Small player** in the menu goes back to the bar | The same |

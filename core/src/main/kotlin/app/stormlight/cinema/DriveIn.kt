@@ -124,9 +124,9 @@ object DriveIn : Venue(8f, -0.9f, 19f, 9f, menuLift = 0.5f) {
         else -> {
           val menu = CinemaLayout.menuHeight(CinemaSettings(Environment.DriveIn, chair = index))
           // As large to the eye from both seats, but nearer from the driver's, in front of the wheel.
-          val near = if (isLeft(index)) 0.66f else 1f
+          val near = if (isLeft(index)) 0.66f else CinemaLayout.NEAR
           val bar = if (isLeft(index)) 0.78f else 1f
-          PanelPlace(V3(0f, menu, 1.75f) * near, near, V3(side * -0.06f, -0.32f, 0.64f) * bar, 0.8f * bar)
+          PanelPlace(V3(0f, menu, 1.75f) * near, near, V3(side * -0.06f, -0.23f, 0.68f) * bar, 0.8f * bar)
         }
       }
   }

@@ -3,16 +3,12 @@ package app.stormlight.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
@@ -32,12 +28,8 @@ import app.stormlight.BrowseState
 
 /** Ticks which of the server's film and TV libraries show in the menu, home rows and search. */
 @Composable
-internal fun LibrariesPage(state: BrowseState, model: AppModel) {
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Label("Libraries", size = 30, weight = FontWeight.Bold)
+internal fun LibrariesPage(state: BrowseState, model: AppModel, onBack: () -> Unit) {
+  BackPage("Libraries", onBack) {
     Label(
         "Choose which libraries on ${state.serverName} show here. Hidden ones stay out of Home and " +
             "Search too. Photo libraries show photos, albums and videos; music libraries aren't listed.",

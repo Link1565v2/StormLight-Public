@@ -50,14 +50,10 @@ import app.stormlight.cinema.Environment
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CinemaPage(model: AppModel, environments: List<Environment>, onPick: () -> Unit) {
+internal fun CinemaPage(model: AppModel, environments: List<Environment>, onBack: () -> Unit) {
   val cinema by model.cinema.collectAsState()
   val narrow = LocalNarrow.current
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Label("Cinema", size = 30, weight = FontWeight.Bold)
+  BackPage("Cinema", onBack) {
     Label("Choose where to watch", Modifier.padding(bottom = 8.dp), color = Palette.Muted)
     FlowRow(
         Modifier.fillMaxWidth(),
@@ -74,7 +70,7 @@ internal fun CinemaPage(model: AppModel, environments: List<Environment>, onPick
                 .border(2.dp, if (selected) Palette.Bulb else Color.Transparent, CardShape)
                 .clickable {
                   if (!selected) model.setCinema(cinema.copy(environment = environment))
-                  onPick()
+                  onBack()
                 }
                 .heightIn(min = 136.dp)
                 .padding(16.dp),

@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,9 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
@@ -49,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -168,21 +167,21 @@ internal fun MenuColourPage(model: AppModel, onClose: () -> Unit) {
   // Leaving the page any way but Save puts back the saved colour.
   DisposableEffect(Unit) { onDispose { Palette.trying = null } }
 
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    Label("Menu colour", size = 30, weight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+  // On a phone the preview goes under the colours, which need the whole width.
+  val narrow = LocalNarrow.current
+  BackPage("Menu colour", onClose, spacing = 14.dp, edge = if (narrow) 16.dp else 32.dp) {
+    val picker: @Composable (Modifier) -> Unit = { modifier ->
+      Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           Box(Modifier.size(22.dp).clip(CircleShape).background(pick))
           Label(MenuColour.name(pick), size = 18, weight = FontWeight.Medium)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          val round = if (narrow) 44.dp else 48.dp // Two rows on a phone, with one of their own.
           val mine = MenuColour.Swatches.none { MenuColour.hex(it.first) == MenuColour.hex(pick) }
-          MenuColour.Swatches.forEach { (colour, _) -> Swatch(colour, MenuColour.hex(colour) == MenuColour.hex(pick)) { take(colour) } }
-          if (mine) Swatch(pick, true) {}
+          MenuColour.Swatches.forEach { (colour, _) -> Swatch(colour, MenuColour.hex(colour) == MenuColour.hex(pick), round) { take(colour) } }
+          if (mine) Swatch(pick, true, round) {}
+          else if (narrow) Spacer(Modifier.size(round)) // Its place is kept, or the shade square would move under a finger.
         }
         Label("Your own", Modifier.padding(top = 6.dp), size = 16, color = Palette.Muted)
         ShadeSquare(hue, sat, value) { s, v ->
@@ -201,7 +200,7 @@ internal fun MenuColourPage(model: AppModel, onClose: () -> Unit) {
                 typed = text.removePrefix("#").take(6)
                 MenuColour.parse(typed)?.takeIf { typed.length == 6 }?.let { take(it, fromHex = true) }
               },
-              modifier = Modifier.width(200.dp),
+              modifier = if (narrow) Modifier.weight(1f) else Modifier.width(200.dp),
               leadingIcon = { Text("#", fontSize = 20.sp, color = Palette.Muted) },
               textStyle = TextStyle(fontSize = 20.sp, color = Palette.Text),
               singleLine = true,
@@ -211,7 +210,15 @@ internal fun MenuColourPage(model: AppModel, onClose: () -> Unit) {
           Pill("Plex orange") { take(MenuColour.PlexOrange) }
         }
       }
-      Preview(Modifier.width(260.dp))
+    }
+    if (narrow) {
+      picker(Modifier.fillMaxWidth())
+      Preview(Modifier.fillMaxWidth())
+    } else {
+      Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        picker(Modifier.weight(1f))
+        Preview(Modifier.width(260.dp))
+      }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 6.dp)) {
       Pill("Save", icon = Icons.Default.Check, selected = true) {
@@ -229,9 +236,9 @@ internal fun MenuColourPage(model: AppModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Swatch(colour: Color, on: Boolean, onClick: () -> Unit) {
+private fun Swatch(colour: Color, on: Boolean, size: Dp, onClick: () -> Unit) {
   Box(
-      Modifier.size(48.dp)
+      Modifier.size(size)
           .clip(CircleShape)
           .background(colour)
           .border(if (on) 3.dp else 0.dp, if (on) Palette.Text else Color.Transparent, CircleShape)
@@ -258,7 +265,10 @@ private fun ShadeSquare(hue: Float, sat: Float, value: Float, onPick: (Float, Fl
             awaitEachGesture {
               val down = awaitFirstDown()
               at(down.position, size)
-              drag(down.id) { at(it.position, size) }
+              drag(down.id) {
+                at(it.position, size)
+                it.consume() // Or a finger pulling up or down would scroll the page.
+              }
             }
           },
   ) {
@@ -279,7 +289,10 @@ private fun HueBar(hue: Float, onPick: (Float) -> Unit) {
             awaitEachGesture {
               val down = awaitFirstDown()
               at(down.position)
-              drag(down.id) { at(it.position) }
+              drag(down.id) {
+                at(it.position)
+                it.consume()
+              }
             }
           },
       contentAlignment = Alignment.CenterStart,

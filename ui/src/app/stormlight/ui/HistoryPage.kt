@@ -6,12 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -29,14 +26,10 @@ import app.stormlight.AppModel
 
 /** Incognito and history for the viewer's own files. */
 @Composable
-internal fun HistoryPage(model: AppModel) {
+internal fun HistoryPage(model: AppModel, onBack: () -> Unit) {
   val incognito by model.incognito.collectAsState()
   var cleared by remember { mutableStateOf(false) }
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Label("File history and incognito", size = 30, weight = FontWeight.Bold)
+  BackPage("File history and incognito", onBack, spacing = 12.dp) {
     SettingRow(
         "Incognito for your own files",
         if (incognito) "On: the files you play aren't remembered" else "Off: your place in each file is remembered",

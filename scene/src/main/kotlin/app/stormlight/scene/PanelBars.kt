@@ -2,6 +2,7 @@ package app.stormlight.scene
 
 import app.stormlight.cinema.BarHands
 import app.stormlight.cinema.CinemaLayout
+import app.stormlight.cinema.PanelEye
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.PanelPose
 import app.stormlight.cinema.V3
@@ -12,7 +13,7 @@ import org.joml.Vector3f
  * The grab bars under the menu (0) and the player bar (1), and the controller or bare hand that
  * holds one. For the graphics thread. The Quest version has its own (CinemaStage), as it has no [Board]s.
  */
-class PanelBars(val move: PanelMove) {
+class PanelBars(val move: PanelMove, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
   private val bars = arrayOfNulls<CinemaLayout.Handle>(2)
   private val holding = BarHands<HandInput>()
   private var eye = V3(0f, 0f, 0f)
@@ -33,6 +34,17 @@ class PanelBars(val move: PanelMove) {
 
   /** The bar under panel [index], while it shows. */
   fun of(index: Int): CinemaLayout.Handle? = bars[index]
+
+  private val seat = PanelEye()
+
+  /**
+   * Once a frame, before [place]: the eyes the panels float round, which are the viewer's own rather than the seat's
+   * [eye] ([PanelEye]). [head]: where they really are, if that's known. [shows]: a panel does.
+   */
+  fun eyes(head: V3?, eye: Vector3f, shows: Boolean, seconds: Float): Vector3f {
+    seat.follow(head, eye.v3(), shows, move.held != null, clock(), seconds)
+    return Vector3f(eye).add(seat.offset.x, seat.offset.y, seat.offset.z)
+  }
 
   /** Moves panel [index], usually at [board], to where the viewer has put it, as big as they made it, with its bar under it. */
   fun place(index: Int, board: Board?, eye: Vector3f): Board? {
@@ -66,28 +78,35 @@ class PanelBars(val move: PanelMove) {
    */
   fun hands(input: List<HandInput>, seconds: Float, locked: Boolean = false, gripped: (Ray) -> Int? = { null }) {
     holding.nextFrame()
+    val now = clock()
     // (Twice, so that it doesn't matter which of two hands that press at once is asked first.)
     repeat(2) {
       for (hand in input) {
         val ray = hand.ray
         holding.follow(
             hand, ray != null && (hand.select || hand.grip), allowed = !(hand.bare && locked),
-            take = { ray != null && take(hand, ray, gripped) }, release = move::release)
+            take = { ray != null && take(hand, ray, gripped) }, release = move::release,
+            bare = hand.bare, now = now)
       }
     }
     val hand = holding.holder
     val ray = hand?.ray
     var resizing = false
     // (A panel that went away while held stays where it was.)
-    if (hand != null && ray != null && move.held?.let { bars[it] } != null) {
+    val stretcher = holding.stretcher(now)
+    val shows = move.held?.let { bars[it] } != null
+    if (hand != null && ray != null && shows) {
       // (Up or forward pushes it away, so it gets smaller; down or back brings it in.)
       val grow = if (abs(hand.y) > 0.25f) -hand.y * seconds * 0.9f else 0f
-      val apart = holding.helper?.let(::at)?.let { other -> at(hand)?.distance(other) }
+      val apart = stretcher?.let(::at)?.let { other -> at(hand)?.distance(other) }
       resizing = grow != 0f || apart != null
-      move.drag(eye, ray.origin.v3(), ray.direction.v3(), grow, apart, seconds)
+      // (A pinch out of sight for a moment, or one that ends, leaves the panel where it is.)
+      if (!holding.slipping) move.drag(eye, ray.origin.v3(), ray.direction.v3(), grow, apart, seconds)
+    }
+    if (hand != null && shows) {
       for (other in input) {
-        // (A thumb that slides over a pinching finger isn't a swipe.)
-        if (other === hand || holding.owns(other) || other.select || other.grip || other.bare && locked) continue
+        // (With two hands stretching it, a thumb that slides over a pinching finger isn't a swipe.)
+        if (other === hand || other === stretcher || other.bare && locked) continue
         if (other.swiped and HandInput.FORWARD != 0) move.swipe(-1) else if (other.swiped and HandInput.BACK != 0) move.swipe(1)
       }
     }

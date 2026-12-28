@@ -60,6 +60,7 @@ import app.stormlight.scene.Stage
 import app.stormlight.stormamp.Music
 import app.stormlight.stormamp.StormAmpLink
 import app.stormlight.android.AppInstaller
+import app.stormlight.stepBack
 import app.stormlight.update.UpdateKind
 import app.stormlight.update.Updates
 import app.stormlight.ui.BrowsePanel
@@ -266,7 +267,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   private var shownInvite: app.stormlight.party.OpenRoom? = null
 
   /** Once per frame, after [Stage.update]. */
-  fun updateBoards(stage: Stage) {
+  fun updateBoards(stage: Stage, head: V3? = null, seconds: Float = 0f) {
     placement = stage.placement
     val playing = model.playing.value
     val song = music.state.value.now.takeIf { playing == null }
@@ -287,7 +288,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     if (idle && invite == null && playing?.playing == true && playing.error == null) controlsVisible = false
     if (idle && stage.songPlaying && !sheetOpen) controlsVisible = false
 
-    val eye = stage.eye
+    val eye = bars.eyes(head, stage.eye, music.menuOpen || controlsVisible, seconds)
     val (browse, controls, subtitles) = boards
     val musicShown = playing == null && music.onScreen
     // The screen's frame and curtains fit the song's picture while it shows (Stage.page).
@@ -299,20 +300,13 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     browse.board =
         if (music.menuOpen) {
           val cinema = model.cinema.value
-          val place = CinemaLayout.panels(cinema)
-          val at = CinemaLayout.turn(cinema, place.menu)
-          Board(Vector3f(eye).add(at.x, at.y, at.z), 1.95f * place.menuScale, 1.22f * place.menuScale, yaw = stage.facing)
+          panelBoard(eye, CinemaLayout.menuSpot(cinema), 1.95f, 1.22f, CinemaLayout.panels(cinema).menuScale)
         } else null
     // Below the screen and tilted up, like a tray, clear of the seat in front.
     controls.board =
         if (controlsVisible) {
           val cinema = model.cinema.value
-          val place = CinemaLayout.panels(cinema)
-          val at = CinemaLayout.turn(cinema, place.tray)
-          val (yawDegrees, pitchDegrees) = CinemaLayout.heading(cinema)
-          val pitch = toRadians(pitchDegrees)
-          val yaw = toRadians(yawDegrees)
-          Board(Vector3f(eye).add(at.x, at.y, at.z), 0.8f * place.trayScale, 0.495f * place.trayScale, TILT - pitch, yaw)
+          panelBoard(eye, CinemaLayout.traySpot(cinema), 0.8f, 0.495f, CinemaLayout.panels(cinema).trayScale)
         } else null
     // Each where the viewer has moved it to, by the bar under it.
     browse.board = bars.place(0, browse.board, eye)
@@ -323,6 +317,9 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       if (item.board != null) item.panel.upload(item.picture)
     }
   }
+
+  private fun panelBoard(eye: Vector3f, spot: CinemaLayout.PanelSpot, width: Float, height: Float, scale: Float) =
+      Board(Vector3f(eye).add(spot.offset.x, spot.offset.y, spot.offset.z), width * scale, height * scale, toRadians(spot.tilt), toRadians(spot.yaw))
 
   /** As wide as the picture and along its bottom edge, or ahead of the viewer in 180/360 video. */
   private fun subtitleBoard(stage: Stage): Board {
@@ -486,8 +483,8 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       if (controlsVisible) showControls(false)
     } else if (!music.menuOpen) onUi { music.openMenu() }
     else {
-      // A page back inside Files or StormAmp's part of the menu, or else in the menu itself; from its first page it closes.
-      onUi { if (!files.back() && !music.back()) { if (model.canGoBack) model.back() else music.closeMenu() } }
+      // Up one page, as the menu's own back buttons do; from its first page it closes.
+      onUi { if (!model.stepBack(files, music)) music.closeMenu() }
     }
   }
 
@@ -864,22 +861,22 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     lastActivity = now
     handBeamUntil = now + HAND_BEAM
     fun way(plus: Int, minus: Int) = (if (swiped and plus != 0) 1 else 0) - (if (swiped and minus != 0) 1 else 0)
-    // The main menu keeps the viewer where they are, as it does with the sticks.
-    if (music.menuOpen) {
-      val along = way(HandInput.FORWARD, HandInput.BACK)
-      if (along != 0) thumbs.swipe(along)
-      if (swiped and HandInput.TAP != 0) {
-        val hit = headset.input[i].ray?.let { panelsAt(it) }?.minByOrNull { it.second.distance }?.takeIf { it.first === boards[0] }?.second
-        if (hit != null) activeHand = i // (Something picked from the Items page goes to the hand that tapped.)
-        thumbs.tap(i, now / 1_000_000, hit?.let { ThumbMenu.Press(it.u, it.v) })
-      }
-      return
-    }
     // While one hand holds the screen's bar, the other's thumb resizes the screen, and does nothing else.
     // (The bars under the menu and the player bar: see PanelBars.)
     if (holdingHand != null) {
       val size = way(HandInput.BACK, HandInput.FORWARD)
       if (size != 0 && spread == null && holdingHand !== headset.input[i]) growScreen(size * PanelMove.SWIPE)
+      return
+    }
+    // The main menu keeps the viewer where they are, as it does with the sticks.
+    if (music.menuOpen) {
+      val along = way(HandInput.FORWARD, HandInput.BACK)
+      if (along != 0) thumbs.swipe(along, now / 1_000_000)
+      if (swiped and HandInput.TAP != 0) {
+        val hit = headset.input[i].ray?.let { panelsAt(it) }?.minByOrNull { it.second.distance }?.takeIf { it.first === boards[0] }?.second
+        if (hit != null) activeHand = i // (Something picked from the Items page goes to the hand that tapped.)
+        thumbs.tap(i, now / 1_000_000, hit?.let { ThumbMenu.Press(it.u, it.v) })
+      }
       return
     }
     val across = way(HandInput.RIGHT, HandInput.LEFT)
@@ -1063,7 +1060,10 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       nudge(headset, i, hand, now)
       if ((target != null || music.menuOpen) && abs(hand.y) > 0.25f && abs(hand.y) > abs(hand.x)) scroll -= hand.y * seconds * 14
     }
-    if (!music.menuOpen || model.handsLocked.value || bars.hand != null) thumbs.stop()
+    if (bars.hand != null || holdingHand != null) {
+      thumbs.resizing(now / 1_000_000)
+      scroll = 0f
+    } else if (!music.menuOpen || model.handsLocked.value) thumbs.stop()
     else {
       // (A panel's scroll counts down the page, in thirds of a notch.)
       scroll -= thumbs.scroll(seconds) * 3
@@ -1117,6 +1117,5 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
 
     private const val HOLD = 800_000_000L
     private const val HAND_BEAM = 8_000_000_000L
-    private const val TILT = 0.384f // 22 degrees
   }
 }

@@ -16,6 +16,7 @@ class ThumbMenu {
   private val waiting = arrayOfNulls<Press>(2)
   private val tappedAt = LongArray(2) { NEVER }
   private var left = 0f
+  private var quietUntil = NEVER
 
   /**
    * Every frame, for the left (0) and right (1) hand: whether it pinches or makes a fist. The headset may see a pinch as a
@@ -30,7 +31,7 @@ class ThumbMenu {
 
   /** The thumb tapped while the hand pointed at [at], or at nothing. Pressed a moment later: see [due]. */
   fun tap(hand: Int, now: Long, at: Press?) {
-    if (at == null || pinching[hand] || now - pinchedAt[hand] < AFTER_PINCH || now - tappedAt[hand] < AGAIN) return
+    if (at == null || now < quietUntil || pinching[hand] || now - pinchedAt[hand] < AFTER_PINCH || now - tappedAt[hand] < AGAIN) return
     tappedAt[hand] = now
     waiting[hand] = at
   }
@@ -47,7 +48,8 @@ class ThumbMenu {
   }
 
   /** The thumb swiped: [way] is 1 for up the page, -1 for down it. */
-  fun swipe(way: Int) {
+  fun swipe(way: Int, now: Long) {
+    if (now < quietUntil) return
     // The other way stops what is still to come first.
     if (left * way < 0) left = 0f
     left = (left + way * SWIPE).coerceIn(-MOST, MOST)
@@ -61,6 +63,15 @@ class ThumbMenu {
     return part
   }
 
+  /**
+   * A hand holds a panel or the screen by its bar, and the other's thumb resizes that: nothing scrolls, nor for a moment
+   * after, as the last swipe can end later than the hold.
+   */
+  fun resizing(now: Long) {
+    quietUntil = now + AFTER_RESIZE
+    stop()
+  }
+
   /** The menu closed, or the hands do something else. */
   fun stop() {
     left = 0f
@@ -72,6 +83,7 @@ class ThumbMenu {
     const val SURE = 150L
     const val AFTER_PINCH = 400L
     const val AGAIN = 250L
+    const val AFTER_RESIZE = 800L
     /** One swipe: about half of what a page shows. */
     const val SWIPE = 5f
     const val MOST = 15f

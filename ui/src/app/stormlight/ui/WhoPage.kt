@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
@@ -52,10 +51,12 @@ internal fun WhoPage(route: Route.Who, model: AppModel, onFiles: (() -> Unit)?) 
   if (asking != null) PinPage(asking, route, model) else PeoplePage(route, model, onFiles)
 }
 
-/** In the middle where it fits, and scrolling where it doesn't. */
+/** In the middle where it fits, and scrolling where it doesn't. [leave]: there is a page to go back to. */
 @Composable
-private fun Middle(content: @Composable () -> Unit) =
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Middle(title: String, model: AppModel, leave: Boolean, content: @Composable () -> Unit) =
+    Column(Modifier.fillMaxSize()) {
+      if (leave) BackHeader(title, model::leaveWho)
+      BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
       Column(
           Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(24.dp),
           verticalArrangement = Arrangement.Center,
@@ -63,14 +64,17 @@ private fun Middle(content: @Composable () -> Unit) =
       ) {
         content()
       }
+      }
     }
 
 @Composable
-private fun PeoplePage(route: Route.Who, model: AppModel, onFiles: (() -> Unit)?) = Middle {
+private fun PeoplePage(route: Route.Who, model: AppModel, onFiles: (() -> Unit)?) = Middle("Who's watching?", model, route.canLeave) {
   val home by model.home.collectAsState()
   val narrow = LocalNarrow.current
-  Label("Who's watching?", size = if (LocalCompact.current) 26 else 34, weight = FontWeight.SemiBold)
-  Spacer(Modifier.height(16.dp))
+  if (!route.canLeave) {
+    Label("Who's watching?", size = if (LocalCompact.current) 26 else 34, weight = FontWeight.SemiBold)
+    Spacer(Modifier.height(16.dp))
+  }
   route.error?.let {
     Label(it, Modifier.widthIn(max = 620.dp), color = Palette.Alert, lines = 3)
     Spacer(Modifier.height(16.dp))
@@ -91,7 +95,6 @@ private fun PeoplePage(route: Route.Who, model: AppModel, onFiles: (() -> Unit)?
   }
   Spacer(Modifier.height(12.dp))
   val ways: @Composable () -> Unit = {
-    if (route.canLeave) Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { model.leaveWho() }
     if (!route.busy && (route.error != null || route.people.isEmpty())) Pill("Try again") { model.whoIsWatching() }
     if (!route.canLeave) {
       if (onFiles != null) Pill("Play my own files, without Plex") { onFiles() }
@@ -167,15 +170,13 @@ private fun Face(user: HomeUser, size: Dp, now: Boolean = false) {
 }
 
 @Composable
-private fun PinPage(user: HomeUser, route: Route.Who, model: AppModel) = Middle {
+private fun PinPage(user: HomeUser, route: Route.Who, model: AppModel) = Middle("PIN for ${user.name}", model, leave = true) {
   val who: @Composable () -> Unit = {
     Column(Modifier.width(300.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       if (!LocalNarrow.current) {
         Face(user, 80.dp)
         Spacer(Modifier.height(12.dp))
       }
-      Label("PIN for ${user.name}", size = 26, weight = FontWeight.SemiBold)
-      Spacer(Modifier.height(18.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         repeat(AppModel.PIN_LENGTH) { at ->
           Box(
@@ -191,7 +192,6 @@ private fun PinPage(user: HomeUser, route: Route.Who, model: AppModel) = Middle 
         if (route.busy) CircularProgressIndicator(Modifier.size(32.dp))
         else if (error != null) Label(error, color = Palette.Alert, lines = 3)
       }
-      Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { model.leaveWho() }
     }
   }
   val keys: @Composable () -> Unit = {

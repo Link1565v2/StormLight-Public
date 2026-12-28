@@ -147,6 +147,11 @@ class XrActivity : ComponentActivity() {
   }
 
   private fun frame(vr: XrHeadset, stage: Stage, seconds: Float) {
+    vr.lying = app.model.recline.settled
+    if (app.model.recline.due(System.nanoTime() / 1_000_000)) {
+      vr.lying = app.model.recline.settled
+      vr.recentre()
+    }
     var rays = emptyList<Pair<Ray, Float>>()
     vr.frame(
         eye = { stage.eye },
@@ -163,7 +168,7 @@ class XrActivity : ComponentActivity() {
             vr.facing = stage.facing
             vr.facingFor = place
           }
-          app.updateBoards(stage)
+          app.updateBoards(stage, vr.viewerHead?.at, seconds)
           rays = app.controllers(vr, seconds)
           stage.controllers = vr.input.map { hand -> hand.ray.takeIf { !hand.bare } }
           for (hand in 0..1) vr.newModel(hand)?.let(stage.controllerModels[hand]::use)

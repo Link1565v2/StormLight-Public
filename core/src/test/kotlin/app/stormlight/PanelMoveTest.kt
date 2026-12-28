@@ -141,8 +141,11 @@ class PanelMoveTest {
     assertEquals(1f, move.menu().size, 0f)
     assertEquals(1f, mover().menu().size, 0f)
     // As an earlier version kept it, without a size.
+    saved["menu_place"] = "10.0,5.0,0.8"
+    assertEquals(offset.length() * 0.8f, (mover().menu().centre - eye).length(), 0.001f)
+    // One that was pushed away, which nothing can undo by hand now, comes back.
     saved["menu_place"] = "10.0,5.0,1.5"
-    assertEquals(offset.length() * 1.5f, (mover().menu().centre - eye).length(), 0.001f)
+    assertEquals(offset.length(), (mover().menu().centre - eye).length(), 0.001f)
     assertEquals(1f, mover().menu().size, 0f)
   }
 
@@ -212,6 +215,41 @@ class PanelMoveTest {
     assertFalse(hands.owns("left"))
     // Locked hands do neither.
     frame(true, true, onBar = "left", allowed = false)
+    assertNull(hands.holder)
+  }
+
+  @Test
+  fun `a bare hand's pinch that is lost for a moment still holds`() {
+    val hands = BarHands<String>()
+    var released = 0
+    fun frame(now: Long, left: Boolean, right: Boolean, bare: Boolean = true) {
+      hands.nextFrame()
+      hands.follow("left", left, true, { true }, { released++ }, bare, now)
+      hands.follow("right", right, true, { false }, { released++ }, bare, now)
+    }
+    frame(0, true, false)
+    frame(100, false, false)
+    assertEquals("left", hands.holder)
+    assertTrue(hands.slipping)
+    frame(300, true, false)
+    assertFalse(hands.slipping)
+    // Out of sight altogether is the same.
+    hands.keep(listOf("right"), { released++ }, 1000)
+    hands.keep(listOf("right"), { released++ }, 1200)
+    assertEquals("left", hands.holder)
+    frame(1300, true, false)
+    // A thumb that slides is a short pinch, which stretches nothing.
+    frame(1400, true, true)
+    assertNull(hands.stretcher(1400))
+    assertEquals("right", hands.stretcher(1700))
+    assertEquals(0, released)
+    frame(2000, false, false)
+    frame(2400, false, false)
+    assertNull(hands.holder)
+    assertEquals(1, released)
+    // A controller's trigger is never lost: it lets go at once.
+    frame(3000, true, false, bare = false)
+    frame(3010, false, false, bare = false)
     assertNull(hands.holder)
   }
 }

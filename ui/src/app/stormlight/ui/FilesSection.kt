@@ -104,13 +104,13 @@ import kotlinx.coroutines.delay
 
 /** The viewer's own files: where they are, folders of them, and the servers they are on. */
 @Composable
-internal fun FilesSection(files: Files, model: AppModel, inRoom: Boolean) {
+internal fun FilesSection(files: Files, model: AppModel, onBack: () -> Unit, inRoom: Boolean) {
   val state by files.state.collectAsState()
   val form = state.form
   when (val page = state.page) {
     is FilesPage.Folder -> FolderPage(page, state, files, model)
     is FilesPage.Form -> if (form != null) FormPage(form, files)
-    is FilesPage.Start -> StartPage(state, files, model, inRoom)
+    is FilesPage.Start -> StartPage(state, files, model, inRoom, onBack)
   }
 }
 
@@ -135,15 +135,10 @@ private val Wide = Modifier.widthIn(max = 720.dp)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StartPage(state: FilesState, files: Files, model: AppModel, inRoom: Boolean) {
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(edge(), 24.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Label("Files", Modifier.weight(1f), size = 30, weight = FontWeight.Bold)
-      Incognito(model)
-    }
+private fun StartPage(state: FilesState, files: Files, model: AppModel, inRoom: Boolean, onBack: () -> Unit) {
+  val narrow = LocalNarrow.current
+  BackPage("Files", onBack, edge = edge(), beside = { if (!narrow) Incognito(model) }) {
+    if (narrow) Incognito(model)
     if (inRoom) {
       Label(
           "You're in a room. These files play only for you: the others see that nothing is on, and aren't told what it is.",
@@ -280,7 +275,9 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files, 
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 48.dp) { files.back() }
+      // (a phone held upright has no room for the word as well)
+      if (narrow) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 48.dp) { files.back() }
+      else BackButton { files.back() }
       Pill("Home", icon = Icons.Default.Home) { files.home() }
       if (narrow) Label(place, Modifier.weight(1f).align(Alignment.CenterVertically), size = 14, color = Palette.Muted)
       else AddressBar(crumbs, files, Modifier.weight(1f))
@@ -549,17 +546,8 @@ private fun size(bytes: Long) =
 @Composable
 private fun FormPage(form: ServerForm, files: Files) {
   val server = form.server
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (LocalNarrow.current) 16.dp else 24.dp, 14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 48.dp) { files.back() }
-      Column {
-        Label(if (form.fresh) "Add: ${server.kind.label}" else server.title, size = 24, weight = FontWeight.SemiBold, lines = 2)
-        Label(server.kind.about, size = 14, color = Palette.Muted)
-      }
-    }
+  BackPage(if (form.fresh) "Add: ${server.kind.label}" else server.title, { files.back() }, edge = edge()) {
+    Label(server.kind.about, size = 14, color = Palette.Muted)
     form.fields.forEach { field -> FormField(field, form, files) }
     val open = if (server.kind == ServerKind.Dav) !server.address.trim().startsWith("https://", ignoreCase = true) else server.kind == ServerKind.Ftp
     if (open && server.user.isNotBlank()) {

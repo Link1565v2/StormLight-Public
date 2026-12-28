@@ -44,7 +44,7 @@ class PreviewActivity : ComponentActivity() {
       QuestUi(model) {
         val playing by model.playing.collectAsState()
         val cues by player.cues.collectAsState()
-        BackHandler { model.back() }
+        BackHandler { if (!model.pages.back()) model.back() }
         Box(Modifier.fillMaxSize()) {
           if (playing == null) BrowsePanel(model)
           else {

@@ -30,18 +30,12 @@ import app.stormlight.stormamp.StormAmpState.Step
  * disconnect), finding others, and asking once before signing in to each.
  */
 @Composable
-internal fun StormAmpPage(link: StormAmpLink, music: Music? = null, onDone: () -> Unit = {}) {
+internal fun StormAmpPage(link: StormAmpLink, music: Music? = null, onBack: () -> Unit, onDone: () -> Unit = {}) {
   val state by link.state.collectAsState()
   LaunchedEffect(Unit) { link.refresh() }
   val wide = Modifier.widthIn(max = 680.dp)
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-      Label("StormAmp", size = 30, weight = FontWeight.Bold)
-      if (music != null) Pill("Back to Music", selected = true, onClick = onDone)
-    }
+  // (over the music, once there is some, to choose where it comes from)
+  BackPage(if (music != null) "StormAmp connection" else "StormAmp", onBack, spacing = 14.dp) {
     if (state.connections.isEmpty() && state.step == Step.Idle) {
       Label("Your music, music videos and audiobooks from StormAmp, here in StormLight.", wide, color = Palette.Muted, lines = 2)
     }

@@ -111,7 +111,8 @@ class PanelSizes {
 /**
  * Which hand holds the bar under a panel, and which other one has joined it: two hands make the panel bigger or smaller
  * between them. A press that has begun this way is for the panel alone until it is let go, whatever the rest of the
- * app would do with it. [H] is what a version calls a hand.
+ * app would do with it. A headset loses sight of a bare hand's pinch now and then, above all with the other hand in
+ * front of it, so one that seems to let go still holds for a moment. [H] is what a version calls a hand.
  */
 class BarHands<H : Any> {
   var holder: H? = null
@@ -126,6 +127,18 @@ class BarHands<H : Any> {
   private val spent = HashSet<H>()
   private var frame = 0L
   private var heldSince = 0L
+  private var bareHolder = false
+  /** When the holding hand's pinch was lost, or null while it is seen. */
+  private var slippedAt: Long? = null
+  private var helperBare = false
+  private var helpsSince = 0L
+
+  /** Whether the holding hand may have let go: the panel waits where it is. */
+  val slipping
+    get() = slippedAt != null
+
+  /** The other hand once it really stretches the panel: a thumb that slides over its finger looks like a short pinch. */
+  fun stretcher(now: Long): H? = helper?.takeIf { !helperBare || now - helpsSince >= SURE }
 
   fun nextFrame() {
     frame++
@@ -134,10 +147,20 @@ class BarHands<H : Any> {
   /**
    * Follows a [hand], [pressing] a trigger, pinch or grip or not. One that begins on a bar holds it: [take] says whether it
    * did. The other then joins by pressing anywhere, but not with a press from before. [allowed]: not for locked hands.
-   * Returns whether the press is the panel's.
+   * [bare]: not a controller. [now] is in milliseconds. Returns whether the press is the panel's.
    */
-  fun follow(hand: H, pressing: Boolean, allowed: Boolean, take: () -> Boolean, release: () -> Unit): Boolean {
+  fun follow(
+      hand: H,
+      pressing: Boolean,
+      allowed: Boolean,
+      take: () -> Boolean,
+      release: () -> Unit,
+      bare: Boolean = false,
+      now: Long = 0,
+  ): Boolean {
+    if (hand == holder && pressing) slippedAt = null
     if (!pressing) {
+      if (hand == holder && allowed && slips(now)) return true
       closed.remove(hand)
       spent.remove(hand)
       if (hand == helper) helper = null
@@ -150,13 +173,26 @@ class BarHands<H : Any> {
       if (began && allowed && take()) {
         holder = hand
         heldSince = frame
+        bareHolder = bare
+        slippedAt = null
       }
-    } else if (hand != holder && helper == null && allowed && closed.getValue(hand) >= heldSince) helper = hand
+    } else if (hand != holder && helper == null && allowed && closed.getValue(hand) >= heldSince) {
+      helper = hand
+      helperBare = bare
+      helpsSince = now
+    }
     return owns(hand)
   }
 
   /** Hands that aren't in [seen] have let go. */
-  fun keep(seen: Collection<H>, release: () -> Unit) {
+  fun keep(seen: Collection<H>, release: () -> Unit, now: Long = 0) {
+    val hidden = holder?.takeIf { it !in seen }
+    if (hidden != null && slips(now)) {
+      closed.keys.retainAll(seen + hidden)
+      spent.retainAll(seen)
+      if (helper !in seen) helper = null
+      return
+    }
     closed.keys.retainAll(seen)
     spent.retainAll(seen)
     if (helper !in seen) helper = null
@@ -165,8 +201,21 @@ class BarHands<H : Any> {
 
   fun owns(hand: H) = hand == holder || hand == helper || hand in spent
 
+  /** Whether the holding hand, not seen to pinch now, has been so for too short to count. */
+  private fun slips(now: Long): Boolean {
+    if (!bareHolder) return false
+    val since = slippedAt ?: now.also { slippedAt = it }
+    return now - since < SLIP
+  }
+
+  private companion object {
+    const val SLIP = 350L
+    const val SURE = 250L
+  }
+
   private fun letGo(release: () -> Unit) {
     holder = null
+    slippedAt = null
     helper?.let { spent += it }
     helper = null
     release()

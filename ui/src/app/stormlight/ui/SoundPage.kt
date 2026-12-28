@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -20,14 +17,10 @@ import app.stormlight.SoundState
 
 /** Picks the speaker (for films and voices) and the microphone (for talking in a room). */
 @Composable
-internal fun SoundPage(sound: SoundDevices) {
+internal fun SoundPage(sound: SoundDevices, onBack: () -> Unit) {
   val state by sound.state.collectAsState()
   LaunchedEffect(Unit) { sound.refresh() }
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    Label("Sound", size = 30, weight = FontWeight.Bold)
+  BackPage("Sound", onBack, spacing = 14.dp) {
     Devices("Speaker or headphones", "Films and other people's voices", state.speakers, state.speaker, state.speakerNow, state) {
       sound.setSpeaker(it)
     }

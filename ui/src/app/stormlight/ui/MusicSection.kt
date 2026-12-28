@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -87,7 +86,7 @@ import app.stormlight.stormamp.Visualiser
  * that is playing along the bottom. [onConnection] opens the page of StormAmps signed in to.
  */
 @Composable
-internal fun MusicSection(music: Music, onFull: (() -> Unit)? = null, onConnection: () -> Unit) {
+internal fun MusicSection(music: Music, onBack: () -> Unit, onFull: (() -> Unit)? = null, onConnection: () -> Unit) {
   val state by music.state.collectAsState()
   LaunchedEffect(Unit) { music.open() }
   val api = music.site
@@ -98,7 +97,7 @@ internal fun MusicSection(music: Music, onFull: (() -> Unit)? = null, onConnecti
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       // (the visualiser menu has its own Back, beside its name)
-      if (state.canGoBack && !state.vizMenuOpen) Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { music.back() }
+      if (!state.vizMenuOpen) BackButton { if (!music.back()) onBack() }
       Tab("For You", state.page == MusicPage.Home) { music.tab(MusicPage.Home) }
       Tab("Artists", state.page == MusicPage.Artists) { music.tab(MusicPage.Artists) }
       Tab("Videos", state.page == MusicPage.Videos) { music.tab(MusicPage.Videos) }
@@ -527,7 +526,7 @@ internal fun VizMenuPage(state: MusicState, music: Music, onFull: (() -> Unit)?,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      if (!first) Pill("Back", icon = Icons.AutoMirrored.Filled.ArrowBack) { music.vizMenuBack() }
+      BackButton { music.vizMenuBack() }
       Label(if (first) "Visualiser" else menu?.title.orEmpty(), Modifier.weight(1f), size = 22, weight = FontWeight.SemiBold)
       Pill("Close") { music.vizMenuClose() }
     }

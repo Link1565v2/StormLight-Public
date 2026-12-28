@@ -47,12 +47,8 @@ internal fun ItemsAsked(asks: kotlinx.coroutines.flow.Flow<Unit>, onAsk: () -> U
 
 /** The Items picker as a page of the main menu. [mouse]: it is thrown with a mouse. [onPicked] closes the menu, to throw it. */
 @Composable
-internal fun ItemsPage(model: AppModel, mouse: Boolean, onPicked: () -> Unit) =
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Label("Items", size = 30, weight = FontWeight.Bold)
+internal fun ItemsPage(model: AppModel, mouse: Boolean, onBack: () -> Unit, onPicked: () -> Unit) =
+    BackPage("Items", onBack, spacing = 14.dp) {
       val flat by remember(model) { model.playing.map { it.isFlat }.distinctUntilChanged() }.collectAsState(model.playing.value.isFlat)
       if (flat) ItemPicker(model, mouse, tile = 152.dp, about = true, onPicked)
       else Label("Not during a 180 or 360 degree film: the picture is all round you, so there is nothing to throw at.", color = Palette.Muted, lines = 3)

@@ -1,6 +1,7 @@
 package app.stormlight.cinema
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.exp
@@ -42,7 +43,7 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
       if (saved?.size != 3 && saved?.size != 4) continue
       shift.yaw = saved[0]
       shift.pitch = saved[1].coerceIn(-180f, 180f)
-      shift.away = saved[2].coerceIn(NEAREST, FURTHEST)
+      shift.away = saved[2].coerceIn(NEAREST, 1f) // (Nothing could bring back one pushed further.)
       saved.getOrNull(3)?.let(shift.size::restore)
     }
   }
@@ -69,7 +70,8 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
     shift.size.limits = PanelSize.worn(width, at.length() * shift.away)
     val size = shift.size.shown
     if (shift.yaw == 0f && shift.pitch == 0f && shift.away == 1f && size == 1f) return PanelPose(eye + offset, yaw, tilt)
-    val up = (shift.usual + shift.pitch).coerceIn(-STEEPEST, STEEPEST) - shift.usual
+    val steepest = steepest(shift)
+    val up = (shift.usual + shift.pitch).coerceIn(-steepest, steepest) - shift.usual
     val centre = eye + CinemaLayout.turn(at * shift.away, yaw + shift.yaw, up)
     val rise = CinemaLayout.turn(V3(0f, (size - 1) * below(width, height), 0f), yaw + shift.yaw, up - tilt)
     return PanelPose(centre + rise, yaw + shift.yaw, tilt - up, size)
@@ -106,13 +108,19 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
     val (yaw, pitch) = aim(eye, origin, direction)
     // Straight up or down there is no left or right.
     if (stretch == null && pitch in -85f..85f) shift.goalYaw += wrapped(yaw - lastYaw)
-    if (stretch == null) shift.goalPitch = (shift.goalPitch + pitch - lastPitch).coerceIn(-STEEPEST - shift.usual, STEEPEST - shift.usual)
+    if (stretch == null) {
+      val steepest = steepest(shift)
+      shift.goalPitch = (shift.goalPitch + pitch - lastPitch).coerceIn(-steepest - shift.usual, steepest - shift.usual)
+    }
     lastYaw = yaw
     lastPitch = pitch
     val ease = 1 - exp(-seconds * 25)
     shift.yaw += (shift.goalYaw - shift.yaw) * ease
     shift.pitch += (shift.goalPitch - shift.pitch) * ease
   }
+
+  /** Over someone who lies down, its usual place can be higher than anyone would drag it. */
+  private fun steepest(shift: Shift) = maxOf(STEEPEST, abs(shift.usual))
 
   /** The held panel gets a step bigger (1) or smaller (-1): the thumb of the other hand swiped. */
   fun swipe(way: Int) {
@@ -181,7 +189,6 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
     private const val DEGREES = PI.toFloat() / 180
     private const val STEEPEST = 75f
     private const val NEAREST = 0.4f
-    private const val FURTHEST = 3f
     /** Hands any closer together than this count as this close, in metres. */
     private const val CLOSEST = 0.03f
 

@@ -299,6 +299,51 @@ class HomeTest {
   }
 
   @Test
+  fun `going back from the choice of user or server returns to Settings`() {
+    run(linked()) { model, _ ->
+      model.start()
+      model.become(kit)
+      val pages = model.pages
+      fun open() = pages.state.value.open
+      suspend fun servers() = model.until { (it.route as? Route.PickServer)?.busy == false }.route as Route.PickServer
+      pages.choose(SidePage.Settings)
+      model.whoIsWatching()
+      assertEquals(emptyList<SidePage>(), open())
+      assertTrue(model.page().canLeave)
+      // From a PIN to the people, and only then to Settings.
+      model.pick(sam)
+      model.back()
+      assertNull(model.page().asking)
+      assertEquals(emptyList<SidePage>(), open())
+      model.back()
+      assertEquals(Route.Home, model.browse.value.route)
+      assertEquals(listOf(SidePage.Settings), open())
+
+      // The server that was open stays open.
+      val server = model.server
+      model.pickServer()
+      assertTrue(servers().canLeave)
+      // Switch user is on that page too, and goes back to it.
+      model.whoIsWatching()
+      model.page()
+      model.back()
+      assertTrue(servers().canLeave)
+      assertTrue(model.canGoBack)
+      model.back()
+      assertEquals(Route.Home, model.browse.value.route)
+      assertEquals(listOf(SidePage.Settings), open())
+      assertTrue(server != null && server === model.server)
+
+      // Someone chosen goes on to Home, not back.
+      model.whoIsWatching()
+      model.pick(sam)
+      model.typePin("1234")
+      model.homeOf(sam)
+      assertEquals(MenuPages.State(), pages.state.value)
+    }
+  }
+
+  @Test
   fun `no connection and an ended sign-in are said`() {
     val store = linked()
     run(store) { model, _ ->

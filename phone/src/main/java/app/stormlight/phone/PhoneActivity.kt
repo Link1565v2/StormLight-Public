@@ -56,6 +56,7 @@ import app.stormlight.party.RoomMode
 import app.stormlight.party.Together
 import app.stormlight.plex.PlexAccount
 import app.stormlight.android.AppInstaller
+import app.stormlight.stepBack
 import app.stormlight.update.UpdateKind
 import app.stormlight.update.UpdateSource
 import app.stormlight.update.Updates
@@ -141,11 +142,10 @@ class PhoneActivity : ComponentActivity() {
       QuestUi(model) {
         val playing by model.playing.collectAsState()
         val browse by model.browse.collectAsState()
-        val own by files.state.collectAsState()
-        val inFiles = own.shown && own.page != app.stormlight.files.FilesPage.Start
+        val pages by model.pages.state.collectAsState()
         val film = playing
-        BackHandler(enabled = film != null || inFiles || (browse.route != null && model.canGoBack)) {
-          if (film != null) model.closePlayer() else if (!files.back()) model.back()
+        BackHandler(enabled = film != null || pages.page != null || (browse.route != null && model.canGoBack)) {
+          if (film != null) model.closePlayer() else model.stepBack(files)
         }
         FilmWindow(film != null)
         Box(Modifier.fillMaxSize().background(Color.Black)) {

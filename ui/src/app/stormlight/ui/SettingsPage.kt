@@ -1,18 +1,16 @@
 package app.stormlight.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Dns
@@ -22,6 +20,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Palette
@@ -47,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.stormlight.AppModel
 import app.stormlight.BrowseState
+import app.stormlight.SidePage
 import app.stormlight.update.Updates
 
 /** Settings that depend on the PC's system: [switches], how the Steam row is put, and [discord], which only a PC can have. */
@@ -83,13 +83,11 @@ internal fun SettingsPage(
     signedOut: Boolean,
     files: Boolean,
     updates: Updates?,
+    scroll: ScrollState,
+    onBack: () -> Unit,
     onOpen: (SidePage) -> Unit,
 ) {
-  Column(
-      Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 28.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Label("Settings", Modifier.padding(bottom = 8.dp), size = 30, weight = FontWeight.Bold)
+  BackPage("Settings", onBack, scroll = scroll) {
     val home by model.home.collectAsState()
     // At the top, where it's seen: only a Plex Home with more than one person has it.
     if (home.shared && !signedOut) {
@@ -146,6 +144,10 @@ internal fun SettingsPage(
       SettingRow("Head height", "Sit higher or lower, or measure your height again", Icons.Default.Height, state = headHeight(raise)) {
         onOpen(SidePage.HeadHeight)
       }
+      val lying by model.recline.lying.collectAsState()
+      val seconds by model.recline.seconds.collectAsState()
+      SettingRow("Lying down", "Lie back and look where you want the screen: it goes there after 3 seconds", Icons.Default.Hotel,
+          state = lyingDown(lying, seconds)) { model.recline.set(!lying) }
     }
     // Only where there is something to hide: the rep counter, in a headset with bare hands.
     val counts by model.reps.offered.collectAsState()
@@ -187,7 +189,7 @@ internal fun SettingsPage(
       }
     }
     if (updates != null) UpdateSettings(updates)
-    if (signedOut) return@Column
+    if (signedOut) return@BackPage
     Label("Plex", Modifier.padding(start = 4.dp, top = 16.dp), size = 14, color = Palette.Muted)
     if (home.shared) {
       Column(

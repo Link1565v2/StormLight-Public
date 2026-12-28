@@ -46,6 +46,7 @@ import app.stormlight.party.HandState
 import app.stormlight.party.Head
 import app.stormlight.party.RoomMode
 import app.stormlight.party.Together
+import app.stormlight.stepBack
 import app.stormlight.ui.ControlsPanel
 import app.stormlight.stormamp.Music
 import app.stormlight.stormamp.StormAmpLink
@@ -646,7 +647,7 @@ class App(private val options: Options, quit: () -> Unit) {
   private var shownInvite: app.stormlight.party.OpenRoom? = null
 
   /** Once per frame, after [Stage.update]. */
-  fun updateBoards(stage: Stage) {
+  fun updateBoards(stage: Stage, head: V3? = null, seconds: Float = 0f) {
     placement = stage.placement
     val playing = model.playing.value
     val tune = music.state.value.now.takeIf { playing == null }
@@ -667,16 +668,14 @@ class App(private val options: Options, quit: () -> Unit) {
     if (idle && invite == null && playing?.playing == true && playing.error == null) controlsVisible = false
     if (idle && stage.songPlaying && !sheetOpen) controlsVisible = false
 
-    val eye = stage.eye
+    val eye = if (flat) stage.eye else bars.eyes(head, stage.eye, music.menuOpen || controlsVisible, seconds)
     val (browse, controls, subtitles) = boards
     // The menu gives way to the player bar while a film or a song is on, unless it is asked for over them.
     val justSong = plainSong && songShown && barFor != 0
     browse.board =
         if (music.menuOpen) {
           val cinema = model.cinema.value
-          val place = CinemaLayout.panels(cinema)
-          val at = CinemaLayout.turn(cinema, place.menu)
-          Board(Vector3f(eye).add(at.x, at.y, at.z), 1.95f * place.menuScale, 1.22f * place.menuScale, yaw = stage.facing)
+          panelBoard(eye, if (flat) CinemaLayout.menuInWindow(cinema) else CinemaLayout.menuSpot(cinema), 1.95f, 1.22f, CinemaLayout.panels(cinema).menuScale)
         } else null
     // Below the screen and tilted up, like a tray, clear of the seat in front.
     controls.board =
@@ -684,12 +683,7 @@ class App(private val options: Options, quit: () -> Unit) {
         else if (controlsVisible && windowBar != null) windowBar
         else if (controlsVisible) {
           val cinema = model.cinema.value
-          val place = CinemaLayout.panels(cinema)
-          val at = CinemaLayout.turn(cinema, place.tray)
-          val (yawDegrees, pitchDegrees) = CinemaLayout.heading(cinema)
-          val pitch = toRadians(pitchDegrees)
-          val yaw = toRadians(yawDegrees)
-          Board(Vector3f(eye).add(at.x, at.y, at.z), 0.8f * place.trayScale, 0.495f * place.trayScale, TILT - pitch, yaw)
+          panelBoard(eye, CinemaLayout.traySpot(cinema), 0.8f, 0.495f, CinemaLayout.panels(cinema).trayScale)
         } else null
     // Each where the viewer has moved it to. In a window they are on top of everything, or a seat would hide a low one's bar.
     for (item in listOf(browse, controls, tip)) item.overRoom = flat
@@ -729,6 +723,9 @@ class App(private val options: Options, quit: () -> Unit) {
     tip.panel.visible = tip.board != null
     if (tip.board != null) tip.panel.upload(tip.picture)
   }
+
+  private fun panelBoard(eye: Vector3f, spot: CinemaLayout.PanelSpot, width: Float, height: Float, scale: Float) =
+      Board(Vector3f(eye).add(spot.offset.x, spot.offset.y, spot.offset.z), width * scale, height * scale, toRadians(spot.tilt), toRadians(spot.yaw))
 
   private fun subtitleBoard(stage: Stage): Board {
     val eye = stage.eye
@@ -993,8 +990,8 @@ class App(private val options: Options, quit: () -> Unit) {
       if (controlsVisible) showControls(false)
     } else if (!music.menuOpen) onUi { music.openMenu() }
     else {
-      // A page back inside Files or StormAmp's part of the menu, or else in the menu itself; from its first page it closes.
-      onUi { if (!files.back() && !music.back()) { if (model.canGoBack) model.back() else music.closeMenu() } }
+      // Up one page, as the menu's own back buttons do; from its first page it closes.
+      onUi { if (!model.stepBack(files, music)) music.closeMenu() }
     }
   }
 
@@ -1337,7 +1334,6 @@ class App(private val options: Options, quit: () -> Unit) {
   companion object {
 
     private const val HOLD = 800_000_000L
-    private const val TILT = 0.384f // 22 degrees
     private const val MOUSE = 0
     private const val HOLD_AWAY = 0.45f
     private const val SPOT_SIZE = 0.16f
