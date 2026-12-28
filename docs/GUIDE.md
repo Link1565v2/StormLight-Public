@@ -368,7 +368,13 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
   They are made one at a time, never while a film plays, and are kept only until you close StormLight. For files on a network, that
   means reading part of each video and all of each photo you scroll to; **List** doesn't. A file whose picture can't be made keeps its icon, such as
   WMV on a headset or phone.
-- Folders come first, and names sort as people count (Episode 2 before Episode 10). You can also sort by newest.
+- **All**, **Videos** and **Photos** over a folder choose which files show. Every folder stays, whatever is in it, so you can still
+  look through them: StormLight doesn't search them first, which would be slow on a network. A folder with nothing of the chosen kind says so.
+- **Sort by** has **Name**, **Date** (last changed), **Type** (the file's ending) and **Size**. Press the lit one again to turn the order
+  round. Folders come first, and names sort as people count (Episode 2 before Episode 10). Files whose server doesn't give a date or
+  size come last. StormLight remembers what you chose here, also after a restart.
+- **Next**, **Previous** and slideshows follow the order and category that showed when you opened the file. A video's next is a video,
+  and a photo's a photo.
 - A subtitle file beside the video with the same name (`Film.srt`, `Film.en.srt`) is loaded with it. Audio tracks and
   subtitles inside the file can be chosen too.
 - 3D, 180° and 360° videos are recognised by [the same names](#3d-and-vr-file-names) as Plex films.

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
@@ -43,6 +47,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
@@ -79,6 +84,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.stormlight.AppModel
@@ -86,6 +92,7 @@ import app.stormlight.files.Access
 import app.stormlight.files.Crumb
 import app.stormlight.files.Crumbs
 import app.stormlight.files.Entry
+import app.stormlight.files.FileKind
 import app.stormlight.files.FileNames
 import app.stormlight.files.FileRow
 import app.stormlight.files.FileServer
@@ -286,25 +293,33 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files, 
     }
     if (narrow) {
       AddressBar(crumbs, files, Modifier.fillMaxWidth().padding(8.dp, 0.dp, 8.dp, 8.dp))
-      Row(
-          Modifier.horizontalScroll(rememberScrollState()).padding(8.dp, 0.dp, 8.dp, 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
+      Choices(8.dp) { Kinds(state, files) }
+      Choices(8.dp) { Sorts(state, files) }
+      Choices(8.dp) {
         Incognito(model)
         Views(state, files)
+      }
+    } else if (LocalCompact.current) {
+      // A phone on its side has the width, but no height to spare for a second row.
+      Choices(20.dp) {
+        Kinds(state, files)
+        Divider()
         Sorts(state, files)
+        Divider()
+        Views(state, files)
+        Label(place, Modifier.widthIn(max = 260.dp), size = 14, color = Palette.Muted)
       }
     } else {
       Row(
-          Modifier.fillMaxWidth().padding(32.dp, 0.dp, 28.dp, 8.dp),
+          Modifier.fillMaxWidth().padding(28.dp, 0.dp, 28.dp, 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Label(place, Modifier.weight(1f), size = 14, color = Palette.Muted)
+        Kinds(state, files)
+        Label(place, Modifier.weight(1f).padding(horizontal = 12.dp), size = 14, color = Palette.Muted)
         Views(state, files)
-        Sorts(state, files)
       }
+      Choices(28.dp) { Sorts(state, files) }
     }
     val error = state.error
     if (error != null) {
@@ -318,8 +333,8 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files, 
     }
     when {
       state.rows.isNotEmpty() ->
-          // A new list for each folder, so one opened after a long one starts at its top.
-          key(page) {
+          // A new list for each folder and order, so one opened or sorted after a long one starts at its top.
+          key(page, state.rowsOrder) {
             val space = PaddingValues(if (narrow) 8.dp else 24.dp, 4.dp, if (narrow) 8.dp else 24.dp, 24.dp)
             if (state.view != FileView.List) {
               val large = state.view == FileView.Large
@@ -331,16 +346,19 @@ private fun FolderPage(page: FilesPage.Folder, state: FilesState, files: Files, 
                   verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 items(state.rows.size, key = { state.rows[it].entry.path }) { EntryTile(state.rows[it], large, files) }
+                if (state.noFiles) item(span = { GridItemSpan(maxLineSpan) }) { NoneOfThisKind(state, files) }
               }
             } else LazyColumn(Modifier.fillMaxSize(), contentPadding = space) {
               items(state.rows, key = { it.entry.path }) { row -> EntryRow(row, files) }
+              if (state.noFiles) item { NoneOfThisKind(state, files) }
             }
           }
       state.loading ->
           Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
       error == null ->
           Box(Modifier.fillMaxSize().padding(40.dp), contentAlignment = Alignment.Center) {
-            Label("There are no videos, photos or folders in here.", size = 18, color = Palette.Muted, lines = 2)
+            if (state.leftOut > 0) NoneOfThisKind(state, files)
+            else Label("There are no videos, photos or folders in here.", size = 18, color = Palette.Muted, lines = 2)
           }
     }
   }
@@ -421,9 +439,74 @@ private fun CrumbText(text: String, modifier: Modifier, here: Boolean = false) =
 @Composable
 private fun Next() = Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(Chevron), tint = Palette.Muted)
 
+/** A row of buttons under the address, which slides sideways where it doesn't fit. */
 @Composable
-private fun Sorts(state: FilesState, files: Files) =
-    FileSort.entries.forEach { sort -> Pill(sort.label, selected = state.sort == sort) { files.setSort(sort) } }
+private fun Choices(edge: Dp, content: @Composable RowScope.() -> Unit) =
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(edge, 0.dp, edge, 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+
+@Composable
+private fun Divider() = Box(Modifier.size(1.dp, 28.dp).background(Palette.Raised2))
+
+/** Videos and photos together, or only one of them. */
+@Composable
+private fun Kinds(state: FilesState, files: Files) =
+    FileKind.entries.forEach { kind ->
+      val icon =
+          when (kind) {
+            FileKind.All -> Icons.Default.PermMedia
+            FileKind.Videos -> Icons.Default.Movie
+            FileKind.Photos -> Icons.Default.Image
+          }
+      Pill(kind.label, icon = icon.takeIf { !LocalNarrow.current }, selected = state.order.kind == kind) { files.setKind(kind) }
+    }
+
+/** What the folder is sorted by. The one it is says which way, and turns it round when pressed again. */
+@Composable
+private fun Sorts(state: FilesState, files: Files) {
+  val order = state.order
+  Label("Sort by", Modifier.padding(horizontal = 4.dp), size = 14, color = Palette.Muted)
+  FileSort.entries.forEach { sort ->
+    if (sort != order.sort) Pill(sort.label) { files.setSort(sort) }
+    else {
+      Pill(
+          "${sort.label}: ${if (order.down) sort.down else sort.up}",
+          icon = if (order.down) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+          selected = true,
+      ) {
+        files.setSort(sort)
+      }
+    }
+  }
+}
+
+/** True when the folder has only folders to show, because its files are all of the kind that wasn't chosen, or it has none. */
+private val FilesState.noFiles
+  get() = !loading && error == null && rowsOrder.kind != FileKind.All && rows.none { !it.entry.folder }
+
+/** Says that a folder has nothing of the chosen kind, and what it does have. */
+@Composable
+private fun NoneOfThisKind(state: FilesState, files: Files) {
+  val videos = state.rowsOrder.kind == FileKind.Videos
+  val count = state.leftOut
+  val other = if (videos) "photo" else "video"
+  Column(
+      Modifier.fillMaxWidth().padding(14.dp, 20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Label(
+        "There are no ${if (videos) "videos" else "photos"} in this folder" +
+            (if (count > 0) ", but there ${if (count == 1) "is 1 $other" else "are $count ${other}s"}." else ".") +
+            if (state.rows.isNotEmpty()) " Look in the folders above." else "",
+        size = 18, color = Palette.Muted, lines = 4)
+    if (count > 0) Pill("Show all") { files.setKind(FileKind.All) }
+  }
+}
 
 /** How the folder is laid out, as in a file manager. */
 @Composable
@@ -437,7 +520,6 @@ private fun Views(state: FilesState, files: Files) {
         }
     Pill(view.label, icon = icon, selected = state.view == view) { files.setView(view) }
   }
-  Box(Modifier.size(1.dp, 28.dp).background(Palette.Raised2))
 }
 
 /** A small picture of a file, as every platform makes them. */

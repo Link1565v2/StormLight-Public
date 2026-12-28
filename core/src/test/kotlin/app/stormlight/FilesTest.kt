@@ -5,6 +5,8 @@ import app.stormlight.cinema.Stereo
 import app.stormlight.files.Crumbs
 import app.stormlight.files.Entry
 import app.stormlight.files.FileException
+import app.stormlight.files.FileKind
+import app.stormlight.files.FileOrder
 import app.stormlight.files.FileServer
 import app.stormlight.files.FileSort
 import app.stormlight.files.FileSource
@@ -161,10 +163,10 @@ class FilesTest {
     File(folder, "Film 10.mkv").setLastModified(2_000_000_000_000)
     val files = files().openMine()
     assertEquals(listOf("alps", "Zoo", "Film 2.mp4", "Film 10.mkv"), files.state.value.rows.map { it.entry.name })
-    files.setSort(FileSort.Newest)
+    files.setSort(FileSort.Date)
     scope.runCurrent()
     assertEquals("Film 10.mkv", files.state.value.rows.first { !it.entry.folder }.entry.name)
-    assertEquals(FileSort.Newest, files().state.value.sort)
+    assertEquals(FileSort.Date, files().state.value.order.sort)
     files.openFolder(files.video("Zoo"))
     scope.runCurrent()
     assertEquals(listOf("x.mkv"), files.state.value.rows.map { it.entry.name })
@@ -172,6 +174,129 @@ class FilesTest {
     assertTrue(files.back())
     assertEquals(FilesPage.Start, files.state.value.page)
     assertFalse(files.back())
+  }
+
+  private fun Files.names() = state.value.rows.map { it.entry.name }
+
+  private fun Files.sorted(by: FileSort): List<String> {
+    setSort(by)
+    scope.runCurrent()
+    return names()
+  }
+
+  private fun Files.only(kind: FileKind): List<String> {
+    setKind(kind)
+    scope.runCurrent()
+    return names()
+  }
+
+  /** A share with files that say everything of themselves, and some that don't. */
+  private fun mixed(): Files {
+    nas =
+        Nas(
+            mapOf(
+                "" to
+                    listOf(
+                        Entry("z", "z", true, size = 4096, modified = 50), Entry("b", "b", true, modified = 90),
+                        Entry("Clip 10.mp4", "1", false, 300, 1_000), Entry("Clip 2.mkv", "2", false, 100, 3_000),
+                        Entry("beach.jpg", "3", false, 200, 2_000), Entry("nodate.jpg", "4", false, 50),
+                        Entry("nosize.mp4", "5", false, modified = 4_000), Entry("nothing.avi", "6", false),
+                        // (how a share's clock that was never set comes out)
+                        Entry("early.png", "7", false, 400, -11_644_473_600_000), Entry("notes.txt", "8", false, 9, 9)),
+                "b" to listOf(Entry("only.mp4", "b/only.mp4", false, 1, 1))))
+    val files = files()
+    files.open()
+    files.add(files.run { find(); scope.runCurrent(); state.value.found!!.last() })
+    scope.runCurrent()
+    return files
+  }
+
+  @Test
+  fun `each sort goes both ways, with what isn't known last`() {
+    val files = mixed()
+    assertEquals(
+        listOf("b", "z", "beach.jpg", "Clip 2.mkv", "Clip 10.mp4", "early.png", "nodate.jpg", "nosize.mp4", "nothing.avi"), files.names())
+    assertEquals(
+        listOf("z", "b", "nothing.avi", "nosize.mp4", "nodate.jpg", "early.png", "Clip 10.mp4", "Clip 2.mkv", "beach.jpg"),
+        files.sorted(FileSort.Name))
+    val undated = listOf("early.png", "nodate.jpg", "nothing.avi")
+    assertEquals(listOf("b", "z", "nosize.mp4", "Clip 2.mkv", "beach.jpg", "Clip 10.mp4") + undated, files.sorted(FileSort.Date))
+    assertEquals(listOf("z", "b", "Clip 10.mp4", "beach.jpg", "Clip 2.mkv", "nosize.mp4") + undated, files.sorted(FileSort.Date))
+    assertEquals(
+        listOf("b", "z", "nothing.avi", "beach.jpg", "nodate.jpg", "Clip 2.mkv", "Clip 10.mp4", "nosize.mp4", "early.png"),
+        files.sorted(FileSort.Type))
+    assertEquals(
+        listOf("b", "z", "early.png", "Clip 10.mp4", "nosize.mp4", "Clip 2.mkv", "beach.jpg", "nodate.jpg", "nothing.avi"),
+        files.sorted(FileSort.Type))
+    val unsized = listOf("nosize.mp4", "nothing.avi")
+    assertEquals(listOf("b", "z", "early.png", "Clip 10.mp4", "beach.jpg", "Clip 2.mkv", "nodate.jpg") + unsized, files.sorted(FileSort.Size))
+    assertEquals(listOf("b", "z", "nodate.jpg", "Clip 2.mkv", "beach.jpg", "Clip 10.mp4", "early.png") + unsized, files.sorted(FileSort.Size))
+    files.close()
+  }
+
+  @Test
+  fun `videos and photos show apart, with every folder still there`() {
+    val files = mixed()
+    assertEquals(listOf("b", "z", "Clip 2.mkv", "Clip 10.mp4", "nosize.mp4", "nothing.avi"), files.only(FileKind.Videos))
+    assertEquals(3, files.state.value.leftOut)
+    assertEquals(listOf("b", "z", "beach.jpg", "early.png", "nodate.jpg"), files.only(FileKind.Photos))
+    assertEquals(4, files.state.value.leftOut)
+    // A folder with none says what it does have.
+    files.openFolder(files.video("b"))
+    scope.runCurrent()
+    assertEquals(emptyList<String>(), files.names())
+    assertEquals(1, files.state.value.leftOut)
+    assertEquals(listOf("only.mp4"), files.only(FileKind.All))
+    assertEquals(0, files.state.value.leftOut)
+    files.close()
+  }
+
+  @Test
+  fun `next and previous go by what shows and its order`() {
+    put("a.jpg", "b.jpg", "c.jpg", "d.mkv", "e.mkv", "f.mkv")
+    listOf("b.jpg", "c.jpg", "a.jpg", "e.mkv", "d.mkv", "f.mkv").forEachIndexed { i, name ->
+      File(folder, name).setLastModified(1_700_000_000_000 + i * 60_000)
+    }
+    val files = files().openMine()
+    assertEquals(listOf("a.jpg", "c.jpg", "b.jpg"), files.sorted(FileSort.Date).filter { "jpg" in it })
+    files.only(FileKind.Photos)
+    files.start("c.jpg")
+    assertEquals(1, model.photos.place.value.index)
+    model.photos.step(1)
+    scope.runCurrent()
+    assertEquals("b", model.playing.value!!.item.title)
+    model.photos.step(-2)
+    scope.runCurrent()
+    assertEquals("a", model.playing.value!!.item.title)
+    model.photos.toggleSlideshow()
+    model.onBuffering(false)
+    scope.testScheduler.advanceTimeBy(5_100)
+    scope.runCurrent()
+    assertEquals("c", model.playing.value!!.item.title)
+    model.closePlayer()
+    scope.runCurrent()
+    files.only(FileKind.Videos)
+    assertEquals(listOf("e.mkv", "d.mkv", "f.mkv"), files.sorted(FileSort.Date))
+    files.start("e.mkv")
+    assertEquals("d", model.playing.value!!.next!!.title)
+  }
+
+  @Test
+  fun `the category and sort are remembered`() {
+    val files = files()
+    files.setKind(FileKind.Photos)
+    files.setSort(FileSort.Size)
+    files.setSort(FileSort.Size)
+    assertEquals(FileOrder(FileKind.Photos, FileSort.Size, down = false), files().state.value.order)
+    // As 0.4.0 saved it, and nonsense.
+    store.map.remove("file_kind")
+    store.map["file_sort"] = "Newest"
+    assertEquals(FileOrder(FileKind.All, FileSort.Date, down = true), files().state.value.order)
+    store.map["file_sort"] = "Name"
+    assertEquals(FileOrder(), files().state.value.order)
+    store.map["file_sort"] = "?"
+    store.map["file_kind"] = "?"
+    assertEquals(FileOrder(), files().state.value.order)
   }
 
   @Test

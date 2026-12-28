@@ -373,14 +373,17 @@ private fun Servers(route: Route.PickServer, title: String?, model: AppModel, on
   FilesInstead(onFiles)
 }
 
+/** In the middle where it fits, and scrolling where it doesn't, as on a phone held sideways. */
 @Composable
 private fun Centered(content: @Composable () -> Unit) {
-  Column(
-      Modifier.fillMaxSize().padding(32.dp),
-      verticalArrangement = Arrangement.Center,
-      horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    content()
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      content()
+    }
   }
 }
 

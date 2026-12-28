@@ -139,11 +139,12 @@ class DlnaSource(private val server: FileServer) : FileSource {
       return ((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000).toLong()
     }
 
-    private fun date(text: String): Long =
-        runCatching {
-              java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).parse(text.take(10))!!.time
-            }
-            .getOrDefault(0)
+    /** "2026-01-02", or with a time after it, "2026-01-02T13:45:00", that puts one day's photos in order. */
+    internal fun date(text: String): Long {
+      fun read(format: String, length: Int) =
+          runCatching { java.text.SimpleDateFormat(format, java.util.Locale.ENGLISH).parse(text.take(length))!!.time }.getOrNull()
+      return read("yyyy-MM-dd'T'HH:mm:ss", 19) ?: read("yyyy-MM-dd", 10) ?: 0
+    }
 
     private fun escape(text: String) =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

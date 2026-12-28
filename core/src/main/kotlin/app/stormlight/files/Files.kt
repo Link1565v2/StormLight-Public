@@ -38,11 +38,6 @@ sealed interface FilesPage {
   data object Form : FilesPage
 }
 
-enum class FileSort(val label: String) {
-  Name("A to Z"),
-  Newest("Newest"),
-}
-
 enum class ServerField(val label: String) {
   Address("Address"),
   Folder("Share or folder (optional)"),
@@ -96,7 +91,12 @@ data class FilesState(
     val roots: List<LocalRoot> = emptyList(),
     val servers: List<FileServer> = emptyList(),
     val rows: List<FileRow> = emptyList(),
-    val sort: FileSort = FileSort.Name,
+    /** What the viewer chose to see, and in what order. */
+    val order: FileOrder = FileOrder(),
+    /** The [order] that [rows] are in: for a moment after a choice, still the one before. */
+    val rowsOrder: FileOrder = order,
+    /** How many videos and photos of the open folder [rows] leaves out, being of the other kind. */
+    val leftOut: Int = 0,
     val view: FileView = FileView.Large,
     val loading: Boolean = false,
     val error: String? = null,
@@ -127,7 +127,7 @@ class Files(
       MutableStateFlow(
           FilesState(
               servers = FileServer.read(model.mine.get(KEY_SERVERS)),
-              sort = FileSort.entries.find { it.name == store.get(KEY_SORT) } ?: FileSort.Name,
+              order = FileOrder.read(store.get(KEY_KIND), store.get(KEY_SORT)),
               view = FileView.entries.find { it.name == store.get(KEY_VIEW) } ?: FileView.Large))
   val state: StateFlow<FilesState> = _state.asStateFlow()
 
@@ -188,7 +188,7 @@ class Files(
     val open = synchronized(sources) { sources.values.toList().also { sources.clear() } }
     scope.launch(io) { open.forEach { runCatching { it.close() } } }
     _state.update {
-      FilesState(shown = it.shown, servers = FileServer.read(model.mine.get(KEY_SERVERS)), sort = it.sort, view = it.view)
+      FilesState(shown = it.shown, servers = FileServer.read(model.mine.get(KEY_SERVERS)), order = it.order, view = it.view)
     }
     if (_state.value.shown) refresh()
   }
@@ -234,7 +234,7 @@ class Files(
   private fun show(page: FilesPage) {
     job?.cancel()
     listed = emptyList()
-    _state.update { it.copy(page = page, rows = emptyList(), loading = false, error = null, form = if (page is FilesPage.Form) it.form else null) }
+    _state.update { it.copy(page = page, rows = emptyList(), leftOut = 0, loading = false, error = null, form = if (page is FilesPage.Form) it.form else null) }
     refresh()
   }
 
@@ -273,19 +273,24 @@ class Files(
     job = scope.launch {
       try {
         val entries = withContext(io) { source(page.server).list(page.path) }
-        val sort = _state.value.sort
-        val rows = withContext(io) { rows(entries, sort) { place(page.server, it) } }
         listed = entries
-        _state.update { it.copy(rows = rows, loading = false) }
+        arrange(page, entries)
       } catch (e: IOException) {
         _state.update { it.copy(loading = false, error = (e as? FileException)?.message ?: "That folder couldn't be read.") }
       }
     }
   }
 
-  fun setSort(sort: FileSort) {
-    store.set(KEY_SORT, sort.name)
-    _state.update { it.copy(sort = sort) }
+  /** Sorts by [sort], or the other way round if that is how the folder is sorted. */
+  fun setSort(sort: FileSort) = choose(_state.value.order.pressed(sort))
+
+  /** Shows only videos, only photos, or both. */
+  fun setKind(kind: FileKind) = choose(_state.value.order.copy(kind = kind))
+
+  private fun choose(order: FileOrder) {
+    store.set(KEY_SORT, order.saved())
+    store.set(KEY_KIND, order.kind.name)
+    _state.update { it.copy(order = order) }
     sortAgain()
   }
 
@@ -305,10 +310,18 @@ class Files(
     val page = _state.value.page as? FilesPage.Folder ?: return
     val entries = listed
     if (entries.isEmpty()) return
-    val sort = _state.value.sort
-    scope.launch {
-      val rows = withContext(io) { rows(entries, sort) { place(page.server, it) } }
-      if (listed === entries) _state.update { it.copy(rows = rows) }
+    scope.launch { arrange(page, entries) }
+  }
+
+  /** Shows [entries], what is in [page], in the order chosen: again if another was chosen meanwhile. */
+  private suspend fun arrange(page: FilesPage.Folder, entries: List<Entry>) {
+    while (true) {
+      val order = _state.value.order
+      val (rows, leftOut) = withContext(io) { rows(entries, order) { place(page.server, it) } }
+      if (listed !== entries) return
+      if (_state.value.order != order) continue
+      _state.update { it.copy(rows = rows, rowsOrder = order, leftOut = leftOut, loading = false) }
+      return
     }
   }
 
@@ -630,24 +643,27 @@ class Files(
 
   private fun place(server: String?, entry: Entry) = places[key(server, entry.path)]
 
-  private fun rows(entries: List<Entry>, sort: FileSort, place: (Entry) -> FilePlace?): List<FileRow> {
+  private fun rows(entries: List<Entry>, order: FileOrder, place: (Entry) -> FilePlace?): Pair<List<FileRow>, Int> {
     val files = entries.filter { !it.folder && !FileNames.isHidden(it.name) }
     val videos = files.filter { FileNames.isVideo(it.name) }
     val films = videos.mapTo(HashSet()) { FileNames.title(it.name).lowercase() }
     val images = files.filter { FileNames.isImage(it.name) && !FileNames.isArtwork(it.name, films) }
-    val shown = entries.filter { it.folder && !FileNames.isHidden(it.name) } + videos + images
-    val byName = compareBy(FileNames.natural) { e: Entry -> e.name }
-    val order = if (sort == FileSort.Newest) compareByDescending<Entry> { it.modified }.then(byName) else byName
-    return shown.sortedWith(compareByDescending<Entry> { it.folder }.then(order)).map { entry ->
-      val at = if (entry.folder) null else place(entry)
-      FileRow(entry, at?.at ?: 0, at?.of?.takeIf { it > 0 } ?: entry.durationMs, at?.seen == true)
-    }
+    val all = videos + images
+    val shown = all.filter { order.kind.has(it.name) }
+    val folders = entries.filter { it.folder && !FileNames.isHidden(it.name) }
+    val rows =
+        (folders + shown).sortedWith(order.comparator).map { entry ->
+          val at = if (entry.folder) null else place(entry)
+          FileRow(entry, at?.at ?: 0, at?.of?.takeIf { it > 0 } ?: entry.durationMs, at?.seen == true)
+        }
+    return rows to all.size - shown.size
   }
 
   private companion object {
     const val KEY_SERVERS = "file_servers"
     const val KEY_PLACES = "file_places"
     const val KEY_SORT = "file_sort"
+    const val KEY_KIND = "file_kind"
     const val KEY_VIEW = "file_view"
     const val KEY_SUBTITLES = "file_subtitles"
     const val FIRST_BESIDE = 1_000_000L

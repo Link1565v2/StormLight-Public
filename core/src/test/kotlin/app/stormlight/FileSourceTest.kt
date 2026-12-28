@@ -480,6 +480,14 @@ class FileSourceTest {
   }
 
   @Test
+  fun `a media server's dates keep their time of day, and nonsense is no date`() {
+    val day = DlnaSource.date("2026-01-02")
+    assertTrue(day > 0)
+    assertEquals(day + (13 * 60 + 45) * 60_000L, DlnaSource.date("2026-01-02T13:45:00+10:00"))
+    assertEquals(0L, DlnaSource.date("last year"))
+  }
+
+  @Test
   fun answersToTheLookRoundAreRead() {
     assertEquals("http://10.0.0.5:8200/desc.xml", FindServers.location("HTTP/1.1 200 OK\r\nST: x\r\nLocation: http://10.0.0.5:8200/desc.xml\r\n\r\n"))
     assertEquals(50, FindServers.nameQuestion().size)
