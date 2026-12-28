@@ -17,6 +17,8 @@ class Figure(
     val pitch: Float,
     val roll: Float = 0f,
     val scale: Float = 1f,
+    /** For a [mesh] whose corners move: goes up each time they have. Null for all others. */
+    val version: Int? = null,
 ) {
   fun place(p: V3): V3 {
     val r = roll * PI.toFloat() / 180
@@ -32,11 +34,11 @@ class Figure(
   /** True when drawing [other] instead would look the same. */
   fun same(other: Figure) =
       at.x == other.at.x && at.y == other.at.y && at.z == other.at.z && yaw == other.yaw &&
-          pitch == other.pitch && roll == other.roll && scale == other.scale
+          pitch == other.pitch && roll == other.roll && scale == other.scale && version == other.version
 
   companion object {
     fun of(shown: Shown) =
-        Figure(shown.kind.name, SnackModels.of(shown.kind), shown.at, shown.yaw, shown.pitch, shown.roll, shown.scale)
+        shown.cloth?.let { Figure("${shown.kind.name}~${it.slot}", it.mesh, shown.at, 0f, 0f, version = it.version) } ?: Figure(shown.kind.name, SnackModels.of(shown.kind), shown.at, shown.yaw, shown.pitch, shown.roll, shown.scale)
 
     /** All of [figures] as one mesh, for the PC, which draws them in one go. */
     fun combine(figures: List<Figure>): Mesh3 {

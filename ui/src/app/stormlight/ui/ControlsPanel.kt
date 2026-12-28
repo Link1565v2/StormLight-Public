@@ -297,7 +297,7 @@ private fun Transport(
 @Composable
 internal fun ItemsSheet(model: AppModel, mouse: Boolean, onPicked: () -> Unit) {
   Label("Items", size = 20, weight = FontWeight.SemiBold)
-  ItemPicker(model, mouse, tile = 156.dp, about = false, onPicked)
+  ItemPicker(model, mouse, tile = 136.dp, about = false, onPicked)
 }
 
 /** For a photo, in place of a film's play and skip buttons. */

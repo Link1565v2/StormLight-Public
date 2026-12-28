@@ -44,6 +44,8 @@ class Motion(
     val posed: Boolean = false,
     /** A ball, which rolls along what it lies on. */
     val rolls: Boolean = false,
+    /** Clothing, which hangs, folds and drapes: see [Cloth]. */
+    val cloth: Boolean = false,
 ) {
   /** Whether a throw is given the speed to get to the film. */
   val reaches
@@ -70,6 +72,8 @@ class Motion(
               Motion(2.6f, bounce = 0f, slide = 0f, boost = 1.5f, handful = 14, scatter = 0.4f, life = 30f, most = 42, fastest = 11f, flutters = true)
           Snack.GlowStick -> Motion(0.03f, bounce = 0.45f, slide = 0.7f, life = 150f, posed = true)
           Snack.Cup -> Motion(0.09f, bounce = 0.3f, slide = 0.65f, posed = true)
+          Snack.Bra -> Motion(0.06f, gravity = 0.8f, bounce = 0.04f, slide = 0.35f, cloth = true, most = 8)
+          Snack.Panties -> Motion(0.07f, gravity = 0.55f, bounce = 0.02f, slide = 0.3f, cloth = true, most = 8)
           Snack.Splat -> Motion(0f, life = 12f)
           Snack.Cream -> Motion(0f, life = 15f)
           Snack.Wet -> Motion(0f, life = 5f)
@@ -98,6 +102,8 @@ object Items {
           Item(Snack.Confetti, "Confetti", "Flutters down"),
           Item(Snack.GlowStick, "Glow stick", "Shines in the dark"),
           Item(Snack.Cup, "Empty cup", "Tumbles"),
+          Item(Snack.Bra, "Bra", "Dangles and drapes"),
+          Item(Snack.Panties, "Panties", "Drifts and drapes"),
       )
 
   private val kinds = all.map { it.kind }.toSet()

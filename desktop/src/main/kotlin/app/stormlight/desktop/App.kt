@@ -30,6 +30,7 @@ import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.Items
+import app.stormlight.cinema.Motion
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.hit
 import app.stormlight.cinema.Snacks
@@ -825,8 +826,11 @@ class App(private val options: Options, quit: () -> Unit) {
     val origin = V3(ray.origin.x, ray.origin.y, ray.origin.z)
     val direction = V3(ray.direction.x, ray.direction.y, ray.direction.z)
     // Something big is held further off, and low, so that it doesn't cover what it is thrown at.
-    val size = snacks.holding(MOUSE)?.takeIf { it != Snack.Tomato && it != Snack.Popcorn }?.let(Items::reach) ?: 0f
-    val held = origin + direction * (HOLD_AWAY + 2 * size) + V3(0f, if (size > 0f) -1.7f * size - 0.03f else 0f, 0f)
+    val holds = snacks.holding(MOUSE)
+    val size = holds?.takeIf { it != Snack.Tomato && it != Snack.Popcorn }?.let(Items::reach) ?: 0f
+    // (Clothing hangs down by itself.)
+    val low = if (holds != null && Motion.of(holds).cloth) 0.06f else if (size > 0f) 1.7f * size + 0.03f else 0f
+    val held = origin + direction * (HOLD_AWAY + 2 * size) - V3(0f, low, 0f)
     mouseOnThing = false
     if (mouseHolding) {
       // Lost to a change of place, or not there to begin with.

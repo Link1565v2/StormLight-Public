@@ -139,6 +139,47 @@ object ItemModels {
     tube(3, 0.0035f, Surface.RedLight, 6, glow = 0.1f) { t -> V3(0.006f + 0.012f * t, 0f, 0.06f + 0.06f * t) }
   }
 
+  /** Laid out flat, cups up: red cloth with white edges, a band to each side and two loose straps. */
+  val bra by model {
+    val low = -Snack.Bra.radius
+    for (side in floatArrayOf(-1f, 1f)) {
+      // Round below, and drawn up to a point where the strap starts.
+      fun edge(a: Float): V3 {
+        val up = sin(a).coerceAtLeast(0f)
+        val x = 0.076f + cos(a) * 0.075f * (1 - 0.72f * up * up) + 0.016f * up
+        return V3(side * x, low + 0.002f, if (up > 0) 0.088f * up else 0.054f * sin(a))
+      }
+      val middle = V3(side * 0.078f, low, 0.004f)
+      sheet(18, 5, Surface.PaintRed, facing = V3(0f, 9f, 0f), glow = 0.3f) { u, v ->
+        val rim = edge(u * TURN)
+        middle + (rim - middle) * v + V3(0f, 0.046f * (1 - v * v), 0f)
+      }
+      tube(18, 0.0024f, Surface.PlateWhite, 4, glow = 0.05f) { t -> edge(t * TURN) }
+      ribbon(6, 0.042f, Surface.PaintRed, glow = 0.3f) { t -> V3(side * (0.13f + 0.1f * t), low + 0.003f + 0.008f * sin(t * 3f), -0.018f + 0.012f * t * t) }
+      // Over where a shoulder would be, and back down to the band.
+      ribbon(12, 0.01f, Surface.PaintRed, glow = 0.3f) { t ->
+        val a = t * PI.toFloat()
+        V3(side * (0.142f - 0.05f * cos(a)), low + 0.004f + 0.014f * sin(a), 0.086f * (1 - t) + 0.125f * sin(a).coerceAtLeast(0f).pow(0.7f))
+      }
+    }
+    bow(V3(0f, low + 0.008f, 0f), Surface.PlateWhite)
+  }
+
+  /** Laid out flat, front up: blue cloth with a white waist, white edges and a bow. */
+  val panties by model {
+    val low = -Snack.Panties.radius
+    fun half(v: Float): Float = if (v < 0.28f) 0.135f + 0.03f * v else 0.026f + 0.1174f * ((1 - v) / 0.72f).coerceAtLeast(0f).pow(2.1f)
+    // The front hangs a little lower at the waist than the back does.
+    fun at(x: Float, v: Float, front: Boolean) =
+        V3(x * half(v), low + if (front) 0.004f + 0.013f * (1 - x * x) else 0.001f, 0.09f - 0.19f * v - if (front) 0.012f * (1 - x * x) * (1 - v) else 0f)
+    for (front in listOf(false, true)) {
+      sheet(8, 12, Surface.BlueLight, facing = V3(0f, if (front) 9f else -9f, 0f), glow = 0.06f) { u, v -> at(u * 2 - 1, v, front) }
+      tube(10, 0.0042f, Surface.PlateWhite, 5, glow = 0.05f) { t -> at(t * 2 - 1, 0f, front) }
+    }
+    for (side in floatArrayOf(-1f, 1f)) tube(10, 0.0026f, Surface.PlateWhite, 4, glow = 0.05f) { t -> at(side, 0.28f + 0.72f * t, true) }
+    bow(at(0f, 0.03f, true) + V3(0f, 0.005f, 0f), Surface.PlateWhite)
+  }
+
   /** Cream: a thick, uneven splash with bits round it. */
   val cream by model {
     blot(Surface.PlateWhite, 0.03f, bits = 7, glow = 0.06f)
@@ -160,6 +201,18 @@ object ItemModels {
         val b = v * PI.toFloat()
         V3(cos(a) * sin(b) * r, cos(b) * r, sin(a) * sin(b) * r)
       }
+
+  /** A flat strip of cloth, [wide] across, along [path]. */
+  private fun MeshBuilder.ribbon(steps: Int, wide: Float, surface: Surface, glow: Float, path: (Float) -> V3) =
+      sheet(steps, 1, surface, facing = V3(0f, 9f, 0f), glow = glow) { u, v ->
+        val way = path(u + 0.02f) - path(u - 0.02f)
+        path(u) + V3(-way.z, 0f, way.x).normalized() * ((v - 0.5f) * wide)
+      }
+
+  private fun MeshBuilder.bow(at: V3, surface: Surface) {
+    for (side in floatArrayOf(-1f, 1f)) ball(at + V3(side * 0.009f, 0f, 0f), V3(0.008f, 0.003f, 0.005f), surface, 4, glow = 0.05f)
+    ball(at, V3(0.0035f, 0.004f, 0.0035f), surface, 4, glow = 0.05f)
+  }
 
   private fun MeshBuilder.triangle(tip: V3, a: V3, b: V3, facing: V3) =
       sheet(1, 4, Surface.PlateWhite, facing = facing, glow = 0.06f) { u, v -> tip + (a + (b - a) * u - tip) * v }
@@ -193,6 +246,7 @@ object ItemArt {
       when (kind) {
         Snack.PaperPlane -> View(215f, 32f)
         Snack.Cushion, Snack.Pie -> View(25f, 38f)
+        Snack.Bra, Snack.Panties -> View(12f, 62f)
         Snack.GlowStick -> View(50f, 32f)
         Snack.Cup -> View(60f, 20f)
         Snack.Duck -> View(140f, 14f)

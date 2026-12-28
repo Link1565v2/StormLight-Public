@@ -36,7 +36,9 @@ enum class Snack(val radius: Float) {
   /** What a pie leaves, and a water balloon, and the drops that fly off it. */
   Cream(0f),
   Wet(0f),
-  Drop(0.008f);
+  Drop(0.008f),
+  Bra(0.02f),
+  Panties(0.012f);
 
   /** A mark, flat against whatever was hit. */
   val isMark
@@ -54,6 +56,8 @@ class Shown(
     val pitch: Float,
     val roll: Float,
     val scale: Float = 1f,
+    /** For clothing, which has a shape of its own: ready to draw round [at], unturned. */
+    val cloth: Cloth? = null,
 ) {
   /** Where a point of the model ends up. */
   fun place(p: V3): V3 {
@@ -175,6 +179,8 @@ object SnackModels {
         Snack.Cream -> ItemModels.cream
         Snack.Wet -> ItemModels.wet
         Snack.Drop -> ItemModels.drop
+        Snack.Bra -> ItemModels.bra
+        Snack.Panties -> ItemModels.panties
       }
 
   private fun MeshBuilder.tomato(at: V3, size: Float) {
@@ -260,6 +266,45 @@ class Collider(mesh: Mesh3, private val cell: Float = 0.6f) {
           }
         }
     return best
+  }
+
+  /** Calls [each] with every triangle that reaches into this box: more than once for one in several cells. */
+  fun within(lowX: Float, lowY: Float, lowZ: Float, highX: Float, highY: Float, highZ: Float, each: (Int) -> Unit) {
+    for (x in index(lowX)..index(highX)) for (y in index(lowY)..index(highY)) for (z in index(lowZ)..index(highZ)) {
+      val triangles = cells[key(x, y, z)] ?: continue
+      for (t in triangles) {
+        val a = corner(t, 0)
+        val b = corner(t, 1)
+        val c = corner(t, 2)
+        if (min(positions[a], min(positions[b], positions[c])) > highX || max(positions[a], max(positions[b], positions[c])) < lowX) continue
+        if (min(positions[a + 1], min(positions[b + 1], positions[c + 1])) > highY || max(positions[a + 1], max(positions[b + 1], positions[c + 1])) < lowY) continue
+        if (min(positions[a + 2], min(positions[b + 2], positions[c + 2])) > highZ || max(positions[a + 2], max(positions[b + 2], positions[c + 2])) < lowZ) continue
+        each(t)
+      }
+    }
+  }
+
+  /** Writes triangle [t] to [data] from [k], as [Near] has them. False for one with no surface. */
+  fun write(t: Int, data: FloatArray, k: Int): Boolean {
+    val a = corner(t, 0)
+    val b = corner(t, 1)
+    val c = corner(t, 2)
+    for (i in 0..2) {
+      data[k + i] = positions[a + i]
+      data[k + 3 + i] = positions[b + i] - positions[a + i]
+      data[k + 6 + i] = positions[c + i] - positions[a + i]
+      data[k + 12 + i] = min(positions[a + i], min(positions[b + i], positions[c + i]))
+      data[k + 15 + i] = max(positions[a + i], max(positions[b + i], positions[c + i]))
+    }
+    val x = data[k + 4] * data[k + 8] - data[k + 5] * data[k + 7]
+    val y = data[k + 5] * data[k + 6] - data[k + 3] * data[k + 8]
+    val z = data[k + 3] * data[k + 7] - data[k + 4] * data[k + 6]
+    val size = sqrt(x * x + y * y + z * z)
+    if (size < 1e-9f) return false
+    data[k + 9] = x / size
+    data[k + 10] = y / size
+    data[k + 11] = z / size
+    return true
   }
 
   /** The nearest surface less than [radius] from [centre], with its normal towards it, or null. */
@@ -480,6 +525,8 @@ class Snacks(private val random: Random = Random(11)) {
     var onScreen = false
     /** Which way it curves or sways, the same for everyone who sees it thrown. */
     var sway = 0f
+    /** For clothing: how it hangs and folds. */
+    var cloth: Cloth? = null
 
     companion object {
       private val angleRandom = Random(3)
@@ -603,6 +650,7 @@ class Snacks(private val random: Random = Random(11)) {
   /** Something that lies or flies goes off again from [at] at [velocity]. */
   private fun send(piece: Piece, at: V3, velocity: V3) {
     changed = true
+    piece.cloth?.shift(at - piece.at, collider)
     piece.at = at
     piece.thrownFrom = at
     piece.resting = false
@@ -671,6 +719,10 @@ class Snacks(private val random: Random = Random(11)) {
       else {
         // It only lies on the hand, more or less: nothing to tell every time.
         changed = true
+        piece.cloth?.let {
+          it.shift(at - piece.at, collider)
+          it.send(out, V3(0f, 0f, 0f))
+        }
         piece.at = at
         piece.velocity = out
         piece.resting = false
@@ -737,6 +789,7 @@ class Snacks(private val random: Random = Random(11)) {
     // From where it starts, which everyone in a room is told, so that it curves the same for all.
     piece.sway = sin((piece.at.x + piece.at.y * 3 + velocity.x * 5 + velocity.z) * 40)
     if (piece.motion.glides) piece.spin = V3(0f, 0f, 0f)
+    piece.cloth?.send(piece.velocity, piece.spin)
   }
 
   /** Puts [kind] from the menu in [hand]. It stays there, however open the hand, until it grips and lets go. */
@@ -752,6 +805,7 @@ class Snacks(private val random: Random = Random(11)) {
       val piece = add(kind, hand.at + offset)
       // Side on, so that something long shows what it is.
       piece.angles = V3(0f, (look?.let { atan2(it.x, it.z) / DEGREES } ?: 0f) + 65f, 0f)
+      piece.cloth?.hang(hand.at + offset, piece.angles.y - 65f)
       hold(piece, hand, offset)
     }
     given[hand.id] = 0f
@@ -1014,6 +1068,14 @@ class Snacks(private val random: Random = Random(11)) {
 
   private fun add(kind: Snack, at: V3): Piece {
     val piece = Piece(kind, at)
+    if (piece.motion.cloth) {
+      var slot = 0
+      while (pieces.any { it.kind == kind && it.cloth?.slot == slot }) slot++
+      piece.cloth = Cloth(kind, slot).also {
+        val turned = Shown(kind, at, piece.angles.y, piece.angles.x, piece.angles.z)
+        it.spread(at, turned.turn(V3(1f, 0f, 0f)), turned.turn(V3(0f, 0f, 1f)))
+      }
+    }
     pieces += piece
     trim(kind)
     return piece
@@ -1060,6 +1122,11 @@ class Snacks(private val random: Random = Random(11)) {
     val thrown = ArrayList<Thrown>()
     for (piece in pieces) if (piece.hand == id) {
       piece.hand = null
+      piece.cloth?.let {
+        // It hung from the hand, and flies about its middle.
+        it.clear(piece.at, collider)
+        piece.at = it.middle()
+      }
       piece.thrownFrom = piece.at
       // A flick sends things further than the hand alone would.
       val boost = piece.motion.boost
@@ -1081,6 +1148,11 @@ class Snacks(private val random: Random = Random(11)) {
     var broken: ArrayList<Piece>? = null
     for (i in pieces.indices) {
       val piece = pieces[i]
+      val cloth = piece.cloth
+      if (cloth != null) {
+        if (!piece.resting) drape(piece, cloth, dt)
+        continue
+      }
       if (piece.hand != null || piece.resting || piece.kind.isMark) continue
       changed = true
       val motion = piece.motion
@@ -1143,6 +1215,28 @@ class Snacks(private val random: Random = Random(11)) {
       if (piece.at.y < -20f) piece.age = Float.MAX_VALUE
     }
     broken?.forEach(::burst)
+  }
+
+  /** Moves clothing: it hangs from a hand, or flies, folds and comes to lie over whatever is there. */
+  private fun drape(piece: Piece, cloth: Cloth, dt: Float) {
+    changed = true
+    if (piece.hand != null) {
+      cloth.step(dt, piece.motion, piece.at, null, null, null)
+      return
+    }
+    cloth.step(dt, piece.motion, null, collider, floor, screen)
+    piece.at = cloth.middle()
+    piece.velocity = cloth.velocity()
+    val quiet = cloth.touching && piece.velocity.length() < 0.12f
+    if (quiet) piece.still += dt else piece.still = 0f
+    // (A corner that goes on swinging a little doesn't keep it going for ever.)
+    if (piece.still > 0.4f && cloth.pace < 0.08f || piece.still > 2.5f) {
+      piece.resting = true
+      piece.velocity = V3(0f, 0f, 0f)
+      cloth.rest()
+      piece.at = cloth.heart()
+    }
+    if (piece.at.y < -20f) piece.age = Float.MAX_VALUE
   }
 
   /** Moves a ball. It touches things with all of its round side, bounces off them, and rolls along what it lies on. */
@@ -1321,6 +1415,9 @@ class Snacks(private val random: Random = Random(11)) {
                 atan2(n.x, n.z) / DEGREES, asin(n.y.coerceIn(-1f, 1f)) / DEGREES, piece.angles.z,
                 fade * piece.size,
             )
+          } else if (piece.cloth != null) {
+            piece.cloth?.shape(piece.at)
+            Shown(piece.kind, piece.at, 0f, 0f, 0f, cloth = piece.cloth)
           } else {
             Shown(piece.kind, piece.at, piece.angles.y, piece.angles.x, piece.angles.z)
           }

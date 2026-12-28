@@ -6,9 +6,11 @@ import app.stormlight.Store
 import app.stormlight.cinema.AvatarModels
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
+import app.stormlight.cinema.Cloth
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.Items
+import app.stormlight.cinema.Motion
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.SnackModels
 import app.stormlight.cinema.Snacks
@@ -1066,7 +1068,8 @@ class Together(
           else -> {
             // Anything else from the Items menu. (Never a mark or a bowl, whatever an app says it holds.)
             val kind = body.hands[i]?.second
-            if (kind != null && Items.throwable(kind)) out += Figure(kind.name, SnackModels.of(kind), at + V3(0f, 0.02f + kind.radius * 0.7f, 0f), yaw, 0f)
+            if (kind != null && Motion.of(kind).cloth) out += Figure("${kind.name}Held", Cloth.hanging(kind), at, yaw, 0f)
+            else if (kind != null && Items.throwable(kind)) out += Figure(kind.name, SnackModels.of(kind), at + V3(0f, 0.02f + kind.radius * 0.7f, 0f), yaw, 0f)
           }
         }
       }

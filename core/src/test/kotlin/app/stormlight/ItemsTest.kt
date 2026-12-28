@@ -619,7 +619,7 @@ class ItemsTest {
   fun numbersOnTheWireStayAsOlderAppsKnowThem() {
     assertEquals(
         listOf("Tomato", "Popcorn", "Splat", "Basket", "Tub", "FoamBall", "PaperPlane", "BeachBall", "Duck", "Cushion", "Pie", "WaterBalloon",
-            "Confetti", "GlowStick", "Cup", "Cream", "Wet", "Drop"),
+            "Confetti", "GlowStick", "Cup", "Cream", "Wet", "Drop", "Bra", "Panties"),
         Snack.entries.map { it.name })
   }
 

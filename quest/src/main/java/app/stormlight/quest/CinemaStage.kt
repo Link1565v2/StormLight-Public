@@ -603,6 +603,10 @@ class CinemaStage(
   private val drawn = HashMap<Entity, Figure>()
   private val registered = HashSet<String>()
 
+  /** Meshes whose corners move, once they are made, and the shape each has now. */
+  private val soft = HashMap<String, Pair<TriangleMesh, SceneMesh>>()
+  private val shapes = HashMap<String, Mesh3>()
+
   /** What each group last showed: nothing needs doing for the same again. */
   private val shownIn = HashMap<String, List<Figure>>()
 
@@ -641,6 +645,7 @@ class CinemaStage(
       // Things lying still need nothing sent.
       if (last != null && last.same(item)) continue
       drawn[entity] = item
+      if (item.version != null) reshape(item)
       val turn = facing(item.yaw, item.pitch) * Quaternion(0f, 0f, item.roll)
       entity.setComponents(
           Transform(Pose(Vector3(item.at.x, item.at.y, item.at.z), turn)),
@@ -650,11 +655,21 @@ class CinemaStage(
     }
   }
 
+  /** Gives a mesh whose corners move its new shape. One that isn't made yet gets it when it is. */
+  private fun reshape(figure: Figure) {
+    val name = "mesh://stormlight_figure_${figure.name}"
+    val mesh = figure.mesh
+    shapes[name] = mesh
+    val (triangles, scene) = soft[name] ?: return
+    triangles.updateGeometry(0, mesh.positions, mesh.normals, mesh.uvs, mesh.colors)
+    scene.updateWithTriangleMesh(triangles, false)
+  }
+
   private fun figureEntity(figure: Figure): Entity {
     val name = "mesh://stormlight_figure_${figure.name}"
     if (registered.add(name)) {
-      val mesh = figure.mesh
       activity.registerMeshCreator(name) {
+        val mesh = shapes[name] ?: figure.mesh
         val triangles =
             TriangleMesh(
                 mesh.vertexCount,
@@ -664,7 +679,7 @@ class CinemaStage(
             )
         triangles.updateGeometry(0, mesh.positions, mesh.normals, mesh.uvs, mesh.colors)
         triangles.updatePrimitives(0, mesh.indices)
-        SceneMesh.fromTriangleMesh(triangles, false)
+        SceneMesh.fromTriangleMesh(triangles, false).also { if (figure.version != null) soft[name] = triangles to it }
       }
     }
     return hidden(name)
