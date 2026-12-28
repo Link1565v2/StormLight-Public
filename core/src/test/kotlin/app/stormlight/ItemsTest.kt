@@ -6,7 +6,9 @@ import app.stormlight.cinema.Collider
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.FigureBatch
+import app.stormlight.cinema.FistShape
 import app.stormlight.cinema.Hand
+import app.stormlight.cinema.LetGo
 import app.stormlight.cinema.ItemArt
 import app.stormlight.cinema.ItemMenu
 import app.stormlight.cinema.Items
@@ -322,6 +324,106 @@ class ItemsTest {
     assertEquals(Snack.Duck, menu.last.value)
   }
 
+  /**
+   * Gives a bare hand a duck and swings it forwards, at up to [peak] metres a second, and to a stop. [grip] and [loose]: what is
+   * made of the hand at each moment, from 0 at the start of the swing to 1 at its end. Returns how far on the throw came, or null.
+   */
+  private fun swing(peak: Float, way: V3 = V3(0f, 0f, 1f), grip: (Float) -> Boolean, loose: (Float) -> Boolean = { false }): Pair<Snacks, Float?> {
+    val snacks = inHall()
+    var at = V3(0f, 1.3f, 0f)
+    fun next(t: Float) = snacks.step(listOf(Hand(0, at, grip(t), bare = true, tracked = true, loosens = loose(t))), frame)
+    snacks.give(Snack.Duck, hand(at)[0])
+    repeat(30) { snacks.step(hand(at), frame) }
+    repeat(20) { next(-1f) }
+    var thrown: Float? = null
+    val steps = 22 // 0.3 s
+    for (i in 1..steps + 20) {
+      val t = i / steps.toFloat()
+      if (t <= 1f) at += way * (peak * kotlin.math.sin(t * Math.PI.toFloat()) * frame)
+      next(t)
+      if (thrown == null && snacks.holding(0) == null) thrown = t
+    }
+    return snacks to thrown
+  }
+
+  @Test
+  fun aSwingThrowsThoughTheHandWasNeverSeenToClose() {
+    val (snacks, at) = swing(3f, grip = { false })
+    assertTrue("left at $at", at != null && at < 1f)
+    assertTrue("only ${snacks.lastThrow}", snacks.lastThrow > 2f)
+    assertNotNull(swing(3f, grip = { it > 0.5f }).second)
+    // Slower than a throw, to the side, back, or in one leap that is only the tracking: it stays.
+    assertNull(swing(1.2f, grip = { false }).second)
+    for (way in listOf(V3(1f, 0f, 0f), V3(0f, 0f, -1f), V3(0f, -1f, 0f))) assertNull(swing(3f, way, { false }).second)
+    val still = inHall()
+    still.give(Snack.Duck, hand()[0])
+    still.run(0.5f, hand())
+    still.run(0.5f, hand(V3(0f, 1.3f, 0.3f)))
+    still.run(0.05f)
+    still.run(0.5f, hand(V3(0f, 1.3f, 0.7f)))
+    assertEquals(Snack.Duck, still.holding(0))
+  }
+
+  @Test
+  fun aHandThatIsSeenToOpenLateThrowsAllTheSame() {
+    // However late, a swing of a gentle throw is enough.
+    for (peak in listOf(1.8f, 2.5f, 5f)) {
+      val (snacks, at) = swing(peak, grip = { true })
+      assertTrue("$peak left at $at", at != null && at < 1f)
+      assertTrue("$peak only ${snacks.lastThrow}", snacks.lastThrow > peak * 0.75f)
+    }
+    // Fingers that begin to open let a slow one go too, right then, and one to the side.
+    val slow = swing(1.2f, grip = { true }, loose = { it > 0.6f }).second
+    assertTrue("$slow", slow != null && slow < 0.7f)
+    val side = swing(3f, V3(1f, 0f, 0f), { true }, { it > 0.5f }).second
+    assertTrue("$side", side != null && side < 0.6f)
+    // But a hand that only wavers while it holds something still, or carries it, keeps it.
+    assertNull(swing(0f, grip = { true }, loose = { true }).second)
+    assertNull(swing(0.6f, grip = { true }, loose = { true }).second)
+    assertNull(swing(1.2f, grip = { true }).second)
+  }
+
+  @Test
+  fun oneThrowAfterAnotherNeedsNoOpenHandBetween() {
+    val snacks = inHall()
+    val menu = ItemMenu()
+    menu.choose(Snack.FoamBall)
+    var throws = 0
+    snacks.onThrow = { throws++ }
+    var z = 0f
+    // It swings forwards and slowly back, taken for a fist all along but for the first moment.
+    for (i in 0 until 72 * 6) {
+      val t = i % 144
+      if (t in 100..121) z += 3f * kotlin.math.sin((t - 99) / 22f * Math.PI.toFloat()) * frame else if (t < 90) z *= 0.93f
+      val hands = hand(V3(0f, 1.3f, z), grip = i > 20)
+      menu.follow(snacks, hands, 0, true, frame)
+      snacks.step(hands, frame)
+    }
+    assertEquals(3, throws)
+  }
+
+  @Test
+  fun fingersThatComeApartAreNoticedBeforeTheHandIsOpen() {
+    /** A hand with its fingertips [reach] times as far from the wrist as the knuckles, and [gap] from finger to thumb. */
+    fun joints(gap: Float, reach: Float) = FloatArray(FistShape.JOINTS * FistShape.STRIDE).also {
+      for (finger in 0..3) {
+        val knuckle = 7 + finger * 5
+        it[knuckle * 4 + 1] = 0.09f
+        it[(knuckle + 3) * 4 + 1] = 0.09f * reach
+      }
+      it[5 * 4] = gap
+      it[5 * 4 + 1] = 0.09f * reach
+    }
+    val hand = LetGo()
+    assertFalse(hand.update(joints(0.08f, 1.8f), false))
+    for (gap in listOf(0.02f, 0.012f, 0.01f, 0.014f, 0.02f)) assertFalse("$gap", hand.update(joints(gap, 1.4f), true))
+    assertTrue("a pinch", hand.update(joints(0.028f, 1.4f), true))
+    assertFalse(hand.update(joints(0.03f, 1.4f), false))
+    assertFalse(hand.update(joints(0.03f, 0.8f), true))
+    assertFalse(hand.update(joints(0.03f, 0.9f), true))
+    assertTrue("a fist", hand.update(joints(0.03f, 1.05f), true))
+  }
+
   @Test
   fun puttingItDownOrSwitchingItOffBringsNoOther() {
     for (again in listOf(true, false)) {
@@ -369,6 +471,78 @@ class ItemsTest {
     next(on = false)
     assertTrue(snacks.isEmpty)
     assertNull(menu.held.value)
+  }
+
+  @Test
+  fun theNextOneComesToTheHandThatThrew() {
+    val snacks = inHall()
+    val menu = ItemMenu()
+    val left = hand(V3(-0.3f, 1.2f, 0f), id = 4)
+    val right = hand(V3(0.3f, 1.2f, 0f), id = 9)
+    fun frames(seconds: Float, hands: List<Hand>, chooser: Int?) =
+        repeat((seconds * 72).toInt()) {
+          menu.follow(snacks, hands, chooser, true, frame)
+          snacks.step(hands, frame)
+        }
+    menu.choose(Snack.Duck)
+    frames(0.5f, left + right, 9)
+    // The other hand points now, and the one that throws is out of sight for a while.
+    repeat(3) {
+      snacks.fling(9, V3(0f, 3f, 6f))
+      frames(3f, left, 4)
+      assertNull(snacks.holding(4))
+      frames(0.5f, left + right, 4)
+      assertEquals(Snack.Duck, snacks.holding(9))
+      assertNull(snacks.holding(4))
+    }
+    // Choosing with the other hand moves it there.
+    menu.choose(Snack.Cup)
+    frames(0.5f, left + right, 4)
+    assertEquals(Snack.Cup, snacks.holding(4))
+    assertNull(snacks.holding(9))
+    // A hand that never comes back, and a mouse instead of hands, don't leave it waiting for ever.
+    snacks.fling(4, V3(0f, 3f, 6f))
+    frames(21f, right, 9)
+    assertEquals(Snack.Cup, snacks.holding(9))
+    snacks.fling(9, V3(0f, 3f, 6f))
+    frames(0.5f, listOf(Hand(7, V3(0f, 1.2f, 0f), false, solid = false)), 7)
+    assertEquals(Snack.Cup, snacks.holding(7))
+  }
+
+  @Test
+  fun reloadingBringsBackWhatWasThrownLast() {
+    val snacks = inHall()
+    val menu = ItemMenu("once")
+    val both = hand(V3(-0.3f, 1.2f, 0f), id = 4) + hand(V3(0.3f, 1.2f, 0f), id = 9)
+    fun frames(seconds: Float) =
+        repeat((seconds * 72).toInt()) {
+          menu.follow(snacks, both, 9, true, frame)
+          snacks.step(both, frame)
+        }
+    menu.reload(4)
+    frames(0.2f)
+    assertTrue("nothing yet to bring", snacks.isEmpty)
+    menu.choose(Snack.Duck)
+    frames(0.2f)
+    snacks.fling(9, V3(0f, 3f, 6f))
+    frames(1f)
+    assertNull(snacks.holding(9))
+    // Into the hand that asks, whichever points.
+    menu.reload(4)
+    frames(0.2f)
+    assertEquals(Snack.Duck, snacks.holding(4))
+    assertNull(snacks.holding(9))
+    // One that holds something keeps it, and the last throw counts rather than the last choice.
+    menu.choose(Snack.Cup)
+    frames(0.2f)
+    menu.reload(9)
+    frames(0.2f)
+    assertEquals(Snack.Cup, snacks.holding(9))
+    menu.putAway()
+    frames(0.2f)
+    menu.reload(9)
+    frames(0.2f)
+    assertEquals(Snack.Duck, snacks.holding(9))
   }
 
   @Test

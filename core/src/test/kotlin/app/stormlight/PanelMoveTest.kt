@@ -32,6 +32,13 @@ class PanelMoveTest {
     assertNull(PanelMove.hit(bar, eye, way(eye, pose.centre + V3(0f, -0.60f, 0f))))
     assertNull(PanelMove.hit(bar, eye, way(eye, pose.centre + V3(0.8f, -0.68f, 0f))))
     assertNull(PanelMove.hit(bar, eye, way(bar.centre, eye)))
+    // A pointer's line ends on the bar, just in front, also when it points beside it or right away from it.
+    for (at in listOf(bar.centre, bar.centre + V3(1f, -0.4f, 0f), bar.centre + V3(-0.2f, 0.05f, 0f), V3(0f, 1.2f, -5f))) {
+      val end = PanelMove.touch(bar, eye, way(eye, at)) - bar.centre
+      assertTrue(kotlin.math.abs(end.dot(CinemaLayout.turn(V3(1f, 0f, 0f), bar.yaw, bar.pitch))) <= bar.width / 2)
+      assertTrue(kotlin.math.abs(end.dot(CinemaLayout.turn(V3(0f, 1f, 0f), bar.yaw, bar.pitch))) <= bar.height / 2)
+      assertTrue(end.dot(CinemaLayout.turn(V3(0f, 0f, 1f), bar.yaw, bar.pitch)) in -0.01f..0f)
+    }
   }
 
   @Test

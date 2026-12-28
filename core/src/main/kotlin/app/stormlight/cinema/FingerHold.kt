@@ -37,8 +37,9 @@ class MiddlePinch {
  * Whether a hand that pinches with its middle finger is meant to lock or unlock, rather than resting or busy: it is
  * raised to about where the viewer looks, keeps still, and only the middle finger is at the thumb. A hand at ease in
  * the lap has its fingertips together too, and one that gestures or reaches passes through the same shape.
+ * [little]: the same for one that pinches with its little finger (see [PinkyTap]).
  */
-class LockPose {
+class LockPose(private val little: Boolean = false) {
   private val rest = FloatArray(3)
   private var movedAt: Long? = null
 
@@ -57,7 +58,8 @@ class LockPose {
     val raised = x * forward[0] + y * forward[1] + z * forward[2] > IN_VIEW * sqrt(x * x + y * y + z * z)
     val thumb = joints.copyOfRange(THUMB, THUMB + 3)
     val middle = apart(joints, MIDDLE, thumb)
-    val clear = middle < TOUCHES && apart(joints, INDEX, thumb) > middle + CLEAR
+    val touching = if (little) apart(joints, LITTLE, thumb) else middle
+    val clear = touching < TOUCHES && apart(joints, INDEX, thumb) > touching + CLEAR && (!little || middle > touching + CLEAR)
     return raised && clear && now - movedAt!! >= SETTLES
   }
 
@@ -79,6 +81,7 @@ class LockPose {
     const val THUMB = 5 * 4
     const val INDEX = 10 * 4
     const val MIDDLE = 15 * 4
+    const val LITTLE = 25 * 4
     /** The cosine of how far from the middle of the view the hand may be: 45 degrees. A lap is some 60 or more down. */
     const val IN_VIEW = 0.707f
     /** How far the hand may stray, in metres, and how long it must have been still after going further. */

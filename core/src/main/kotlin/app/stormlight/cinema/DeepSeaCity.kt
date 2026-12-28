@@ -220,6 +220,7 @@ internal object DeepSeaCity {
 
   /** A slab like a scallop shell stood on end, with ribs that spread from its foot. It faces the room. */
   private fun SeaShape.fan(at: V3, wide: Float, seed: Int, columns: Int = 66) {
+    val hub = 0.36f
     val foot = stand(at.x, at.z, wide * 0.98f, wide * 2.05f)
     val out = (MIDDLE - at).let { V3(it.x, 0f, it.z) }.normalized()
     val right = V3(out.z, 0f, -out.x)
@@ -229,17 +230,35 @@ internal object DeepSeaCity {
     fun at(turn: Float, r: Float, thick: Float): V3 = middle + right * (sin(turn) * r) + V3(0f, cos(turn) * r * 1.28f, 0f) + out * thick
     val spread = 2.0f
     for (side in floatArrayOf(-1f, 1f)) {
-      // The front is ribbed; windows run up between the ribs.
-      sheet(columns, 5, PALE, Sea.Part.Windows, facing = middle + out * (side * 90f), uv = { u, v -> u * 66 + seed * 13 to v * (wide * 1.7f).toInt() + seed * 7 + if (side > 0) 0f else 40f }) { u, v ->
-        val turn = (u * 2 - 1) * spread
-        at(turn, edge(turn) * (0.16f + 0.80f * v), side * wide * (0.17f + 0.045f * abs(cos(turn * ribs)).pow(0.6f)) * (1.1f - 0.35f * v))
+      fun front(turn: Float, r: Float) = at(turn, edge(turn) * r, side * wide * (0.17f + 0.045f * abs(cos(turn * ribs)).pow(0.6f)) * (1.17f - 0.4375f * r))
+      // The front is ribbed; windows run up between the ribs. None near the middle, where they would be so narrow that
+      // they sparkle in a headset.
+      sheet(columns, 4, PALE, Sea.Part.Windows, facing = middle + out * (side * 90f), uv = { u, v -> u * 44 + seed * 13 to v * (wide * 1.25f).toInt() + seed * 7 + if (side > 0) 0f else 40f }) { u, v ->
+        front((u * 2 - 1) * spread, hub + (0.96f - hub) * v)
       }
+      // Closed, as the lit passages end in here.
+      sheet(44, 2, PALE, facing = middle + out * (side * 90f)) { u, v -> front((u * 2 - 1) * PI.toFloat(), hub * (0.02f + 0.98f * v)) }
     }
+    sheet(44, 1, BRONZE, around = middle) { u, v ->
+      val turn = (u * 2 - 1) * PI.toFloat()
+      at(turn, edge(turn) * hub, (v * 2 - 1) * wide * 0.17f)
+    }
+    // A bronze shell on it, on the side the room sees.
+    fun raised(turn: Float, r: Float) = at(turn, edge(turn) * r, wide * (0.17f + 0.045f * abs(cos(turn * ribs)).pow(0.6f)) * (1.17f - 0.4375f * r) + 0.04f)
+    tube(33, wide * 0.030f, BRONZE, 4) { raised((it * 2 - 1) * spread, hub) }
+    for (k in -4..4) tube(2, wide * 0.020f, BRONZE, 4) { raised(k * spread / 4.5f, hub * (0.12f + 0.88f * it)) }
     sheet(columns, 1, BRONZE, around = middle) { u, v ->
       val turn = (u * 2 - 1) * spread
       at(turn, edge(turn) * 0.985f, (v * 2 - 1) * wide * 0.165f)
     }
     spun(foot, listOf(Step(wide * 0.62f, 0f, (wide * 4).toInt()), Step(wide * 0.60f, wide * 0.34f, null, BRONZE), Step(wide * 0.42f, wide * 0.44f)), STONE, 28, off = seed)
+  }
+
+  /** A place on the edge of a [fan], [turn] round from its top. */
+  private fun fanRim(at: V3, wide: Float, turn: Float): V3 {
+    val out = (MIDDLE - at).let { V3(it.x, 0f, it.z) }.normalized()
+    val r = wide * 0.95f
+    return V3(at.x, floor(at.x, at.z) - 1.2f + wide * 0.72f + cos(turn) * r * 1.28f, at.z) + V3(out.z, 0f, -out.x) * (sin(turn) * r)
   }
 
   /** Round drums stacked off centre, with a terrace on each. */
@@ -271,7 +290,7 @@ internal object DeepSeaCity {
     val foot = stand(at.x, at.z, wide * 1.05f, wide * 1.15f)
     val steps = (0..7).map { i ->
       val a = i / 7f * PI.toFloat() / 2
-      Step(wide * cos(a).coerceAtLeast(0.03f), 1.2f + wide * 0.62f * sin(a), if (i in 1..4) (wide * 5).toInt() else null)
+      Step(wide * cos(a).coerceAtLeast(0.03f), 1.2f + wide * 0.62f * sin(a), if (i in 1..3) (wide * 5).toInt() else null)
     }
     spun(foot, listOf(Step(wide * 1.03f, 0f, null, DARK), Step(wide * 1.03f, 1.2f, null, BRONZE)) + steps, VERDIGRIS, sides, 16, 0.06f, off = seed, storey = 0.6f)
     for (k in 0 until 9) {
@@ -355,7 +374,7 @@ internal object DeepSeaCity {
 
   /** Lit glass passages from tower to tower, on the near side of the whale's way. */
   private fun SeaShape.walkways() {
-    fun passage(from: V3, to: V3) {
+    fun passage(from: V3, to: V3): (Float) -> V3 {
       val along = to - from
       val long = along.length()
       val path = { t: Float -> from + along * t + V3(0f, 0.7f * sin(t.coerceIn(0f, 1f) * PI.toFloat()), 0f) }
@@ -366,14 +385,30 @@ internal object DeepSeaCity {
         val ahead = along.normalized()
         tube(1, 0.86f, BRONZE, 10) { path(t) + ahead * ((it - 0.5f) * 0.22f) }
       }
+      return path
     }
     fun high(at: V3, y: Float) = at + V3(0f, y, 0f)
     passage(high(spot(-79f, 34.6f), 6.2f), high(spot(-57f, 37f), 6.6f))
-    passage(high(spot(-79f, 34.6f), 3.0f), high(spot(-98f, 37f), 1.6f))
-    passage(high(spot(63f, 36.6f), 3.6f), high(spot(82f, 37.6f), 3.2f))
-    passage(high(spot(82f, 37.6f), 5.6f), high(spot(103f, 36.8f), 5.0f))
-    passage(high(spot(-119f, 37.5f), 2.4f), high(spot(-98f, 37f), 1.2f))
-    passage(high(spot(103f, 36.8f), 2.2f), high(spot(122f, 37.5f), 1.0f))
+    // A round joint where one ends at something it can't run into. In the thin shell its side would lie almost in the
+    // shell's own face, and two surfaces that close flicker.
+    // Each bridge comes out of it through a sleeve, so that no lit window meets it either.
+    fun joint(at: V3, vararg bridges: (Float) -> V3) {
+      ball(at, V3(1.05f, 1.05f, 1.05f), BRONZE, 7)
+      for (bridge in bridges) (1.45f / (bridge(0f) - at).length()).let { long -> tube(2, 0.86f, BRONZE, 10) { bridge(1 - long * it) } }
+    }
+    val drum = high(spot(63f, 36.6f), 3.6f)
+    val turret = high(spot(103f, 36.8f), 5.0f)
+    for (from in listOf(drum, turret)) {
+      val shell = floatArrayOf(-0.72f, 0.72f).map { fanRim(spot(82f, 37.6f), 4.4f, it) }.minBy { (it - from).length() }
+      joint(shell, passage(from, shell))
+    }
+    // Over the domes, on a post.
+    val left = high(spot(-98f, 37f), 1.4f)
+    val right = high(spot(122f, 37.5f), 1.0f)
+    for ((dome, towers) in listOf(left to listOf(high(spot(-79f, 34.6f), 3.0f), high(spot(-119f, 37.5f), 2.4f)), right to listOf(high(spot(103f, 36.8f), 2.2f)))) {
+      joint(dome, *towers.map { passage(it, dome) }.toTypedArray())
+      tube(1, 0.34f, BRONZE, 8) { dome + V3(0f, -3.2f * it, 0f) }
+    }
   }
 
   // ---- Signs and lamps ----

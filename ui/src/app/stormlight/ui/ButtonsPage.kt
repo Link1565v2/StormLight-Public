@@ -159,7 +159,8 @@ internal fun ButtonsPage(model: AppModel, onBack: () -> Unit) =
           "only pick up and throw popcorn and tomatoes, and what they hold already.", size = 15, color = Palette.Muted, lines = 6)
       Label("Items, on the menu and the player bar, puts something in your hand to throw. Take hold of it (grip button, pinch or " +
           "fist), swing and let go. Pressing for the player bar, or going back, puts it away. Swing a hand into what is in the air to hit it, " +
-          "or take hold to catch it.", size = 15, color = Palette.Muted, lines = 4)
+          "or take hold to catch it. With a bare hand raised in front of you and still, tap your thumb and little finger together, the other fingers clear, " +
+          "to get the last thing you threw again.", size = 15, color = Palette.Muted, lines = 6)
       Label("While the player bar is open, the stick left or right skips back or ahead 10 seconds instead of turning you, and so " +
           "does a thumb swipe.", size = 15, color = Palette.Muted, lines = 3)
       Label("In the main menu with bare hands: swipe your thumb forward or back along your index finger to scroll, and tap it " +

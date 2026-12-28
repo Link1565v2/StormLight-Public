@@ -70,6 +70,22 @@ class PanelBars(val move: PanelMove, private val clock: () -> Long = { System.na
           .mapNotNull { i -> bars[i]?.let { PanelMove.hit(it, ray.origin.v3(), ray.direction.v3()) }?.let { i to it } }
           .minByOrNull { it.second }
 
+  /** The line to draw from [hand]'s pointer when it holds a bar or is on one, which ends there; null for any other. */
+  fun line(hand: HandInput): Pair<Ray, Float>? {
+    val ray = hand.ray ?: return null
+    val index = (if (hand === this.hand) move.held else null) ?: at(ray)?.first ?: return null
+    return bars[index]?.let { line(ray, it) }
+  }
+
+  /** The line from [ray]'s start to [bar], which it is on or holds. */
+  fun line(ray: Ray, bar: CinemaLayout.Handle): Pair<Ray, Float> {
+    val end = PanelMove.touch(bar, ray.origin.v3(), ray.direction.v3())
+    val way = Vector3f(end.x, end.y, end.z).sub(ray.origin)
+    val length = way.length().coerceAtLeast(0.001f)
+    // (The same start, so that it still follows the hand until the picture is drawn.)
+    return Ray(ray.origin, way.div(length), ray.up) to length
+  }
+
   /**
    * A trigger, pinch or grip that starts on a bar holds it until let go: the stick then resizes the panel, and so does the
    * other hand, by pressing as well and moving apart or together ([BarHands]), or, bare, by swiping its thumb forward or back. The hands that do so have nothing else

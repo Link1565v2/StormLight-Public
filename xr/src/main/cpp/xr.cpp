@@ -851,7 +851,9 @@ bool readHand(int h, bool aimed, const XrPosef* head, XrPosef* pose, int* button
     hand.middlePinch = middle;
   }
   // Pinching is the trigger, and with the middle finger the upper button (B or Y).
-  *buttons = (hand.pinch ? 1 : 0) | (hand.middlePinch ? 8 : 0);
+  // (And 256 is no button, but the palm turned to the face.)
+  *buttons = (hand.pinch ? 1 : 0) | (hand.middlePinch ? 8 : 0) |
+             (aim.status & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB ? 256 : 0);
   if (aimed) return true;
   if (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB) {
     *pose = aim.aimPose;

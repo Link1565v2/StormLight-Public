@@ -21,6 +21,8 @@ internal object HandReader {
   val joints = List(2) { FloatArray(FistShape.JOINTS * FistShape.STRIDE) }
   /** Where the head was then, 1 when that is known, and the way it looked. */
   val head = FloatArray(7)
+  /** Whether each hand's palm is turned to the face, for the headset's own menu. */
+  val calls = BooleanArray(2)
   private val poses = List(2) { LockPose() }
   private val forward = FloatArray(3)
 
@@ -44,8 +46,9 @@ internal object HandReader {
       return null
     }
     val said = values[4].toInt()
+    calls[hand] = said and SYSTEM_GESTURE != 0
     // The palm turned to the face calls the headset's own menu: that pinch isn't for the app.
-    if (said and SYSTEM_GESTURE != 0) {
+    if (calls[hand]) {
       pinch.reset()
       return false
     }

@@ -12,6 +12,9 @@ class HandInput(private val hand: Int) {
   /** True for a hand without a controller. Its pinch is the trigger, whatever the buttons are set to. */
   var bare = false
 
+  /** Its palm is turned to the face, for the headset's own menu. */
+  var calls = false
+
   /** Where a bare hand's fingertips meet, which is where it picks things up. */
   var fingers: Vector3f? = null
 

@@ -53,6 +53,20 @@ class PanelBarsTest {
     assertEquals(usual.centre.distance(eye), menu!!.centre.distance(eye), 0.001f)
   }
 
+  @Test
+  fun `the line of a hand that holds a bar ends on it, however far the hand has run ahead`() {
+    frame(eye, 0)
+    assertNull(bars.line(hand))
+    val start = bar()
+    frame(start, PadButton.Trigger.bit)
+    frame(Vector3f(0.9f, 1f, 1.4f), PadButton.Trigger.bit)
+    val held = bars.shown.single().first
+    assertNull("still on its way", bars.at(hand.ray!!))
+    val (ray, length) = bars.line(hand)!!
+    assertSame(hand.ray!!.origin, ray.origin)
+    assertTrue(ray.at(length).distance(bar()) <= held.width / 2 + 0.01f)
+  }
+
   @Test fun `the trigger drags it`() = drags(PadButton.Trigger.bit)
 
   @Test fun `the grip drags it`() = drags(PadButton.Grip.bit)

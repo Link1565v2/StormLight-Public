@@ -139,8 +139,8 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
         val inwards = (at(up, 0.3f) - at(up, 0.15f)).normalized()
         stud(a, inwards, 0.014f)
       }
-      // A cast foot on the sill.
-      pillow(V3(0f, 0f, 0f), V3(thick * 1.7f, 0.10f, 0.15f), 0.03f, Surface.Bronze, 1) {
+      // A cast foot on the sill, let into it.
+      pillow(V3(0f, -0.01f, 0f), V3(thick * 1.7f, 0.11f, 0.15f), 0.03f, Surface.Bronze, 1) {
         val foot = at(0f, 0.10f)
         val inwards = V3(at(0f, 0.3f).x - at(0f, 0f).x, 0f, at(0f, 0.3f).z - at(0f, 0f).z).normalized()
         V3(foot.x, SILL + 0.10f, foot.z) + side * it.x + inwards * it.z + V3(0f, it.y, 0f)
@@ -241,12 +241,10 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
     val edge = rows[1].z + 1.15f
     // Carpet in the middle, stone round it.
     wall(V3(-STEP, 0f, edge), V3(2 * STEP, 0f, 0f), V3(0f, 0f, -1.25f - edge), Surface.Scallop, up, 0.3f)
-    for (side in floatArrayOf(-1f, 1f)) {
-      wall(V3(side * STEP, 0f, BACK), V3(side * (HALF - 0.3f - STEP), 0f, 0f), V3(0f, 0f, BEND - BACK), Surface.Slate, up, 0.4f)
-      tube(1, 0.012f, Surface.Bronze, 6) { V3(side * STEP, 0.004f, edge + (-1.25f - edge) * it) }
-    }
+    // The bronze line between them is in their patterns (theatreLighting.glsl): a real one is so thin from a seat that it
+    // flickers. It is where these numbers put the edge.
+    for (side in floatArrayOf(-1f, 1f)) wall(V3(side * STEP, 0f, BACK), V3(side * (HALF - 0.3f - STEP), 0f, 0f), V3(0f, 0f, BEND - BACK), Surface.Slate, up, 0.4f)
     wall(V3(-STEP, 0f, -1.25f), V3(2 * STEP, 0f, 0f), V3(0f, 0f, BEND + 1.25f), Surface.Slate, up, 0.4f)
-    tube(1, 0.012f, Surface.Bronze, 6) { V3((it * 2 - 1) * STEP, 0.004f, -1.25f) }
     sheet(40, 10, Surface.Slate, facing = up) { u, v ->
       val a = (u - 0.5f) * PI.toFloat()
       V3(sin(a) * (HALF - 0.3f) * v, 0f, BEND + cos(a) * (HALF - 0.3f) * v)
@@ -260,8 +258,8 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
       wall(V3(-STEP, under, front), V3(2 * STEP, 0f, 0f), V3(0f, row.y - under - 0.05f, 0f), Surface.Wood, V3(0f, 0.2f, 60f), 0.3f)
       for (side in floatArrayOf(-1f, 1f)) wall(V3(side * STEP, 0f, front), V3(0f, 0f, end - front), V3(0f, row.y - 0.05f, 0f), Surface.Wood, V3(side * 90f, 0f, row.z), 0.35f)
       // A bronze nosing, and a line of light under it.
-      pillow(V3(0f, row.y - 0.022f, front), V3(STEP + 0.02f, 0.026f, 0.028f), 0.012f, Surface.Bronze, 1, Triple(20, 0, 0))
-      for (side in floatArrayOf(-1f, 1f)) pillow(V3(side * STEP, row.y - 0.022f, (front + end) / 2), V3(0.028f, 0.026f, abs(front - end) / 2), 0.012f, Surface.Bronze, 1, Triple(0, 0, 8))
+      pillow(V3(0f, row.y - 0.017f, front), V3(STEP + 0.02f, 0.031f, 0.028f), 0.012f, Surface.Bronze, 1, Triple(20, 0, 0))
+      for (side in floatArrayOf(-1f, 1f)) pillow(V3(side * STEP, row.y - 0.017f, (front + end) / 2), V3(0.028f, 0.031f, abs(front - end) / 2), 0.012f, Surface.Bronze, 1, Triple(0, 0, 8))
       tube(24, 0.010f, Surface.WarmLight, 6, glow = 0.55f) { V3((it * 2 - 1) * (STEP - 0.05f), row.y - 0.062f, front + 0.012f) }
       for (x in floatArrayOf(-3.6f, -1.2f, 1.2f, 3.6f)) lamps += Lamp(V3(x, row.y - 0.09f, front + 0.26f), WARM * 0.62f, 0.42f)
       // Shallow steps up either side of the platform.
@@ -282,7 +280,12 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
     val z = -0.02f
     for ((k, half) in floatArrayOf(4.75f, 4.55f).withIndex()) {
       pillow(V3(0f, 0.09f + 0.18f * k, z), V3(half, 0.09f, 0.52f - 0.10f * k), 0.02f, Surface.Slate, 2, Triple(24, 0, 2))
-      pillow(V3(0f, 0.165f + 0.18f * k, z), V3(half + 0.012f, 0.012f, 0.532f - 0.10f * k), 0.008f, Surface.Bronze, 1, Triple(20, 0, 0))
+      // Thick enough to stay steady in a headset from the back row, but too thin for the stone to hold its shadow.
+      // It stands well clear of the stone: surfaces a few millimetres apart flicker.
+      unshaded {
+        pillow(V3(0f, 0.161f + 0.18f * k, z - 0.52f + 0.10f * k), V3(half + 0.016f, 0.032f, 0.016f), 0.008f, Surface.Bronze, 1, Triple(20, 0, 0))
+        for (side in floatArrayOf(-1f, 1f)) pillow(V3(side * half, 0.161f + 0.18f * k, z), V3(0.016f, 0.032f, 0.52f - 0.10f * k), 0.008f, Surface.Bronze, 1)
+      }
     }
     for (side in floatArrayOf(-1f, 1f)) for (k in 0..2) lamps += Lamp(V3(side * (1f + 1.6f * k), 0.12f, -0.85f), WARM * 0.22f, 0.5f)
   }
@@ -419,7 +422,7 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
       vase(at - V3(0f, 0.30f, 0f), listOf(0.015f to 0f, 0.05f to 0.06f, 0.075f to 0.25f, 0.085f to 0.50f, 0.07f to 0.60f), Surface.WarmLight, 16, glow = 0.42f)
       for (k in 0 until 6) tube(4, 0.007f, Surface.Bronze, 4) { t -> (k * TURN / 6).let { a -> at + V3(cos(a), 0f, sin(a)) * (0.055f + 0.036f * t) + V3(0f, -0.26f + 0.54f * t, 0f) } }
       lathe(at - V3(0f, 0.40f, 0f), listOf(0.012f to 0f, 0.045f to 0.05f, 0.055f to 0.11f), Surface.Bronze, 16)
-      pillow(at + V3(0f, -0.05f, -0.075f), V3(0.075f, 0.40f, 0.014f), 0.01f, Surface.Bronze, 1)
+      pillow(at + V3(0f, -0.05f, -0.088f), V3(0.075f, 0.40f, 0.014f), 0.01f, Surface.Bronze, 1)
       lamps += Lamp(at + V3(0f, 0.10f, 0.30f), WARM * 2.1f, 0.72f)
     }
     // A pair of shaded lamps over the seats, on the spine, shining down.

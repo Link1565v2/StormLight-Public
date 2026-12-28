@@ -71,8 +71,8 @@ internal fun ItemPicker(model: AppModel, mouse: Boolean, tile: Dp, about: Boolea
   }
   Label(
       if (mouse) "Pick one, then click to throw it where you point. A right click puts it away."
-      else "Pick one, then take hold (grip button, pinch or fist), swing and let go. Look where you want it to land.",
-      color = Palette.Muted, lines = 2)
+      else "Pick one, then take hold (grip button, pinch or fist), swing and let go. A bare hand can just swing. Look where you want it to land.",
+      color = Palette.Muted, lines = 3)
   FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     for (item in Items.all) Tile(item, tile, about, chosen = item.kind == held) { pick(item.kind) }
   }

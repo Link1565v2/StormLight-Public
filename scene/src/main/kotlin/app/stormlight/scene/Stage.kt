@@ -98,9 +98,9 @@ class Stage(private val player: VideoSource, private val perVertexLight: Boolean
       if (perVertexLight)
           program(
               LIT_ROOM_VERTEX.replace("//LIGHTING", SMALL_FILM + kinds + lighting()),
-              LIT_ROOM_FRAGMENT.replace("//LIGHTING", SMALL_FILM + STORED_GRAIN + kinds + lighting()),
+              LIT_ROOM_FRAGMENT.replace("//LIGHTING", SMALL_FILM + STORED_GRAIN + PIXELS + kinds + lighting()),
               "mat4 camera", "vec4 eye")
-      else program(ROOM_VERTEX, ROOM_FRAGMENT.replace("//LIGHTING", kinds + lighting()), "mat4 camera", "vec4 eye")
+      else program(ROOM_VERTEX, ROOM_FRAGMENT.replace("//LIGHTING", PIXELS + kinds + lighting()), "mat4 camera", "vec4 eye")
 
   private val anyRoom = roomProgram("")
   /** For a place in the water, which has materials of its own (see material in theatreLighting.glsl). */
@@ -1020,6 +1020,9 @@ class Stage(private val player: VideoSource, private val perVertexLight: Boolean
         checkNotNull(Stage::class.java.getResource("/theatreLighting.glsl")).readText()
 
     /** The film may be the small copy, which starts out some steps of blur along. */
+    /** For theatreLighting.glsl: only a fragment shader can tell how much a pixel covers. */
+    private const val PIXELS = "\n#define PIXELS\n"
+
     private const val SMALL_FILM =
         """
         #define STORED_FILM

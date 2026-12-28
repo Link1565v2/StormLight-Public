@@ -191,6 +191,8 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
     private const val NEAREST = 0.4f
     /** Hands any closer together than this count as this close, in metres. */
     private const val CLOSEST = 0.03f
+    /** How far in front of a bar a pointer's line ends, in metres, so that nothing of it shows behind. */
+    private const val IN_FRONT = 0.006f
 
     private fun wrapped(degrees: Float): Float = (degrees % 360f + 540f) % 360f - 180f
 
@@ -204,6 +206,23 @@ class PanelMove(read: (String) -> String?, private val save: (String, String?) -
       val tall = long / CinemaLayout.HANDLE_ASPECT
       val below = CinemaLayout.turn(V3(0f, -below(width, height, share), 0f), pose.yaw, -pose.tilt)
       return CinemaLayout.Handle(pose.centre + below, long, tall, pose.yaw, -pose.tilt)
+    }
+
+    /**
+     * Where the line of a pointer on [bar], or holding it, ends: on the bar itself, just in front of it, and never
+     * beside or beyond it. The bar can be caught a little off its edge, and follows the hand that holds it gently.
+     */
+    fun touch(bar: CinemaLayout.Handle, origin: V3, direction: V3): V3 {
+      val normal = CinemaLayout.turn(V3(0f, 0f, 1f), bar.yaw, bar.pitch)
+      val right = CinemaLayout.turn(V3(1f, 0f, 0f), bar.yaw, bar.pitch)
+      val up = CinemaLayout.turn(V3(0f, 1f, 0f), bar.yaw, bar.pitch)
+      val facing = direction.dot(normal)
+      val far = if (facing < 0.05f) 0f else (bar.centre - origin).dot(normal) / facing
+      val at = if (far <= 0f) V3(0f, 0f, 0f) else origin + direction * far - bar.centre
+      val reach = (bar.width - bar.height) / 2
+      val across = at.dot(right).coerceIn(-reach, reach)
+      val high = at.dot(up).coerceIn(-bar.height / 4, bar.height / 4)
+      return bar.centre + right * across + up * high - normal * IN_FRONT
     }
 
     /** How far along a pointer from [origin] it meets [bar], or null. Generous, but never on the panel above. */

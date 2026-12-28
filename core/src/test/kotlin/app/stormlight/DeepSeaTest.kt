@@ -9,6 +9,7 @@ import app.stormlight.cinema.Sea
 import app.stormlight.cinema.SeaLife
 import app.stormlight.cinema.SeaRoutes
 import app.stormlight.cinema.Snacks
+import app.stormlight.cinema.Surface
 import app.stormlight.cinema.V3
 import app.stormlight.cinema.Water.Kind
 import app.stormlight.cinema.scenery
@@ -125,6 +126,53 @@ class DeepSeaTest {
       if (fastest > 1.6f) wrong += "route $index goes $fastest m/s"
     }
     assertEquals("", wrong.joinToString("\n"))
+  }
+
+  /** Two surfaces that face the same way a hair apart flicker, and the further off they are the wider that hair is. */
+  @Test
+  fun nothingLiesJustOverSomethingElse() {
+    val found = java.util.TreeSet<String>()
+    val still = water.parts.filter { it.kind == Kind.Windows || it.kind == Kind.Plain || it.kind == Kind.Floor }.map { it.mesh }
+    for ((name, mesh, hair) in listOf(Triple("room", scene.mesh, 0.012f), Triple("city", still.reduce { a, b -> a.joined(b) }, 0.03f))) {
+      class Face(val a: V3, val b: V3, val c: V3, val way: V3, val kind: Int)
+      fun of(from: FloatArray, i: Int) = V3(from[i * 3], from[i * 3 + 1], from[i * 3 + 2])
+      val faces = (mesh.indices.indices step 3).mapNotNull { t ->
+        val (i, j, k) = List(3) { mesh.indices[t + it] }
+        val (a, b, c) = Triple(of(mesh.positions, i), of(mesh.positions, j), of(mesh.positions, k))
+        val n = (b - a).cross(c - a)
+        val facing = of(mesh.normals, i) + of(mesh.normals, j) + of(mesh.normals, k)
+        if (n.length() < 0.002f) null // A bar or a rim, which sits in what it is fixed to.
+        else Face(a, b, c, n.normalized().let { if (it.dot(facing) < 0) it * -1f else it }, when {
+          name == "room" -> mesh.uvs[i * 2].toInt()
+          mesh.colors[i] ushr 24 == Sea.Part.Windows.ordinal -> t // No two walls have the same windows.
+          else -> -1 // Rocks, coral and metal lie in each other, and are too alike for it to show.
+        })
+      }
+      fun cell(v: Float) = kotlin.math.floor(v / 1.5f).toInt()
+      val cells = HashMap<Triple<Int, Int, Int>, ArrayList<Face>>()
+      for (f in faces) {
+        fun span(of: (V3) -> Float) = listOf(of(f.a), of(f.b), of(f.c)).let { cell(it.min() - 0.04f)..cell(it.max() + 0.04f) }
+        for (x in span { it.x }) for (y in span { it.y }) for (z in span { it.z }) cells.getOrPut(Triple(x, y, z)) { ArrayList() } += f
+      }
+      for (f in faces) for (p in listOf((f.a + f.b + f.c) * (1 / 3f), (f.a * 4f + f.b + f.c) * (1 / 6f), (f.a + f.b * 4f + f.c) * (1 / 6f))) {
+        for (o in cells[Triple(cell(p.x), cell(p.y), cell(p.z))].orEmpty()) {
+          // (Where things of one colour are joined, neither can show through the other.)
+          if (o === f || o.kind == f.kind || o.way.dot(f.way) < 0.98f) continue
+          val apart = (p - o.a).dot(o.way)
+          if (abs(apart) > hair) continue
+          val q = p - o.way * apart
+          fun side(a: V3, b: V3) = (b - a).cross(q - a).dot(o.way)
+          val (s, t, u) = Triple(side(o.a, o.b), side(o.b, o.c), side(o.c, o.a))
+          val edge = 0.0005f
+          if ((s > edge && t > edge && u > edge) || (s < -edge && t < -edge && u < -edge))
+              {
+            fun called(face: Face) = if (name == "room") Surface.entries[face.kind].name else if (face.kind < 0) "Plain" else "Windows"
+            found += "$name: ${called(f)} over ${called(o)} near %.1f %.1f %.1f".format(p.x, p.y, p.z)
+          }
+        }
+      }
+    }
+    assertTrue("${found.size}: " + found.take(40).joinToString("\n"), found.isEmpty())
   }
 
   /** What is outside costs no more than a small room does. */

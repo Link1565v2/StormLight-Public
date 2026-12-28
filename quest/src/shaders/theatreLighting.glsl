@@ -192,17 +192,60 @@ vec3 earth(vec3 p, float size, float near) {
 }
 
 // Fades out with distance, before it could shimmer. toEye: direction to the viewer.
+#ifdef UNDER_WATER
+// How far a pixel reaches over a surface, to the side and up. Along a floor seen from a seat that is many times further
+// than across it, and what is finer than that has to turn into its average, or it flickers.
+#ifdef PIXELS
+void reach(vec3 p, out vec3 aside, out vec3 up) { aside = dFdx(p); up = dFdy(p); }
+#else
+void reach(vec3 p, out vec3 aside, out vec3 up) { aside = vec3(0.0); up = vec3(0.0); }
+#endif
+
+// A shell of the carpet, from its middle: its shade, how much of it is gold thread, and how much of it a pixel covers.
+vec3 shellPart(vec2 from, float size, vec3 aside, vec3 along) {
+  float r = length(from);
+  vec2 way = from / max(r, 0.001);
+  float covers = abs(dot(way, aside.xz)) + abs(dot(way, along.xz)) + 0.0005;
+  float rib = size / 6.0 - abs(fract(r / size * 3.0) - 0.5) * size / 3.0;
+  float soft = 0.0025 + 0.8 * covers;
+  float line = (1.0 - smoothstep(max(0.0045 - soft, 0.0), 0.0045 + soft, rib)) * 0.0045 / (0.0045 + soft);
+  line = mix(line, 0.12, smoothstep(0.012, 0.034, soft));
+  float shade = mix(0.8 + 0.45 * r / size, 1.07, smoothstep(0.04, 0.16, covers));
+  return vec3(shade, line, covers);
+}
+
+// The bronze line round the carpet by the stage, half on the carpet and half on the stone (DeepSea.floor).
+vec3 inlaid(vec3 albedo, vec3 p, vec3 aside, vec3 up) {
+  if (p.y > 0.01 || p.y < -0.01) return albedo;
+  vec2 off = vec2(abs(p.x) - 4.75, p.z + 1.25);
+  vec2 wide = abs(aside.xz) + abs(up.xz) + 0.0005;
+  bool front = off.y > off.x;
+  float d = front ? off.y : off.x;
+  float w = 1.2 * (front ? wide.y : wide.x);
+  float line = clamp((0.024 - abs(d)) / w + 0.5, 0.0, 1.0) * min(0.048 / w, 1.0);
+  return mix(albedo, vec3(0.210, 0.120, 0.054), line);
+}
+#endif
+
 // UNDER_WATER is set for the Deep sea place alone, which has materials of its own and none of the others' patterns. On a
 // Quest every pixel pays for all the patterns a shader holds, also for those it doesn't show: about 2.5 ms a frame there.
 vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away, vec3 toEye) {
+#ifdef UNDER_WATER
+  vec3 aside, rise;
+  reach(p, aside, rise); // Before any branch: within one it needn't be right.
+#endif
   if (weave.w == 0.0) return albedo;
   vec3 scale = weave.xyz;
   if (kind == 49) albedo *= 0.84 + 0.32 * noise(p * vec3(11.0, 1.5, 11.0)); // Pile brushed downwards.
 #ifdef UNDER_WATER
   if (kind == 64 && away < 16.0) {
     // Pale veins where two slow waves of grain meet.
+    float covers = max(length(aside), length(rise));
     float vein = abs(noise(p * 1.9 + 3.0) + 0.5 * noise(p * 4.3 + 11.0) - 0.75);
-    albedo += vec3(0.030, 0.038, 0.036) * (1.0 - smoothstep(0.0, 0.035 + away * 0.002, vein)) * (1.0 - smoothstep(6.0, 16.0, away));
+    float thick = 0.035 + away * 0.002;
+    float soft = thick + 3.0 * covers;
+    albedo += vec3(0.030, 0.038, 0.036) * (1.0 - smoothstep(0.0, soft, vein)) * (thick / soft) * (1.0 - smoothstep(6.0, 16.0, away));
+    albedo = inlaid(albedo, p, aside, rise);
   }
   if (kind == 65 && away < 15.0) {
     // Rows of shells, each half behind the next, with three ribs of gold thread.
@@ -210,11 +253,13 @@ vec3 material(int kind, vec4 weave, vec3 albedo, vec3 p, float away, vec3 toEye)
     float row = floor(p.z / SHELL);
     float up = p.z - row * SHELL;
     float across = (fract(p.x / (2.0 * SHELL) + 0.5 * mod(row, 2.0)) - 0.5) * 2.0 * SHELL;
-    float r = length(vec2(across, up));
-    if (r > SHELL) r = length(vec2(SHELL - abs(across), up - SHELL));
-    float rib = abs(fract(r / SHELL * 3.0) - 0.5) * SHELL / 3.0;
-    float line = seam(SHELL / 6.0 - rib, 0.0045, away);
-    albedo = mix(albedo * (0.8 + 0.45 * r / SHELL), vec3(0.150, 0.088, 0.032), line * 0.75 * (1.0 - smoothstep(7.0, 15.0, away)));
+    // The shell in front and the one behind it, mixed where a pixel has some of both.
+    vec2 near = vec2(across, up);
+    vec3 part = shellPart(near, SHELL, aside, rise);
+    float front = clamp((SHELL + 0.0045 - length(near)) / part.z + 0.5, 0.0, 1.0);
+    if (front < 1.0) part = mix(shellPart(near - vec2(across < 0.0 ? -SHELL : SHELL, SHELL), SHELL, aside, rise), part, front);
+    albedo = mix(albedo * part.x, vec3(0.150, 0.088, 0.032), part.y * 0.75 * (1.0 - smoothstep(7.0, 15.0, away)));
+    albedo = inlaid(albedo, p, aside, rise);
   }
 #else
   if (kind == 59) p = vec3(dot(p, vec3(0.990, 0.140, 0.0)), 0.0, dot(p, vec3(0.104, -0.738, -0.666)));

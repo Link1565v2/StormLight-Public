@@ -34,8 +34,10 @@ import app.stormlight.cinema.Environment
 import app.stormlight.cinema.FingerHold
 import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.FistShape
+import app.stormlight.cinema.LetGo
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.PadAction
+import app.stormlight.cinema.PinkyTap
 import app.stormlight.cinema.PullRound
 import app.stormlight.cinema.SeatPick
 import app.stormlight.cinema.SidePush
@@ -157,7 +159,7 @@ class ImmersiveActivity : AppSystemActivity() {
             // Locked bare hands press nothing on the menus either; only snacks are theirs.
             // (Nor does a fist that exercises: the headset may take it for a pinch.)
             { bare -> stage?.lockPresses(bare && (model.handsLocked.value || exercising())) },
-            { hand -> HandReader.middle(scene, hand) }, ::countReps, reps::moves, { lockHold = it }, ::pinchesScreen) {
+            { hand -> HandReader.middle(scene, hand) }, ::countReps, reps::moves, { lockHold = it }, ::pinchesScreen, ::onPinky) {
               hands = it
             })
   }
@@ -690,6 +692,26 @@ class ImmersiveActivity : AppSystemActivity() {
     }
   }
 
+  private val pinkyTaps = List(2) { PinkyTap() }
+
+  /**
+   * Follows the thumb and little finger of the left (0) or right (1) [hand], null while it isn't seen as a bare one: a tap
+   * brings back what was thrown last (see [PinkyTap]). Returns whether the hand is at that, and so doing nothing else.
+   */
+  private fun onPinky(side: Int, hand: Entity?, busy: Boolean): Boolean {
+    val now = SystemClock.uptimeMillis()
+    val head = HandReader.head
+    val id = hand?.id?.toInt()
+    val joints = HandReader.joints[side].takeIf { id != null && head[3] != 0f }
+    val other = busy || model.handsLocked.value || HandReader.calls[side] || muted[side] || reps.moves(side, now) ||
+        id?.let(snacks::gripping) == true || hand?.let(barHands::owns) == true || (hand != null && grip?.hand == hand)
+    if (pinkyTaps[side].update(joints, head, head.copyOfRange(4, 7), other, now) && id != null) {
+      model.items.reload(id)
+      barToggledAt = now // (The same tap may be seen as a thumb's too.)
+    }
+    return pinkyTaps[side].owns(now)
+  }
+
   private var pullHand: Entity? = null
   private var pull: PullRound? = null
   /** How far this pull has turned the view so far, in degrees to the right. */
@@ -741,7 +763,7 @@ class ImmersiveActivity : AppSystemActivity() {
     // (Nor is what the thumb of a fist that exercises seems to do.)
     val time = SystemClock.uptimeMillis()
     // (Or that of a hand that holds something to throw.)
-    fun counts(side: Int) = !reps.owns(side, time) && sideIds[side]?.let(snacks::gripping) != true
+    fun counts(side: Int) = !reps.owns(side, time) && !pinkyTaps[side].owns(time) && sideIds[side]?.let(snacks::gripping) != true
     val swiped = made and (if (counts(0)) -1 else LEFT_THUMB.inv()) and (if (counts(1)) -1 else RIGHT_THUMB.inv())
     if (swiped == 0) return
     if (model.handsLocked.value) return
@@ -948,13 +970,21 @@ class ImmersiveActivity : AppSystemActivity() {
           pressing = pressing || controller.buttonState and ButtonBits.AllButtonClickMask != 0
           val bare = controller.type == ControllerType.HAND
           if (bare && !handBeams) return@mapNotNull null
+          // A line to a bar that is held ends on it, though the bar only follows gently, or stays put while it resizes.
+          if (barHands.holder == entity) return@mapNotNull stage.heldPanel?.let { stage.lineToBar(it, pose.t, pose.forward()) }
+          if (barHands.stretcher(now) == entity) return@mapNotNull null
+          if (grip?.hand == entity) return@mapNotNull stage.lineToBar(null, pose.t, pose.forward())
           val hit =
               scene.lineSegmentIntersect(pose.t, pose.t + pose.forward() * BEAM_REACH)
                   ?.takeUnless { onBar == false && stage.isBar(it.entity) }
+          if (grab != null && grab.second < (hit?.distance ?: Float.MAX_VALUE))
+              return@mapNotNull stage.lineToBar(grab.first, pose.t, pose.forward())
+          if (!stage.isPanel(hit?.entity) && stage.handleAim(pose.t, pose.forward()) == 2)
+              return@mapNotNull stage.lineToBar(null, pose.t, pose.forward())
           if (bare) {
             if (stage.isPanel(hit?.entity)) return@mapNotNull null
           } else if (stage.isPanel(hit?.entity)) panel = true
-          Triple(pose.t, pose.q, listOfNotNull(hit?.distance, grab?.second).minOrNull() ?: BEAM_MISS)
+          Triple(pose.t, pose.q, hit?.distance ?: BEAM_MISS)
         }
     // Not while a button is down: a slider being dragged keeps its hold wherever the hand goes.
     if (!pressing) stage.passPointers(overBar)
@@ -1223,6 +1253,7 @@ private class RemoteSystem(
     private val onHold: (done: Float?) -> Unit,
     /** Whether a bare hand that begins to pinch takes hold of the screen's bar. */
     private val pinchesScreen: (hand: Entity) -> Boolean,
+    private val pinkies: (side: Int, hand: Entity?, busy: Boolean) -> Boolean,
     private val onHands: (List<Hand>) -> Unit,
 ) : SystemBase() {
   /** How far apart two pinching bare hands were last frame, while they stretch the screen. */
@@ -1231,6 +1262,8 @@ private class RemoteSystem(
   private val pinches = HashMap<Entity, Int>()
   /** The left and the right hand's middle-finger pinch. */
   private val middles = List(2) { FingerHold { FingerHold.lockMs(locked()) } }
+  /** Whether the left and the right hand begin to let go of what they hold. */
+  private val letGo = List(2) { LetGo() }
   /** The bare hand whose pinch turns the view, once it has. */
   private var pulling: Entity? = null
   private var gripping: Entity? = null
@@ -1269,6 +1302,11 @@ private class RemoteSystem(
         val side = if (entity == body?.leftHand) 0 else if (entity == body?.rightHand) 1 else null
         val middle = side?.let(middleOf)
         if (side != null) bareHands[side] = true
+        // (A tap of the little finger that brings something to throw isn't a fist.)
+        if (side != null && pinkies(side, entity.takeIf { middle != null }, spread != null || pulling == entity || entity in pinches)) {
+          buttons = buttons and GRIP.inv()
+          down = down and GRIP.inv()
+        }
         // A bare hand has no grip button: a pinch, or a fist, near a snack picks it up instead
         // of pointing, and opening the hand throws it.
         val closed = buttons and (TRIGGER or GRIP) != 0
@@ -1291,7 +1329,8 @@ private class RemoteSystem(
           continue
         }
         val grabbing = closed && at != null && grabs(entity, at, aiming == entity)
-        if (at != null) hands += Hand(entity.id.toInt(), at, grabbing, bare = true, tracked = true)
+        val loosens = side != null && middle != null && letGo[side].update(HandReader.joints[side], grabbing)
+        if (at != null) hands += Hand(entity.id.toInt(), at, grabbing, bare = true, tracked = true, loosens = loosens)
         if (grabbing) {
           buttons = buttons and (TRIGGER or GRIP).inv()
           down = down and (TRIGGER or GRIP).inv()
@@ -1355,6 +1394,7 @@ private class RemoteSystem(
     for (i in 0..1) if (!bareHands[i]) {
       follow(i, null, taps = false)
       exercises(i, null, false, false, false)
+      pinkies(i, null, false)
     }
     onHold(middles.mapNotNull { it.progress }.maxOrNull())
     // The first hand keeps the screen until it lets go.

@@ -1075,12 +1075,14 @@ class App(private val options: Options, quit: () -> Unit) {
     val clicked = down && !wasDown
     wasDown = down
     val hits = pointable.mapNotNull { item -> item.board?.hit(ray)?.let { item to it } }
+    val onBar = bars.at(ray)?.second
     // A drag stays on its panel, even when the pointer slips off the edge.
     val found =
         hits.find { pressed && it.first === target }
             ?: hits
                 .filter { (item, hit) -> hit.inside && (item !== boards[1] || hit.v >= 1 - barFilled) }
                 .minByOrNull { it.second.distance }
+                ?.takeIf { bars.hand == null && it.second.distance < (onBar ?: Float.MAX_VALUE) }
     val old = target
     if (old != null && found?.first !== old) {
       val release = pressed
@@ -1093,7 +1095,7 @@ class App(private val options: Options, quit: () -> Unit) {
     target = found?.first
     if (found == null) {
       // On the bar under a menu, which moves it: nothing behind that counts.
-      bars.at(ray)?.let { (_, distance) ->
+      onBar?.let { distance ->
         seats.away()
         aim = null
         return distance
@@ -1159,11 +1161,13 @@ class App(private val options: Options, quit: () -> Unit) {
   var handle = 0
     private set
 
+  private fun screenBar() = placement?.let { CinemaLayout.handle(model.cinema.value, it) }
+
   /** What a pointer is on: 0 neither, 1 the floating screen, 2 the bar under it. */
   private fun handleAim(ray: Ray?): Int {
     if (ray == null || !screenMoves) return 0
     val place = placement ?: return 0
-    val bar = CinemaLayout.handle(model.cinema.value, place) ?: return 0
+    val bar = screenBar() ?: return 0
     return CinemaLayout.handleAim(
         bar, place, V3(ray.origin.x, ray.origin.y, ray.origin.z), V3(ray.direction.x, ray.direction.y, ray.direction.z))
   }
@@ -1295,8 +1299,9 @@ class App(private val options: Options, quit: () -> Unit) {
     val ray = hand.ray ?: return emptyList()
     val distance = point(ray, hand.select, scroll, wakes = false)
     if (target == null && bars.hand == null && music.menuOpen) scrollMenu(scroll)
-    // The beam always shows, so the viewer can see what they point at.
-    return listOf(ray to (distance ?: 5f))
+    // The beam always shows, so the viewer can see what they point at. On a bar it ends there.
+    val onBar = if (target != null) null else bars.line(hand) ?: if (handle == 2) screenBar()?.let { bars.line(ray, it) } else null
+    return listOf(onBar ?: (ray to (distance ?: 5f)))
   }
 
   /**

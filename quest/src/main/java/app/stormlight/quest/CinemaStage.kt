@@ -585,6 +585,24 @@ class CinemaStage(
           }
           .minByOrNull { it.second }
 
+  /**
+   * The line of a pointer on the bar of panel [index], or holding it, or on the screen's bar for null: where it starts,
+   * its turn and its length, as [showBeams] takes it. It ends on the bar, never beyond it.
+   */
+  fun lineToBar(index: Int?, from: Vector3, way: Vector3): Triple<Vector3, Quaternion, Float>? {
+    val bar = (if (index != null) grabBar(index) else CinemaLayout.handle(settings, screenPlace())) ?: return null
+    val start = V3(from.x, from.y, from.z)
+    val line = PanelMove.touch(bar, start, V3(way.x, way.y, way.z)) - start
+    val flat = kotlin.math.hypot(line.x, line.z)
+    val yaw = Math.toDegrees(kotlin.math.atan2(line.x, line.z).toDouble()).toFloat()
+    val pitch = Math.toDegrees(kotlin.math.atan2(line.y, flat).toDouble()).toFloat()
+    return Triple(from, facing(yaw, pitch), kotlin.math.hypot(flat, line.y))
+  }
+
+  /** The panel whose bar is held, or null. */
+  val heldPanel
+    get() = panelMove.held
+
   /** Shows the bars of the panels that show, bright for one in [lit] or held. */
   fun showGrabBars(lit: Set<Int>) {
     for (i in 0..1) {

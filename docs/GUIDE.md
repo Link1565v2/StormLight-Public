@@ -338,7 +338,8 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 | Sit somewhere else (cinemas) | Point at a seat until it's marked, then trigger (the first pull brings the mark back when it has rested). Bare hands: pinch and hold, point, let go; or a quick pinch on a marked seat. Or Front, Middle, Back in the settings. Not while the main menu is open | Point and click |
 | Watch with friends | **Watch together** in the menu | Same |
 | Throw tomatoes or popcorn (cinemas) | Reach into the bowl or tub beside you, hold the grip (bare hands: pinch or make a fist), swing and let go. Look where you want it to land: throws are helped that way | T or P, then click where it should go |
-| Throw something else | **Items** in the menu or on the player bar: point at one and choose it, and it's in that hand. Take hold (grip; bare hands: pinch or make a fist), swing and let go. B or Y (bare hands: a short middle-finger pinch) puts it away | I, or **Items**, then click where it should go; right-click puts it away |
+| Get the last thing you threw again (bare hands) | Raise a hand to where you are looking, keep it still, and tap your thumb and little finger together with the other fingers clear. Not while your hands are locked | |
+| Throw something else | **Items** in the menu or on the player bar: point at one and choose it, and it's in that hand. Take hold (grip; bare hands: pinch or make a fist), swing and let go. A bare hand can also just swing forwards. B or Y (bare hands: a short middle-finger pinch) puts it away | I, or **Items**, then click where it should go; right-click puts it away |
 | Hit or catch something in the air | Swing a hand, open or closed, or what it holds, into it. To catch it, take hold as it comes (grip; bare hands: pinch or make a fist) | Click it |
 | Face the screen again | Quest: hold the Meta button. PC: hold B or Y | F11 |
 | Look around | Turn your head | Drag with the right button |

@@ -186,6 +186,10 @@ void seaCorner(
     } else {
       at += 0.45 * vec3(sin(swung(0.071, time) + mine.x * ROUND), sin(swung(0.053, time) + mine.y * ROUND), sin(swung(0.063, time) + mine.z * ROUND));
     }
+    // One smaller than a pixel would come and go as the head moves, so it gets larger and fainter instead.
+    float real = size;
+    size = max(size, 0.0026 * length(eye - at));
+    cover *= real * real / (size * size);
     vec3 facing = normalize(eye - at);
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), facing));
     at += (right * corner.x + cross(facing, right) * corner.y) * size;
@@ -215,7 +219,8 @@ void seaCorner(
 #elif SEA_KIND == KIND_WINDOWS || SEA_KIND == KIND_FLOOR
   colour = mix(behind, paint * mix(dim.x, dim.y, 0.4), clear);
 #if SEA_KIND == KIND_WINDOWS
-  more.zw = vec2(dim.y * carry.g, carry.r / carry.g);
+  // The windows are set into the wall, so from the side they can't be seen. They would be a thin, restless line there.
+  more.zw = vec2(dim.y * carry.g * smoothstep(0.10, 0.50, abs(dot(seen, way))), carry.r / carry.g);
 #else
   more.z = dim.x * clear.g * (1.0 - smoothstep(18.0, 46.0, away));
 #endif
@@ -280,10 +285,10 @@ vec4 seaColour(vec3 colour, vec4 more, int part, float time) {
   vec2 wide = max(fwidth(more.xy), vec2(0.0001));
   vec2 cell = floor(more.xy);
   vec2 off = abs(more.xy - cell - 0.5);
-  vec2 pane = clamp((vec2(0.27, 0.33) - off) / wide + 0.5, 0.0, 1.0);
+  vec2 pane = clamp(min((vec2(0.27, 0.33) - off) / wide + 0.5, vec2(0.54, 0.66) / wide), 0.0, 1.0);
   float who = speck(cell + 7.0);
   float lit = step(0.52, who) * (0.35 + 1.3 * fract(who * 17.0));
-  float small = smoothstep(0.35, 1.1, max(wide.x, wide.y));
+  float small = smoothstep(0.35, 0.95, max(wide.x, wide.y));
   float all = mix(pane.x * pane.y * lit, 0.36 * 0.48, small);
   vec3 lamp = mix(vec3(1.0, 0.56, 0.24), vec3(0.62, 0.86, 0.62), 0.55 * step(0.86, fract(who * 5.0)));
   // The same average colour, too, once they are that small.
@@ -323,7 +328,7 @@ vec4 seaColour(vec3 colour, vec4 more, int part, float time) {
     float r = length(from);
     float bead = 1.0 - smoothstep(size - soft, size + soft, r);
     float side = clamp(0.5 - from.y / size * 0.5, 0.0, 1.0);
-    float all = mix(bead * (0.25 + 0.75 * side * side) * step(more.y / 14.0, fract(who * 37.0)), 0.03, smoothstep(0.4, 1.0, soft));
+    float all = mix(bead * (0.25 + 0.75 * side * side) * step(more.y / 14.0, fract(who * 37.0)), 0.03, smoothstep(0.10, 0.34, soft));
     float veil = 0.08 * max(1.0 - more.y / 14.0, 0.0);
     light = vec4(colour * (all * 0.30 + veil), 0.10 * all + 0.5 * veil);
   }

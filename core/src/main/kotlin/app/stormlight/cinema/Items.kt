@@ -128,7 +128,8 @@ object Items {
  * whether another one comes after each throw, as [save] kept it.
  */
 class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
-  private class Ask(val kind: Snack?, val once: Boolean)
+  /** [again]: whatever was thrown last, into [hand]. */
+  private class Ask(val kind: Snack?, val once: Boolean, val again: Boolean = false, val hand: Int? = null)
 
   private val asked = AtomicReference<Ask?>()
 
@@ -167,6 +168,11 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
     asked.set(Ask(kind, once))
   }
 
+  /** Brings what was thrown last, or else chosen last, into [hand], unless that holds something already. */
+  fun reload(hand: Int) {
+    asked.set(Ask(null, false, again = true, hand = hand))
+  }
+
   /** Whatever was chosen is gone from the hand, unthrown. */
   fun putAway() {
     asked.set(Ask(null, true))
@@ -180,6 +186,10 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
   private var wait = 0f
   /** The next one is only another of the same: a hand that caught something meanwhile keeps that. */
   private var next = false
+  /** The hand it is meant for: the one that chose it, and then keeps throwing. And how long that hasn't been seen. */
+  private var home: Int? = null
+  private var homeIsMouse = false
+  private var unseen = 0f
 
   /** True while something is to come into a hand: a mouse holds one out for it. */
   val wanting: Boolean
@@ -190,11 +200,16 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
     get() = kind != null || asked.get()?.kind != null
 
   /**
-   * Once a frame, before [Snacks.step]. [chooser] is the hand that points at the menus: what is asked for goes there, or to
-   * the other hand while that one isn't seen. [on]: things can be thrown here now.
+   * Once a frame, before [Snacks.step]. [chooser] is the hand that points at the menus: what is asked for goes there, and so
+   * does each one after it, whichever hand points by then. A hand is often lost from sight as it throws, so the other one
+   * gets it only once that has lasted. [on]: things can be thrown here now.
    */
   fun follow(snacks: Snacks, hands: List<Hand>, chooser: Int?, on: Boolean, seconds: Float) {
-    val ask = asked.getAndSet(null)
+    val ask = asked.getAndSet(null)?.let { one ->
+      if (!one.again) return@let one
+      val kind = snacks.lastThrown?.takeIf(Items::throwable) ?: _last.value
+      if (kind == null || one.hand?.let(snacks::holding) != null) null else Ask(kind, false, hand = one.hand)
+    }
     if (!on) {
       if (kind != null || ask != null) stop(snacks)
       return
@@ -204,6 +219,9 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
       kind = ask.kind
       once = ask.once
       next = false
+      home = ask.hand ?: chooser
+      homeIsMouse = hands.any { it.id == home && !it.solid }
+      unseen = 0f
     }
     val held = hand
     if (held != null && snacks.holding(held) == null) {
@@ -220,11 +238,13 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
     if (wanted != null && hand == null) {
       wait -= seconds
       if (wait <= 0f) {
-        val to = find(hands, chooser)
+        val to = find(hands, chooser, seconds)
         if (to != null && next && snacks.holding(to.id) != null) wait = PAUSE
         else if (to != null) {
           snacks.give(wanted, to)
           hand = to.id
+          home = to.id
+          homeIsMouse = !to.solid
           wait = 0f
         }
       }
@@ -233,10 +253,16 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
   }
 
   /** The hand it goes to: not one that holds on to something else. */
-  private fun find(hands: List<Hand>, chooser: Int?): Hand? {
-    var other: Hand? = null
-    for (one in hands) if (one.id == chooser) return one else if (other == null) other = one
-    return other
+  private fun find(hands: List<Hand>, chooser: Int?, seconds: Float): Hand? {
+    hands.find { it.id == home }?.let {
+      unseen = 0f
+      return it
+    }
+    val other = hands.find { it.id == chooser } ?: hands.firstOrNull() ?: return null
+    unseen += seconds
+    // (A headset put on or taken off swaps the mouse for hands.)
+    val swapped = homeIsMouse == other.solid
+    return other.takeIf { home == null || swapped || unseen > if (next) GONE else MISSING }
   }
 
   private fun stop(snacks: Snacks) {
@@ -250,6 +276,9 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
   private companion object {
     /** The next one comes this long after a throw, in seconds. */
     const val PAUSE = 0.35f
+    /** How long the other hand waits for the one that chose it, and for the one that threw the last, in seconds. */
+    const val MISSING = 1f
+    const val GONE = 20f
     /** Slower than this, in metres a second, it was put down rather than thrown. */
     const val REAL = 1.2f
   }

@@ -34,6 +34,7 @@ float noise(vec3 p) {
   return textureLod(grain, fract(at), 0.0).r;
 }
 
+#define PIXELS
 #include <theatreFilm.glsl>
 #include <theatreLighting.glsl>
 

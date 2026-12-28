@@ -3,6 +3,7 @@ package app.stormlight
 import app.stormlight.cinema.FingerHold
 import app.stormlight.cinema.FingerHold.Result
 import app.stormlight.cinema.LockPose
+import app.stormlight.cinema.PinkyTap
 import app.stormlight.cinema.MiddlePinch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -145,6 +146,38 @@ class FingerHoldTest {
     assertFalse("not touching", means { hand(0.25f, 0.4f, index = 0.08f, middle = 0.035f) })
     assertTrue("trembling", means { hand(0.25f, 0.4f, right = 0.1f + 0.01f * (it % 2)) })
     assertFalse("moving", means { hand(0.25f, 0.4f, right = -0.2f + 0.004f * it) })
+  }
+
+  /** A raised hand whose thumb is [little] from the little fingertip, and further from the others. */
+  private fun pinky(little: Float, index: Float = 0.07f, middle: Float = 0.06f, ring: Float = 0.035f, down: Float = 0.25f, right: Float = 0.1f) =
+      hand(down, 0.4f, index, middle, right).also {
+        it[20 * 4] += ring
+        it[25 * 4 + 1] += little
+      }
+
+  /** How many taps come of a hand that closes for [ms] after [before], as [shape] has it: closed or not, and when. */
+  private fun taps(ms: Long = 200, before: Long = 800, busy: (Long) -> Boolean = { false }, shape: (Boolean, Long) -> FloatArray?): Int {
+    val tap = PinkyTap()
+    return (0L..2_500L step 14).count { t ->
+      tap.update(shape(t in before until before + ms, t), floatArrayOf(0f, 1.2f, 0f), floatArrayOf(0f, 0f, -1f), busy(t), t)
+    }
+  }
+
+  @Test
+  fun `a thumb that taps the little finger counts once, with the guards of the lock`() {
+    fun touch(on: Boolean) = if (on) 0.015f else 0.06f
+    assertEquals("a tap", 1, taps { on, _ -> pinky(touch(on)) })
+    assertEquals("trembling", 1, taps { on, t -> pinky(touch(on), right = 0.1f + 0.01f * (t / 14 % 2)) })
+    assertEquals("a flicker is still one", 1, taps(300) { on, t -> pinky(touch(on && t !in 900L..930L)) })
+    assertEquals("held", 0, taps(1_000) { on, _ -> pinky(touch(on)) })
+    assertEquals("in the lap", 0, taps { on, _ -> pinky(touch(on), down = 0.6f) })
+    assertEquals("moving", 0, taps { on, t -> pinky(touch(on), right = -0.3f + 0.0004f * t) })
+    assertEquals("only just raised", 0, taps { on, t -> pinky(touch(on), right = if (t < 700) 0.4f else 0.1f) })
+    assertEquals("a fist", 0, taps { on, _ -> if (on) pinky(0.015f, index = 0.02f, middle = 0.02f, ring = 0.02f) else pinky(0.06f) })
+    assertEquals("the ring finger", 0, taps { on, _ -> pinky(if (on) 0.03f else 0.06f, ring = if (on) 0.015f else 0.035f) })
+    assertEquals("the middle finger", 0, taps { on, _ -> pinky(0.06f, middle = touch(on)) })
+    assertEquals("busy", 0, taps(busy = { it in 850L..870L }) { on, _ -> pinky(touch(on)) })
+    assertEquals("lost from sight", 0, taps { on, t -> if (t in 850L..900L) null else pinky(touch(on)) })
   }
 
   @Test

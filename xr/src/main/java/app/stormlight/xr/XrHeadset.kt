@@ -410,6 +410,7 @@ class XrHeadset(activity: Activity) {
       // Nothing is held while another app has the controllers (the headset's own menu, say).
       // A pinch always selects, whatever the trigger was changed to.
       hand.hold(frame[base + 8].toInt().takeIf { it >= 0 }, if (hand.bare) BARE else pads)
+      hand.calls = hand.bare && frame[base + 8] >= CALLS && frame[base + 8].toInt() and CALLS != 0
       hand.x = frame[base + 9]
       hand.y = frame[base + 10]
       hand.ray = if (frame[base] == 0f) null else Ray(Vector3f(), Vector3f(), Vector3f()).also { place(it, world, base) }
@@ -474,6 +475,8 @@ class XrHeadset(activity: Activity) {
     /** Where the held controllers' poses start in the frame array. */
     private const val GRIPS = HANDS + 2 * JOINT_FLOATS
     private val BARE = PadMap()
+    /** Among the buttons: a bare hand's palm is turned to the face (see readHand in xr.cpp). */
+    private const val CALLS = 256
     private const val THUMB_TIP = 5
     private const val INDEX_TIP = 10
 

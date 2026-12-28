@@ -39,10 +39,12 @@ import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
 import app.stormlight.cinema.FingerHold
 import app.stormlight.cinema.FistShape
+import app.stormlight.cinema.LetGo
 import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.Hand
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.Snack
+import app.stormlight.cinema.PinkyTap
 import app.stormlight.cinema.Snacks
 import app.stormlight.cinema.V3
 import app.stormlight.cinema.Venue
@@ -389,8 +391,12 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         // As loose as a bare hand on the Quest: a controller's aim point isn't quite where the
         // hand closes.
         val at = hand.fingers ?: hand.ray?.origin ?: return@mapIndexedNotNull null
-        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip && !bars.owns(hand), bare = true, tracked = hand.bare)
+        val loosens = hand.joints?.let { letGo[i].update(it, hand.bare && grabs[i]) } ?: false
+        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip && !bars.owns(hand), bare = true, tracked = hand.bare, loosens = loosens)
       }
+
+  /** Whether each bare hand begins to let go of what it holds. */
+  private val letGo = List(2) { LetGo() }
 
   // ---- Moving the screen ----
 
@@ -563,10 +569,11 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     val clicked = down && !wasDown
     wasDown = down
     val hits = pointable.mapNotNull { item -> item.board?.hit(ray)?.let { item to it } }
+    val onBar = bars.at(ray)?.second
     // A drag stays on its panel, even when the pointer slips off the edge.
     val found =
         hits.find { pressed && it.first === target }
-            ?: panelsAt(ray).minByOrNull { it.second.distance }
+            ?: panelsAt(ray).minByOrNull { it.second.distance }?.takeIf { bars.hand == null && it.second.distance < (onBar ?: Float.MAX_VALUE) }
     val old = target
     if (old != null && found?.first !== old) {
       val release = pressed
@@ -579,7 +586,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     target = found?.first
     if (found == null) {
       // On the bar under a menu, which moves it: nothing behind that counts.
-      bars.at(ray)?.let { (_, distance) ->
+      onBar?.let { distance ->
         seats.away()
         aim = null
         return distance
@@ -648,11 +655,13 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   var handle = 0
     private set
 
+  private fun screenBar() = placement?.let { CinemaLayout.handle(model.cinema.value, it) }
+
   /** What a pointer is on: 0 neither, 1 the floating screen, 2 the bar under it. */
   private fun handleAim(ray: Ray?): Int {
     if (ray == null || !screenMoves) return 0
     val place = placement ?: return 0
-    val bar = CinemaLayout.handle(model.cinema.value, place) ?: return 0
+    val bar = screenBar() ?: return 0
     return CinemaLayout.handleAim(
         bar, place, V3(ray.origin.x, ray.origin.y, ray.origin.z), V3(ray.direction.x, ray.direction.y, ray.direction.z))
   }
@@ -799,6 +808,27 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     }
     val at = floatArrayOf(head.at.x, head.at.y, head.at.z)
     return lockPoses[i].update(joints, at, floatArrayOf(head.forward.x, head.forward.y, head.forward.z), now / 1_000_000)
+  }
+
+  private val pinkyTaps = List(2) { PinkyTap() }
+
+  /** A bare hand's thumb that taps its little finger brings back what was thrown last (see [PinkyTap]). */
+  private fun followPinky(i: Int, hand: HandInput, now: Long) {
+    val head = viewer
+    val joints = hand.joints.takeIf { hand.bare }
+    val at = FloatArray(3)
+    val forward = FloatArray(3)
+    if (head != null) {
+      floatArrayOf(head.at.x, head.at.y, head.at.z).copyInto(at)
+      floatArrayOf(head.forward.x, head.forward.y, head.forward.z).copyInto(forward)
+    }
+    val busy = model.handsLocked.value || hand.calls || muted[i] || pumps(i) || spread != null || grabs[i] ||
+        bars.owns(hand) || hand === holdingHand || pinches[i] != Pinch.None
+    if (pinkyTaps[i].update(if (head == null) null else joints, at, forward, busy, now / 1_000_000)) {
+      model.items.reload(i)
+      barToggledAt = now // (The same tap may be seen as a thumb's too.)
+    }
+    if (pinkyTaps[i].owns(now / 1_000_000)) hand.swiped = 0
   }
 
   /** Each hand's middle-finger pinch. */
@@ -1041,6 +1071,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       // (A hand that moves or resizes a panel neither locks the hands nor goes back.)
       if (bars.owns(hand)) middles[i].spend()
       followMiddle(i, hand, now)
+      followPinky(i, hand, now)
       if (hand.back && backSince[i] != 0L && now - backSince[i] > HOLD) {
         backSince[i] = 0L // Held, so releasing it does nothing more.
         headset.recentre()
@@ -1081,8 +1112,9 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     if (target == null && bars.hand == null && music.menuOpen) scrollMenu(scroll)
     // A hand resting in a lap draws no line across the film.
     if (hand.bare && target == null && now >= handBeamUntil && !seats.showing(now / 1_000_000)) return emptyList()
-    // The beam always shows, so the viewer can see what they point at.
-    return listOf(ray to (distance ?: 5f))
+    // The beam always shows, so the viewer can see what they point at. On a bar it ends there.
+    val onBar = if (target != null) null else bars.line(hand) ?: if (handle == 2) screenBar()?.let { bars.line(ray, it) } else null
+    return listOf(onBar ?: (ray to (distance ?: 5f)))
   }
 
   /** Whether the viewer sees the app at all; not with the headset off. The main thread's. */
