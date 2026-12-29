@@ -113,8 +113,9 @@ internal object DeepSeaCity {
       kelp()
       seabed()
       // Last, as nearly everything hides some of it.
-      sheet(48, 24, SeaShape.WHITE, Sea.Part.Water, facing = MIDDLE) { u, v ->
-        val high = v * PI.toFloat()
+      // Down to where the sea floor ends, and a good way further: below that nobody can see it.
+      sheet(48, 14, SeaShape.WHITE, Sea.Part.Water, facing = MIDDLE) { u, v ->
+        val high = v * 14 / 24 * PI.toFloat()
         MIDDLE + V3(sin(u * TURN) * sin(high), cos(high), cos(u * TURN) * sin(high)) * 165f
       }
     }
@@ -450,11 +451,13 @@ internal object DeepSeaCity {
     fun at(x: Float, y: Float, o: Float) = sign.at + right * (x * s) + up * (y * s) + out * o
     val halfX = if (sign.upright) 0.95f else long / 2 + 0.35f
     val halfY = if (sign.upright) long / 2 + 0.3f else 1.2f
-    for (face in floatArrayOf(-1f, 1f)) flat(at(-halfX * face, -halfY, 0.12f * face), right * (2 * halfX * s * face), up * (2 * halfY * s), DARK, Sea.Part.Plain)
+    for (face in floatArrayOf(-1f, 1f)) flat(at(halfX * face, -halfY, 0.06f * face), right * (-2 * halfX * s * face), up * (2 * halfY * s), DARK, Sea.Part.Plain)
     val rim = listOf(-halfX to -halfY, halfX to -halfY, halfX to halfY, -halfX to halfY, -halfX to -halfY)
     for ((a, b) in rim.zipWithNext()) tube(1, 0.13f, BRONZE, 5) { at(a.first + (b.first - a.first) * it, a.second + (b.second - a.second) * it, 0f) }
     // What holds it to the tower behind.
     for (y in floatArrayOf(-0.6f, 0.6f)) tube(1, 0.10f, DARK, 4) { at(0f, halfY * y, -3.6f * it) }
+    // An upright one is taller than its tower, so a mast on the tower's tip carries the upper end.
+    if (sign.upright) tube(1, 0.16f, BRONZE, 6) { at(0f, halfY * (0.20f + 0.45f * it), -3.5f) }
     for ((i, letter) in sign.text.withIndex()) {
       val x = if (sign.upright) -0.5f else (i - (letters - 1) / 2f) * step - 0.5f
       val y = if (sign.upright) ((letters - 1) / 2f - i) * step - 0.75f else -0.75f

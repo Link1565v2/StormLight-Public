@@ -29,6 +29,7 @@ import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.SeatPick
 import app.stormlight.cinema.ChosenFinale
 import app.stormlight.cinema.RepCounter
+import app.stormlight.cinema.GestureShow
 import app.stormlight.cinema.SidePush
 import app.stormlight.cinema.ThumbMenu
 import app.stormlight.cinema.PullRound
@@ -42,6 +43,7 @@ import app.stormlight.cinema.FistShape
 import app.stormlight.cinema.LetGo
 import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.Hand
+import app.stormlight.cinema.HandPose
 import app.stormlight.cinema.Projection
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.PinkyTap
@@ -112,6 +114,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         it.headHeight.offered.value = true
         it.panelSizes.offered.value = true
         it.reps.offered.value = true
+        it.reps.sees.value = true
       }
   val together = Together(model, scope, PreferenceStore(activity.applicationContext), model.http.client)
   private val stormAmp: StormAmpLink =
@@ -353,9 +356,20 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     model.items.follow(snacks, hands, activeHand, flat, seconds)
     snacks.step(hands, seconds)
     showFinale(stage, cinema, flat, seconds)
-    val more = finale.figures() + if (flat) together.figures(cinema, seconds) else emptyList()
+    val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
+    val head = viewer
+    model.motions.update(
+        System.nanoTime() / 1_000_000, seconds, flat, cinema.environment, head?.at, head?.forward ?: V3(0f, 0f, 1f), head?.up ?: V3(0f, 1f, 0f), hands,
+        busy = { exercisesOrPoints(it.id) }, snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
+    val more = finale.figures() + model.motions.figures() + if (flat) together.figures(cinema, seconds, collider, stage.screenPlacement) else emptyList()
     val things = snacks.figures()
     stage.snacks = if (more.isEmpty()) things else things + more
+  }
+
+  /** Whether hand [i] is doing something else than a motion emote: counting reps, or using a menu or the screen. */
+  private fun exercisesOrPoints(i: Int): Boolean {
+    val hand = input.getOrNull(i) ?: return false
+    return reps.owns(i, System.nanoTime() / 1_000_000) || hand === holdingHand || bars.owns(hand) || spread != null || hand.ray?.let { panelsAt(it).isNotEmpty() } == true
   }
 
   /** What was picked from the Items menu goes from the hand, unless a menu is open over it. True if there was anything. */
@@ -368,6 +382,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   private val finale = ChosenFinale(model.reps)
   private var finaleIn: Environment? = null
   private var viewer: Head? = null
+  private var input: List<HandInput> = emptyList()
 
   /** When the reps stop, the finale chosen in Settings comes (see [ChosenFinale]). Not in a film that is all round the viewer. */
   private fun showFinale(stage: Stage, cinema: CinemaSettings, flat: Boolean, seconds: Float) {
@@ -375,14 +390,17 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     finaleIn = cinema.environment
     val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
     val head = viewer
-    if (reps.takeFinale() && flat && head != null) finale.start(head.at, head.forward, snacks.tray?.second, collider)
+    if (reps.takeFinale() && flat && head != null) {
+      finale.start(head.at, head.forward, snacks.tray?.second, collider)
+      if (finale.running) together.showFinale(model.reps.finale.value)
+    }
     finale.step(seconds, collider)
   }
 
   /** Tells the room where the viewer's head and hands are. */
   fun updatePeople(head: Head?, hands: List<Hand>) {
     snacks.look = head?.forward
-    together.update(model.cinema.value, head, hands.map { HandState(it.at, snacks.holding(it.id)) })
+    together.update(model.cinema.value, head, hands.map { HandState(it.at, snacks.holding(it.id), it.pose) })
   }
 
   /** The controllers as hands, where their grip buttons pick things up. */
@@ -392,8 +410,16 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         // hand closes.
         val at = hand.fingers ?: hand.ray?.origin ?: return@mapIndexedNotNull null
         val loosens = hand.joints?.let { letGo[i].update(it, hand.bare && grabs[i]) } ?: false
-        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip && !bars.owns(hand), bare = true, tracked = hand.bare, loosens = loosens)
+        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip && !bars.owns(hand), bare = true, tracked = hand.bare, loosens = loosens, pose = pose(i, hand))
       }
+
+  /** How a hand is held, for friends to see: its own fingers when it is bare, or round its controller. */
+  private fun pose(i: Int, hand: HandInput): HandPose? {
+    if (hand.bare) return hand.joints?.let { HandPose.of(i == 1, it) }
+    val ray = hand.ray ?: return null
+    fun v(at: Vector3f) = V3(at.x, at.y, at.z)
+    return HandPose.controller(i == 1, v(ray.origin), v(ray.direction), ray.up?.let(::v) ?: V3(0f, 1f, 0f), hand.select, hand.grip, snacks.holding(i) != null)
+  }
 
   /** Whether each bare hand begins to let go of what it holds. */
   private val letGo = List(2) { LetGo() }
@@ -984,7 +1010,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     return taps
   }
 
-  // ---- A hidden extra: a fist that goes up and down counts reps (see RepCounter) ----
+  // ---- A hidden extra: a fist or a controller that goes up and down counts reps (see RepCounter) ----
 
   private val reps = RepCounter(model.reps)
   private val fists = List(2) { FistShape() }
@@ -994,8 +1020,9 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   /** Whether a hand goes up and down like one that exercises, though it may not have done a rep yet. */
   private fun pumps(i: Int) = reps.moves(i, System.nanoTime() / 1_000_000)
 
-  /** Follows both fists, locked or not, since counting controls nothing. What a hand that exercises seems to press is dropped. */
+  /** Follows both fists or controllers, locked or not, since counting controls nothing. What a hand that exercises seems to press is dropped. */
   private fun countReps(headset: XrHeadset, now: Long) {
+    input = headset.input
     viewer = headset.viewerHead
     val head = viewer?.at
     headset.input.forEachIndexed { i, hand ->
@@ -1003,7 +1030,12 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
       val pinching = hand.select || hand.back
       if (!hand.bare || joints == null || head == null) {
         muted[i] = false
-        reps.hand(i, now, null, false, 0f, 0f, 0f, 0f, 0f, 0f)
+        val at = hand.ray?.origin
+        // (A controller's buttons go on doing what they do.)
+        if (!hand.bare && at != null && head != null) {
+          val busy = hand === holdingHand || bars.owns(hand) || snacks.holding(i) != null || snacks.waits(i)
+          reps.controller(i, now, busy, at.x, at.y, at.z, head.x, head.y, head.z)
+        } else reps.hand(i, now, null, false, 0f, 0f, 0f, 0f, 0f, 0f)
         return@forEachIndexed
       }
       val fist = fists[i].update(joints, pinching, now)
@@ -1013,7 +1045,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
               (!fist && (spread != null || pinches[i] == Pinch.Turning))
       reps.hand(i, now, fist, pinching, busy, joints, head.x, head.y, head.z)
       if (reps.moves(i, now)) middles[i].spend()
-      val exercises = reps.owns(i, now)
+      val exercises = reps.owns(i, now) || model.motions.owns(i, now)
       if (exercises) hand.swiped = 0
       muted[i] = exercises || (muted[i] && pinching)
       if (!muted[i]) return@forEachIndexed
@@ -1032,6 +1064,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   fun showReps(stage: Stage) {
     val now = System.nanoTime() / 1_000_000
     stage.reps = reps.shown
+    together.showReps(reps.shown)
     stage.repsLabel = reps.label(now)
     stage.repsSize = reps.pop(now)
     stage.repsStrength = reps.strength(now)

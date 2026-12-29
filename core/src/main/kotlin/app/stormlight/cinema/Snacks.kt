@@ -476,7 +476,11 @@ class Hand(
     val solid: Boolean = true,
     /** Its fingers begin to come off what it holds, though the headset still takes it for closed (see [LetGo]). */
     val loosens: Boolean = false,
-)
+    /** How it is held, for friends in a room to see, where that is known. */
+    val pose: HandPose? = null,
+) {
+  fun posed(pose: HandPose?) = Hand(id, at, grip, bare, tracked, solid, loosens, pose)
+}
 
 /**
  * Something let go of: what it is, where, and how fast it went. Everyone in a room knows it by this, so [was] tells which
@@ -649,6 +653,15 @@ class Snacks(private val random: Random = Random(11)) {
       piece.thrownFrom = t.at
       set(piece, t.velocity, t.velocity.length() > 1f)
     }
+  }
+
+  /** Throws a [kind] that comes from nowhere, for a hand that only made the move. False where nothing can fly. */
+  fun toss(kind: Snack, at: V3, velocity: V3): Boolean {
+    if (!ready || cinema?.snacks == false) return false
+    val thrown = listOf(Thrown(kind, at, velocity))
+    launch(thrown)
+    onThrow?.invoke(thrown)
+    return true
   }
 
   // ---- Hitting what is in the air ----

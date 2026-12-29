@@ -92,6 +92,8 @@ class VoiceMixer {
     val frames = ArrayDeque<ShortArray>()
     var started = false
     @Volatile var lastHeard = 0L
+    /** How loud the last frame was. */
+    @Volatile var level = 0f
   }
 
   private val streams = ConcurrentHashMap<Int, Stream>()
@@ -103,6 +105,9 @@ class VoiceMixer {
 
   fun add(id: Int, frame: ShortArray) {
     val stream = streams.getOrPut(id) { Stream() }
+    var sum = 0f
+    for (s in frame) sum += s.toFloat() * s
+    stream.level = sqrt(sum / frame.size.coerceAtLeast(1))
     synchronized(stream) {
       stream.frames.addLast(frame)
       // Behind by more than a fifth of a second: catch up rather than lag for ever.
@@ -120,6 +125,9 @@ class VoiceMixer {
     streams.clear()
     places.clear()
   }
+
+  /** How loud [id] is right now, as the average of a frame's samples: 0 while they are quiet. */
+  fun loudness(id: Int): Float = streams[id]?.takeIf { System.currentTimeMillis() - it.lastHeard < 120 }?.level ?: 0f
 
   /** Who has been heard in the last moment. */
   fun talking(): Set<Int> {

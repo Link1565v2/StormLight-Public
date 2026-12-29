@@ -366,6 +366,7 @@ class MainWindow(private val options: Options) {
       app.sound.headset = true
       app.headsetOn.value = true
       app.model.headHeight.offered.value = true
+      app.model.reps.offered.value = true
       app.plainBar = null
       app.windowBar = null
       app.hints = null
@@ -388,6 +389,9 @@ class MainWindow(private val options: Options) {
     app.sound.headset = false
     app.headsetOn.value = false
     app.model.headHeight.offered.value = false
+    app.model.reps.offered.value = false
+    app.together.showReps(0)
+    stage.reps = 0
     app.headsetGone()
     // Not straight back in: SteamVR may still be closing.
     nextAutoConnect = System.nanoTime() + AUTO_CONNECT_GAP_NS
@@ -438,6 +442,7 @@ class MainWindow(private val options: Options) {
           vr.placeModels(stage.controllerModels, stage.eye)
           app.updateSnacks(stage, app.hands(vr), seconds)
           app.updatePeople(vr.viewerHead, app.hands(vr))
+          app.showReps(stage)
           stage.marked = app.marked
           stage.aim = app.aim
           stage.handle = app.handle
@@ -795,6 +800,12 @@ class MainWindow(private val options: Options) {
     val head = windowHead() ?: return
     app.model.reps.hide(false)
     scriptFinale = ChosenFinale(app.model.reps).also { it.start(head.at, head.forward, Snacks.tray(app.model.cinema.value)?.second, stage.collider) }
+  }
+
+  /** Does a motion emote as if in a headset, for a test script. */
+  fun gesture(gesture: app.stormlight.cinema.Gesture) {
+    app.pretend(windowHead())
+    app.model.motions.pretend(gesture)
   }
 
   /** Shows the headsets' rep counter, for a test script. */

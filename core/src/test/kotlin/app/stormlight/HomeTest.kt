@@ -489,6 +489,109 @@ class HomeTest {
     }
   }
 
+  /** Two whole apps in one room: what one does shows at the other, but only once they stop hiding such things. */
+  @Test
+  fun `a friend's emotes show to whoever doesn't hide them`() {
+    run(linked()) { model, _ ->
+      Relay(0, "ABC234", "secret", bindAddress = "127.0.0.1").use { relay ->
+        val (one, two) = List(2) { Together(model, this, Memory(), OkHttpClient()) }
+        for (app in listOf(one, two)) app.join("127.0.0.1:${relay.port}", "ABC234")
+        withTimeout(8000) { for (app in listOf(one, two)) app.state.first { it.mode == RoomMode.Guest && it.people.size == 2 } }
+        val cinema = app.stormlight.cinema.CinemaSettings(environment = app.stormlight.cinema.Environment.Void)
+        val head = app.stormlight.party.Head(V3(0f, 1.2f, 0f), V3(0f, 0f, 1f), V3(0f, 1f, 0f))
+        suspend fun names(seconds: Float): Set<String> {
+          val out = HashSet<String>()
+          repeat((seconds / 0.02f).toInt()) {
+            for (app in listOf(one, two)) app.update(cinema, head, emptyList())
+            out += two.figures(cinema, 0.02f).map { it.name }
+            delay(20)
+          }
+          return out
+        }
+        val popcorn = app.stormlight.cinema.Finales.of("popcorn")
+        assertTrue(model.reps.hidden.value)
+        one.showReps(7)
+        one.showFinale(popcorn)
+        val hidden = names(1f)
+        assertTrue("$hidden", hidden.any { it.startsWith("head") } && "rep7" !in hidden && "Popcorn" !in hidden)
+        model.reps.hide(false)
+        val late = names(0.6f)
+        assertTrue("the count goes on, the finale was missed: $late", "rep7" in late && "Popcorn" !in late)
+        delay(1000)
+        one.showReps(12)
+        one.showFinale(popcorn)
+        val shown = names(1f)
+        assertTrue("$shown", shown.containsAll(listOf("rep1", "rep2", "Popcorn")))
+        assertTrue("not at the one who does it", one.figures(cinema, 0.02f).none { it.name.startsWith("rep") || it.name == "Popcorn" })
+        model.reps.hide(true)
+        assertTrue(names(0.2f).none { it.startsWith("rep") || it == "Popcorn" })
+        model.reps.hide(false)
+        one.showReps(0)
+        names(0.3f)
+        assertTrue(names(0.2f).none { it.startsWith("rep") || it == "Popcorn" })
+        one.leave()
+        two.leave()
+      }
+    }
+  }
+
+  /** Whole apps in one room, the last of which comes late: each sees the others as they made themselves, and how they hold their hands. */
+  @Test
+  fun `everyone in a room sees everyone's avatar`() {
+    run(linked()) { model, _ ->
+      Relay(0, "ABC234", "secret", bindAddress = "127.0.0.1").use { relay ->
+        val other = AppModel(this, linked(), Everything, "Test", "Test", "1", Screen()) { PlexAccount(it, web.url("/api/v2")) }
+        val late = AppModel(this, linked(), Everything, "Test", "Test", "1", Screen()) { PlexAccount(it, web.url("/api/v2")) }
+        val looks = List(3) { app.stormlight.cinema.Avatar.random(kotlin.random.Random(it)) }
+        val (one, two, three) = listOf(model, other, late).map { Together(it, this, Memory(), OkHttpClient()) }
+        model.avatar.save(looks[0])
+        suspend fun Together.enter(people: Int) {
+          join("127.0.0.1:${relay.port}", "ABC234")
+          withTimeout(8000) { state.first { it.mode == RoomMode.Guest && it.people.size == people } }
+        }
+        fun Together.others() = state.value.people.filter { !it.me }.map { it.avatar }.toSet()
+        suspend fun Together.see(vararg wanted: app.stormlight.cinema.Avatar) =
+            withTimeout(8000) { state.first { s -> s.people.filter { !it.me }.map { it.avatar }.toSet() == wanted.toSet() } }
+        one.enter(1)
+        two.enter(2)
+        two.see(looks[0])
+        // The second hasn't made one, so the room gives them one.
+        assertTrue(one.others().single() in List(8) { app.stormlight.cinema.Avatar.starter(it) })
+        // Made while in the room.
+        other.avatar.save(looks[1])
+        one.see(looks[1])
+        // Several quick changes: the last is what counts.
+        repeat(12) { model.avatar.save(app.stormlight.cinema.Avatar.random(kotlin.random.Random(100 + it))) }
+        model.avatar.save(looks[2])
+        two.see(looks[2])
+        three.enter(3)
+        three.see(looks[2], looks[1])
+
+        val cinema = app.stormlight.cinema.CinemaSettings(environment = app.stormlight.cinema.Environment.Void)
+        val head = app.stormlight.party.Head(V3(0f, 1.2f, 0f), V3(0f, 0f, 1f), V3(0f, 1f, 0f))
+        val at = V3(0.2f, 1.1f, 0.4f)
+        val fist = app.stormlight.cinema.HandPose(true, at, V3(0f, 1f, 0f), V3(0f, 0f, -1f), app.stormlight.cinema.HandPose.Fist)
+        var seen = emptyList<app.stormlight.cinema.Figure>()
+        repeat(60) {
+          one.update(cinema, head, listOf(app.stormlight.party.HandState(at, null, fist)))
+          two.update(cinema, head, emptyList())
+          seen = two.figures(cinema, 0.02f)
+          delay(20)
+        }
+        // Two hands each for the one who sent some; the late one has sent no place yet.
+        val hands = seen.filter { it.name.startsWith("hand") }
+        assertEquals("${seen.map { it.name }}", 2, hands.size)
+        val right = hands.single { it.name.endsWith(".1") }
+        // A fist is shorter than a hand at rest.
+        fun reach(figure: app.stormlight.cinema.Figure) = (0 until figure.mesh.vertexCount).maxOf { figure.mesh.positions[it * 3 + 2] }
+        assertTrue("${reach(right)}", reach(right) < reach(hands.single { it !== right }) - 0.02f)
+        assertEquals("it points up", 90f, right.pitch, 4f)
+        for (app in listOf(one, two, three)) app.leave()
+        assertTrue(two.figures(cinema, 0.02f).isEmpty())
+      }
+    }
+  }
+
   @Test
   fun `a Plex that can't list Homes changes nothing for the account`() {
     homeStatus = 404

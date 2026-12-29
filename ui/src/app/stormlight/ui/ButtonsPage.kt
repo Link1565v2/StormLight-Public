@@ -13,6 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Flare
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.SportsBaseball
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,7 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.stormlight.AppModel
+import app.stormlight.SidePage
 import app.stormlight.cinema.Finales
+import app.stormlight.cinema.Gesture
 import app.stormlight.cinema.HeadHeight
 import app.stormlight.cinema.RepSettings
 import app.stormlight.cinema.PadAction
@@ -71,16 +82,46 @@ internal fun PanelSizesPage(model: AppModel, mouse: Boolean, onBack: () -> Unit)
 
 private val SIZES = listOf(0.8f, 1f, 1.2f, 1.4f)
 
-/** How the hidden rep counter ends. */
+/** What the viewer can do with their hands or controllers that something comes of. Another one is another row here. */
+@Composable
+internal fun EmotesPage(model: AppModel, bareHands: Boolean, onBack: () -> Unit, onOpen: (SidePage) -> Unit) =
+    Page("Motion emotes", onBack) {
+      val off by model.gestures.off.collectAsState()
+      val hidden by model.reps.hidden.collectAsState()
+      val offered by model.reps.offered.collectAsState()
+      Label("Move a certain way in the headset, and something happens. Friends in a room see it too. One that is off here is off for you, whoever does it.",
+          size = 15, color = Palette.Muted, lines = 4)
+      for (gesture in Gesture.entries) if (!gesture.adult || !hidden) {
+        val on = gesture !in off
+        val how = if (!bareHands) gesture.pads else if (gesture.hands == gesture.pads) gesture.hands else "Hands: ${gesture.hands}\nControllers: ${gesture.pads}"
+        SettingRow(gesture.title, how, icon(gesture), state = if (on) "On" else "Off") { model.gestures.set(gesture, !on) }
+      }
+      if (offered && !hidden) SettingRow("Rep counter", "Pump up and down, then stop for the finale", Icons.Default.FitnessCenter) { onOpen(SidePage.Reps) }
+      if (hidden) Label("Hide NSFW in Settings keeps the ruder ones out of this list.", size = 15, color = Palette.Muted, lines = 2)
+    }
+
+private fun icon(gesture: Gesture) =
+    when (gesture) {
+      Gesture.FingerGuns -> Icons.Default.Bolt
+      Gesture.Clap -> Icons.Default.Celebration
+      Gesture.Throw -> Icons.Default.SportsBaseball
+      Gesture.EnergyBall -> Icons.Default.Flare
+      Gesture.Whip -> Icons.Default.Gesture
+      Gesture.Fart -> Icons.Default.Cloud
+      Gesture.MiddleFinger -> Icons.Default.PanTool
+    }
+
+/** How the hidden rep counter ends. [bareHands]: this version of the app sees them too. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RepsPage(model: AppModel, onBack: () -> Unit) =
+internal fun RepsPage(model: AppModel, bareHands: Boolean, onBack: () -> Unit) =
     Page("Rep counter", onBack) {
       val reps = model.reps
       val finale by reps.finale.collectAsState()
       val seconds by reps.seconds.collectAsState()
-      Label("Pump a closed fist up and down with bare hands, or lift something like a ball between both, and it counts. When you stop, the finale comes.",
+      Label("Controllers: pump one up and down, or both together, and it counts. No button is needed. When you stop, the finale comes.",
           size = 15, color = Palette.Muted, lines = 3)
+      if (bareHands) Label("Bare hands: pump a closed fist, or lift something like a ball between both hands.", size = 15, color = Palette.Muted, lines = 3)
       Choices("Finale", Finales.all, finale, { it.name }) { reps.choose(it) }
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Label("Comes after: $seconds seconds", Modifier.align(Alignment.CenterVertically).widthIn(min = 200.dp), color = Palette.Muted)
@@ -89,6 +130,9 @@ internal fun RepsPage(model: AppModel, onBack: () -> Unit) =
         if (seconds != RepSettings.USUAL) Pill("Reset") { reps.wait(RepSettings.USUAL) }
       }
       Label("Counted from your last rep, from ${RepSettings.LEAST} to ${RepSettings.MOST} seconds.", size = 15, color = Palette.Muted, lines = 2)
+      Label("In a room, friends who have Hide NSFW off see your count" +
+          (if (finale.make == null) "." else if (finale.shared) " and this finale." else ", but not this finale: only you do."),
+          size = 15, color = Palette.Muted, lines = 2)
     }
 
 /** How high the viewer's head is. */

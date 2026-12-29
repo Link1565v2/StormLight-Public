@@ -53,8 +53,8 @@ class FistShape {
 }
 
 /**
- * A hidden extra: counts exercises done with a closed bare fist, or with a ball
- * (real or not) between both hands, up and down. It controls nothing, and nothing of it is
+ * A hidden extra: counts exercises done with a closed bare fist, with a ball
+ * (real or not) between both hands, or with a controller, up and down. It controls nothing, and nothing of it is
  * kept. Give it each hand every frame, then ask what to show. Times are in milliseconds, places in metres with Y up.
  */
 class RepCounter(private val settings: RepSettings = RepSettings()) {
@@ -159,6 +159,15 @@ class RepCounter(private val settings: RepSettings = RepSettings()) {
     val (left, right) = this.joints
     hand(BALL, now, ball.update(left, right, now), false,
         (left[0] + right[0]) / 2, (left[1] + right[1]) / 2, (left[2] + right[2]) / 2, headX, headY, headZ)
+  }
+
+  /**
+   * One [hand] in this frame that has a controller, [x], [y], [z]: any will do, however it is held, since there are no fingers
+   * to go by. Two that move together are one rep, as two fists are. [busy]: it moves or holds something.
+   */
+  fun controller(hand: Int, now: Long, busy: Boolean, x: Float, y: Float, z: Float, headX: Float, headY: Float, headZ: Float) {
+    openAt[hand] = 0L
+    hand(hand, now, true, busy, x, y, z, headX, headY, headZ)
   }
 
   /**

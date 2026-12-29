@@ -71,6 +71,9 @@ class Relay(
     var messages = 0
     var bytes = 0
     var places = 0
+    var avatars = 0
+    /** What they look like, as the others were told, for people who join later. */
+    var avatar: ByteArray? = null
   }
 
   private val server = ServerSocket().apply {
@@ -314,7 +317,7 @@ class Relay(
       java.security.MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
   /**
-   * True when [member] sends far more than anyone does (poses, voice and pings are about 75 small
+   * True when [member] sends far more than anyone does (poses, hands, voice and pings are about 95 small
    * messages a second): they're let go, so they can't push everyone else's queues over.
    */
   private fun flooding(member: Member, size: Int): Boolean {
@@ -324,6 +327,7 @@ class Relay(
       member.messages = 0
       member.bytes = 0
       member.places = 0
+      member.avatars = 0
     }
     member.messages++
     member.bytes += size
@@ -365,6 +369,7 @@ class Relay(
       offer(member, welcome)
       place?.let { offer(member, it) }
       watch?.let { offer(member, it) }
+      for (other in others) other.avatar?.let { offer(member, it) }
       members[id] = member
       tellWatchers()
     }
@@ -395,6 +400,7 @@ class Relay(
         if (!Wire.wellFormed(message)) return
         // Changing the place moves everyone, so it's kept to the odd change, not a stream of them.
         if (type == Wire.PLACE && ++member.places > MAX_PLACES_PER_SECOND) return
+        if (type == Wire.AVATAR && ++member.avatars > MAX_AVATARS_PER_SECOND) return
         val stamped = Wire.stamped(message, member.id)
         synchronized(lock) {
           when (type) {
@@ -408,6 +414,7 @@ class Relay(
               }
             }
             Wire.PLACE -> place = stamped
+            Wire.AVATAR -> member.avatar = stamped
           }
           for (other in members.values) {
             if (other === member) continue
@@ -483,6 +490,7 @@ class Relay(
     /** How long a wrong try waits once there have been many. */
     private const val SLOW_MS = 3_000L
     private const val MAX_PLACES_PER_SECOND = 2
+    private const val MAX_AVATARS_PER_SECOND = 5
     // How long a connection has for each step before it is closed.
     private const val HELLO_SECONDS = 15
     private const val CHECK_SECONDS = 30

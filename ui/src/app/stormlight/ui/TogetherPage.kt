@@ -35,7 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.stormlight.cinema.AvatarModels
+import app.stormlight.cinema.RoomColours
 import app.stormlight.party.Person
 import app.stormlight.party.RoomMode
 import app.stormlight.party.RoomState
@@ -43,7 +43,7 @@ import app.stormlight.party.Together
 
 /** Hosting a room, joining one, and who is in it. */
 @Composable
-fun TogetherPage(together: Together) {
+internal fun TogetherPage(together: Together, model: app.stormlight.AppModel, onAvatar: () -> Unit) {
   val state by together.state.collectAsState()
   Column(
       Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -51,6 +51,7 @@ fun TogetherPage(together: Together) {
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     Label("Watch together", size = 30, weight = FontWeight.SemiBold)
+    MyAvatarRow(state, model, onAvatar)
     state.notice?.let { Label(it, Modifier.widthIn(max = 760.dp), color = Palette.Alert, lines = 4) }
     when (state.mode) {
       RoomMode.Off -> Start(state, together)
@@ -64,6 +65,25 @@ fun TogetherPage(together: Together) {
       RoomMode.Hosting -> Hosting(state, together)
       RoomMode.Guest -> Guest(state, together)
     }
+  }
+}
+
+/** What the viewer looks like to the others, and the way to change it. */
+@Composable
+private fun MyAvatarRow(state: RoomState, model: app.stormlight.AppModel, onAvatar: () -> Unit) {
+  val saved by model.avatar.saved.collectAsState()
+  val avatar = saved ?: state.people.firstOrNull { it.me }?.avatar
+  Row(
+      Modifier.widthIn(max = 760.dp).fillMaxWidth().clip(CardShape).background(Palette.Raised).padding(14.dp, 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    avatar?.let { AvatarImage(it, Modifier.size(64.dp).clip(CircleShape).background(Palette.Raised2)) }
+    Column(Modifier.weight(1f)) {
+      Label("Your avatar", size = 18, weight = FontWeight.SemiBold)
+      Label(if (saved == null) "Make one, so friends see you and not a stand-in" else "This is how friends see you", color = Palette.Muted, size = 15, lines = 2)
+    }
+    Pill(if (saved == null) "Make yours" else "Change", selected = saved == null, onClick = onAvatar)
   }
 }
 
@@ -282,10 +302,8 @@ private fun People(state: RoomState) {
 @Composable
 private fun Person(person: Person) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    Box(
-        Modifier.size(22.dp).clip(CircleShape)
-            .background(Color(AvatarModels.swatches[person.colour.mod(AvatarModels.swatches.size)])),
-    )
+    val colour = Color(RoomColours.swatches[person.colour.mod(RoomColours.swatches.size)])
+    AvatarImage(person.avatar, Modifier.size(48.dp).clip(CircleShape).background(Palette.Raised2).border(3.dp, colour, CircleShape))
     Label(
         person.name + listOfNotNull(
             "host".takeIf { person.host }, "you".takeIf { person.me },

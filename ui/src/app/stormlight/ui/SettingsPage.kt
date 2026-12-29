@@ -14,7 +14,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.EmojiPeople
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -119,6 +120,7 @@ internal fun SettingsPage(
     if (files) {
       SettingRow("Files", "Play from this device, network shares and media servers", Icons.Default.Folder) { onOpen(SidePage.Files) }
     }
+    if (!signedOut) SettingRow("Your avatar", "What you look like to friends when you watch together", Icons.Default.Face) { onOpen(SidePage.Avatar) }
     if (!signedOut) SettingRow("Libraries", "Choose which libraries show in the menu", Icons.Default.VideoLibrary) {
       onOpen(SidePage.Libraries)
     }
@@ -149,21 +151,22 @@ internal fun SettingsPage(
       SettingRow("Lying down", "Lie back and look where you want the screen: it goes there after 3 seconds", Icons.Default.Hotel,
           state = lyingDown(lying, seconds)) { model.recline.set(!lying) }
     }
-    // Only where there is something to hide: the rep counter, in a headset with bare hands.
+    // Only where there is something to hide: the ruder motion emotes, the viewer's own in a headset or those of friends in a room.
     val counts by model.reps.offered.collectAsState()
+    val sees by model.reps.sees.collectAsState()
     val hidden by model.reps.hidden.collectAsState()
-    if (counts) {
+    if (counts || sees) {
       SettingRow(
           "Hide NSFW",
-          if (hidden) "Adult humour is hidden, and so is the rep counter" else "The rep counter and its adult humour can show",
+          if (hidden) "The rep counter and adult humour are hidden, friends' too" else "The rep counter and adult humour can show, friends' too",
           if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
           state = if (hidden) "On" else "Off",
       ) {
         model.reps.hide(!hidden)
       }
     }
-    if (counts && !hidden) {
-      SettingRow("Rep counter", "Choose the finale, and how soon it comes", Icons.Default.FitnessCenter) { onOpen(SidePage.Reps) }
+    if (counts || sees) {
+      SettingRow("Motion emotes", "Moves you make that set something off", Icons.Default.EmojiPeople) { onOpen(SidePage.Emotes) }
     }
     // A phone or tablet has no controllers.
     if (!LocalCompact.current) {

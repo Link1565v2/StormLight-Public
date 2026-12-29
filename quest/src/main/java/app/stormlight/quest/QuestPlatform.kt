@@ -14,6 +14,7 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import app.stormlight.AppModel
@@ -26,6 +27,7 @@ import app.stormlight.playback.DeviceCapabilities
 import app.stormlight.plex.MediaStream
 import app.stormlight.plex.PlexAccount
 import app.stormlight.plex.PlexHttp
+import app.stormlight.ui.LocalPixels
 import app.stormlight.ui.LocalPoster
 import app.stormlight.ui.StormLightTheme
 import coil.annotation.ExperimentalCoilApi
@@ -194,6 +196,9 @@ private fun forgetPictures(context: Context) {
 @Composable
 fun QuestUi(model: AppModel, content: @Composable () -> Unit) {
   CompositionLocalProvider(
+      LocalPixels provides { pixels, width, height ->
+        android.graphics.Bitmap.createBitmap(pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+      },
       LocalPoster provides
           { url, modifier ->
             val request =

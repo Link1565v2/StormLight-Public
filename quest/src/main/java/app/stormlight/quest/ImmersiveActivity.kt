@@ -36,6 +36,7 @@ import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.FistShape
 import app.stormlight.cinema.LetGo
 import app.stormlight.cinema.Hand
+import app.stormlight.cinema.HandPose
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PinkyTap
 import app.stormlight.cinema.PullRound
@@ -45,6 +46,7 @@ import app.stormlight.cinema.ThumbMenu
 import app.stormlight.cinema.PadMap
 import app.stormlight.cinema.ChosenFinale
 import app.stormlight.cinema.RepCounter
+import app.stormlight.cinema.GestureShow
 import app.stormlight.cinema.BarHands
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.Snacks
@@ -159,7 +161,7 @@ class ImmersiveActivity : AppSystemActivity() {
             // Locked bare hands press nothing on the menus either; only snacks are theirs.
             // (Nor does a fist that exercises: the headset may take it for a pinch.)
             { bare -> stage?.lockPresses(bare && (model.handsLocked.value || exercising())) },
-            { hand -> HandReader.middle(scene, hand) }, ::countReps, reps::moves, { lockHold = it }, ::pinchesScreen, ::onPinky) {
+            { hand -> HandReader.middle(scene, hand) }, ::countReps, ::countController, reps::moves, { lockHold = it }, ::pinchesScreen, ::onPinky) {
               hands = it
             })
   }
@@ -186,6 +188,7 @@ class ImmersiveActivity : AppSystemActivity() {
     model.headHeight.offered.value = true
     model.panelSizes.offered.value = true
     model.reps.offered.value = true
+    model.reps.sees.value = true
     scope.launch {
       // Position changes twice a second, but the scene only cares about the rest.
       combine(model.playing, model.cinema) { playing, cinema ->
@@ -298,7 +301,7 @@ class ImmersiveActivity : AppSystemActivity() {
     if (micAllowed()) updateVoice() else together.setMic(false)
   }
 
-  // ---- A hidden extra: a fist that goes up and down counts reps (see RepCounter) ----
+  // ---- A hidden extra: a fist or a controller that goes up and down counts reps (see RepCounter) ----
 
   private val reps by lazy { RepCounter(model.reps) }
   private val fists = List(2) { FistShape() }
@@ -317,6 +320,7 @@ class ImmersiveActivity : AppSystemActivity() {
     thumbs.pinch(side, now, hand != null && (pinching || closed))
     val head = HandReader.head
     sideIds[side] = hand?.id?.toInt()
+    if (hand != null) sides[hand.id.toInt()] = hand
     if (hand == null || head[3] == 0f) {
       if (hand == null) muted[side] = false
       reps.hand(side, now, null, false, 0f, 0f, 0f, 0f, 0f, 0f)
@@ -328,13 +332,24 @@ class ImmersiveActivity : AppSystemActivity() {
     val holds = (busy && !fist) || barHands.owns(hand) || grip?.hand == hand || snacks.gripping(hand.id.toInt()) ||
         snacks.waits(hand.id.toInt())
     reps.hand(side, now, fist, pinching, holds, joints, head[0], head[1], head[2])
-    muted[side] = reps.owns(side, now) || (muted[side] && closed)
+    muted[side] = reps.owns(side, now) || model.motions.owns(side, now) || (muted[side] && closed)
     return muted[side]
+  }
+
+  /** The same for a [hand] that has a controller, whose buttons go on doing what they do. [busy]: it moves a menu. */
+  private fun countController(side: Int, hand: Entity, busy: Boolean) {
+    val at = hand.tryGetComponent<Transform>()?.transform?.t ?: return
+    val head = scene.getViewerPose().t
+    val id = hand.id.toInt()
+    sides[id] = hand
+    val holds = busy || grip?.hand == hand || snacks.holding(id) != null || snacks.waits(id)
+    reps.controller(side, SystemClock.uptimeMillis(), holds, at.x, at.y, at.z, head.x, head.y, head.z)
   }
 
   private fun showReps(stage: CinemaStage) {
     val now = SystemClock.uptimeMillis()
     reps.step(now)
+    together.showReps(reps.shown)
     stage.showReps(reps.shown, reps.label(now), reps.pop(now), reps.strength(now))
   }
 
@@ -382,6 +397,8 @@ class ImmersiveActivity : AppSystemActivity() {
   private var tapperUntil = 0L
   /** The left and the right bare hand's own number among [hands]. */
   private val sideIds = arrayOfNulls<Int>(2)
+  /** Every hand or controller there has been, by its number. */
+  private val sides = HashMap<Int, Entity>()
   private var lastTick = 0L
 
   /**
@@ -426,8 +443,24 @@ class ImmersiveActivity : AppSystemActivity() {
     snacks.step(hands, seconds)
     stage.showFigures("snacks", snacks.figures())
     showFinale(stage, cinema, seconds)
+    showGestures(stage, cinema, now, seconds)
     showPeople(stage, cinema, seconds)
   }
+
+  /** Moves of the head and hands that set something off (see [app.stormlight.cinema.Gesture]). */
+  private fun showGestures(stage: CinemaStage, cinema: CinemaSettings, now: Long, seconds: Float) {
+    val pose = scene.getViewerPose()
+    val look = pose.forward()
+    val up = pose.q * Vector3(0f, 1f, 0f)
+    val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
+    model.motions.update(
+        now, seconds, stage.showsPlace, cinema.environment, V3(pose.t.x, pose.t.y, pose.t.z), V3(look.x, look.y, look.z), V3(up.x, up.y, up.z), hands,
+        busy = { hand -> hand.pose?.let { reps.owns(if (it.right) 1 else 0, now) } == true || grip?.hand?.id?.toInt() == hand.id || pointsAtMenu(hand.id) },
+        snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
+    stage.showFigures("gestures", model.motions.figures())
+  }
+
+  private fun pointsAtMenu(id: Int) = sides[id]?.let(::onMenu) == true
 
   private val finale by lazy { ChosenFinale(model.reps) }
   private var finaleIn: Environment? = null
@@ -442,6 +475,7 @@ class ImmersiveActivity : AppSystemActivity() {
       val pose = scene.getViewerPose()
       val look = pose.forward()
       finale.start(V3(pose.t.x, pose.t.y, pose.t.z), V3(look.x, look.y, look.z), snacks.tray?.second, collider)
+      if (finale.running) together.showFinale(model.reps.finale.value)
     }
     finale.step(seconds, collider)
     if (ran || finale.running) stage.showFigures("finale", finale.figures())
@@ -461,9 +495,9 @@ class ImmersiveActivity : AppSystemActivity() {
     together.update(
         cinema,
         Head(V3(pose.t.x, pose.t.y, pose.t.z), V3(forward.x, forward.y, forward.z), V3(up.x, up.y, up.z)),
-        hands.map { HandState(it.at, snacks.holding(it.id)) },
+        hands.map { HandState(it.at, snacks.holding(it.id), it.pose) },
     )
-    stage.showFigures("people", if (stage.showsPlace) together.figures(cinema, seconds) else emptyList())
+    stage.showFigures("people", if (stage.showsPlace) together.figures(cinema, seconds, stage.collider.takeIf { Venue.of(cinema.environment) != null }, stage.screenPlacement) else emptyList())
   }
 
   // ---- Input ----
@@ -1247,6 +1281,8 @@ private class RemoteSystem(
     private val middleOf: (hand: Int) -> Boolean?,
     /** Follows a hand for the rep counter, and says whether what it seems to press is to be dropped. */
     private val exercises: (side: Int, hand: Entity?, pinching: Boolean, closed: Boolean, busy: Boolean) -> Boolean,
+    /** Follows a controller for the rep counter. */
+    private val waves: (side: Int, hand: Entity, busy: Boolean) -> Unit,
     /** Whether a hand moves up and down like one that exercises, so that it isn't held to lock the hands. */
     private val pumps: (side: Int, now: Long) -> Boolean,
     /** How much of a hold that locks or unlocks the hands is done, from 0 to 1, or null without one. */
@@ -1256,6 +1292,21 @@ private class RemoteSystem(
     private val pinkies: (side: Int, hand: Entity?, busy: Boolean) -> Boolean,
     private val onHands: (List<Hand>) -> Unit,
 ) : SystemBase() {
+  /** [hands] with how each is held, for friends in a room to see. */
+  private fun posed(hands: List<Hand>, body: AvatarBody?): List<Hand> {
+    val viewer = getScene().getViewerPose()
+    fun v(at: Vector3) = V3(at.x, at.y, at.z)
+    val eyes = HandPose.Eyes(v(viewer.t), v(viewer.forward()), v(viewer.q * Vector3(0f, 1f, 0f)))
+    return hands.map { hand ->
+      val side = if (hand.id == body?.leftHand?.id?.toInt()) 0 else if (hand.id == body?.rightHand?.id?.toInt()) 1 else return@map hand
+      val entity = if (side == 0) body!!.leftHand else body!!.rightHand
+      if (hand.tracked) return@map hand.posed(HandReader.pose(side, eyes))
+      val at = entity.tryGetComponent<Transform>()?.transform ?: return@map hand
+      val buttons = entity.tryGetComponent<Controller>()?.buttonState ?: 0
+      hand.posed(HandPose.controller(side == 1, v(at.t), v(at.forward()), v(at.q * Vector3(0f, 1f, 0f)), buttons and TRIGGER != 0, buttons and GRIP != 0, holds(hand.id)))
+    }
+  }
+
   /** How far apart two pinching bare hands were last frame, while they stretch the screen. */
   private var spread: Float? = null
   /** Bare hands that are pinching, each with its trigger bit, or 0 once the pinch is spoken for. */
@@ -1373,7 +1424,10 @@ private class RemoteSystem(
         actions = actions or PadButtons.actions(pads(), down)
         buttons = PadButtons.usual(pads(), buttons)
         down = PadButtons.usual(pads(), down)
-        if (movesPanel(entity, buttons and (TRIGGER or GRIP) != 0, buttons, true, false)) {
+        val moves = movesPanel(entity, buttons and (TRIGGER or GRIP) != 0, buttons, true, false)
+        val side = if (entity == body?.leftHand) 0 else if (entity == body?.rightHand) 1 else null
+        if (side != null) waves(side, entity, moves)
+        if (moves) {
           if (at != null) hands += Hand(entity.id.toInt(), at, false)
           aiming = entity
           continue
@@ -1393,6 +1447,7 @@ private class RemoteSystem(
     // (A hand out of sight may only be hidden for a moment, so what it held isn't over yet.)
     for (i in 0..1) if (!bareHands[i]) {
       follow(i, null, taps = false)
+      // (One with a controller has just been counted, which this leaves alone.)
       exercises(i, null, false, false, false)
       pinkies(i, null, false)
     }
@@ -1403,7 +1458,7 @@ private class RemoteSystem(
     gripping = hand
     // While a hand holds the screen, only that hand's stick resizes it.
     if (hand == null) onStick(sticks)
-    onHands(hands)
+    onHands(posed(hands, body))
     onPointers(active)
     // Both bare hands pinching stretch the screen between them, and do nothing else meanwhile.
     if (pinching.size == 2) {

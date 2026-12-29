@@ -3,16 +3,19 @@ package app.stormlight.party
 import app.stormlight.AppModel
 import app.stormlight.Shared
 import app.stormlight.Store
-import app.stormlight.cinema.AvatarModels
+import app.stormlight.cinema.Avatar
+import app.stormlight.cinema.AvatarPicture
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
-import app.stormlight.cinema.Cloth
+import app.stormlight.cinema.Collider
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Figure
-import app.stormlight.cinema.Items
-import app.stormlight.cinema.Motion
+import app.stormlight.cinema.FinaleKind
+import app.stormlight.cinema.GestureMove
+import app.stormlight.cinema.GestureShow
+import app.stormlight.cinema.ScreenPlacement
+import app.stormlight.cinema.HandPose
 import app.stormlight.cinema.Snack
-import app.stormlight.cinema.SnackModels
 import app.stormlight.cinema.Snacks
 import app.stormlight.cinema.Thrown
 import app.stormlight.cinema.V3
@@ -24,15 +27,15 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.exp
-import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CompletableDeferred
@@ -59,6 +62,8 @@ data class Person(
     val host: Boolean,
     val me: Boolean = false,
     val talking: Boolean = false,
+    /** What they look like: their own avatar, or the one the room gave them. */
+    val avatar: Avatar = Avatar.starter(colour),
 )
 
 /** A room open at a friend's house, as their room tells this app when it checks in. */
@@ -126,8 +131,8 @@ class Watch(
 /** The viewer's head this frame, in their world: where it is and which way is forward and up. */
 class Head(val at: V3, val forward: V3, val up: V3)
 
-/** A controller this frame, in the viewer's world, and what it holds. */
-class HandState(val at: V3, val holding: Snack?)
+/** A controller or a bare hand this frame, in the viewer's world, what it holds, and how it is held where that is known. */
+class HandState(val at: V3, val holding: Snack?, val pose: HandPose? = null)
 
 /**
  * Watching with others. The host's app runs the room; everyone follows the host's film, sees the
@@ -154,7 +159,9 @@ class Together(
     var head = body.head
     var forward = body.forward
     var up = body.up
-    var hands: List<V3?> = body.hands.map { it?.first }
+    /** How their hands are held, where their app says so, and when it last did. */
+    @Volatile var poses: List<Pair<HandPose, Snack?>> = emptyList()
+    @Volatile var posedAt = 0L
   }
 
   private val _state =
@@ -180,6 +187,13 @@ class Together(
   private val bodies = ConcurrentHashMap<Int, Drawn>()
   private val thrown = ConcurrentLinkedQueue<List<Thrown>>()
   private val throwing = ThrowGate()
+  private val emotes = FriendEmotes()
+  private val gestures = FriendGestures()
+  /** The avatars people have made, by who they are. The others look as the room has them. */
+  private val avatars = ConcurrentHashMap<Int, Avatar>()
+  private val people = FriendAvatars { task -> scope.launch(Dispatchers.Default) { task() } }
+  private var sentReps = 0
+  private var sentRepsAt = 0L
   val voices = VoiceMixer()
   private val gate = VoiceGate()
   @Volatile private var watch: Watch? = null
@@ -221,6 +235,9 @@ class Together(
       }
     }
     model.onPersonChange { changePerson() }
+    // A change made in a room shows for the others at once.
+    // (Once they stop choosing for a moment: a room takes only a few a second.)
+    scope.launch { model.avatar.saved.collectLatest { delay(250); if (active) showAvatar() } }
   }
 
   /** Someone else is watching: out of the last one's room, and no longer known to their friends by their name. */
@@ -372,6 +389,9 @@ class Together(
     bodies.clear()
     thrown.clear()
     throwing.clear()
+    emotes.clear()
+    avatars.clear()
+    people.clear()
     voices.clear()
     watch = null
     opening = null
@@ -663,6 +683,8 @@ class Together(
         val colour = input.readUnsignedByte()
         hostId = input.readUnsignedByte()
         members.clear()
+        avatars.clear()
+        people.clear()
         members[me] = Person(me, name, colour, host = relay != null, me = true)
         if (relay != null) hostId = me
         repeat(input.readUnsignedByte()) {
@@ -674,6 +696,7 @@ class Together(
           if (relay == null) rememberHouse(_state.value.address, roomMachine)
           _state.update { it.copy(mode = if (relay != null) RoomMode.Hosting else RoomMode.Guest, notice = null) }
           publishPeople()
+          showAvatar()
           if (relay != null) send(Wire.write(Wire.PLACE) { writeByte(model.cinema.value.environment.ordinal) })
           loop?.cancel()
           loop = scope.launch { run() }
@@ -704,6 +727,8 @@ class Together(
       }
       Wire.JOINED -> {
         val id = input.readUnsignedByte()
+        avatars.remove(id)
+        people.gone(id)
         members[id] = Person(id, input.readUTF(), input.readUnsignedByte(), host = id == hostId)
         scope.launch {
           publishPeople()
@@ -716,12 +741,22 @@ class Together(
         members.remove(id)
         bodies.remove(id)
         voices.remove(id)
+        emotes.gone(id)
+        avatars.remove(id)
+        people.gone(id)
         scope.launch { publishPeople() }
       }
       else -> {
         val from = input.readUnsignedByte()
         when (type) {
           Wire.POSE -> pose(from, input)
+          Wire.HANDS -> hands(from, input)
+          Wire.AVATAR -> Avatar.read(input.readBytes())?.let { avatar ->
+            if (!members.containsKey(from)) return
+            avatars[from] = avatar
+            people.dress(from, avatar)
+            scope.launch { publishPeople() }
+          }
           Wire.VOICE -> {
             val samples = input.readUnsignedShort()
             val data = input.readBytes()
@@ -734,6 +769,14 @@ class Together(
             // (While nothing is drawn, in a headset that was put down say, nobody would see them land.)
             val taken = throwing.take(from, list, System.currentTimeMillis())
             if (taken.isNotEmpty() && thrown.size < 60) thrown.add(taken)
+          }
+          Wire.EMOTE -> {
+            val now = System.currentTimeMillis()
+            when (input.readUnsignedByte()) {
+              Wire.EMOTE_COUNT -> emotes.counted(from, input.readUnsignedShort(), now)
+              Wire.EMOTE_FINALE -> emotes.finale(from, input.readUTF(), now)
+              Wire.EMOTE_GESTURE -> gestures.heard(from, input.readUnsignedByte(), input.readUnsignedByte() / 100f, input.v3(), input.v3(), now)
+            }
           }
           Wire.PLACE -> {
             val environment = Environment.entries.getOrNull(input.readUnsignedByte()) ?: return
@@ -780,9 +823,18 @@ class Together(
           people =
               members.values
                   .sortedWith(compareBy({ !it.host }, { it.id }))
-                  .map { it.copy(talking = it.id in talking) },
+                  .map { it.copy(talking = it.id in talking, avatar = avatars[it.id] ?: Avatar.starter(it.colour)) },
       )
     }
+  }
+
+  /** Tells the others what the viewer looks like, if they have made an avatar. */
+  private fun showAvatar() {
+    val avatar = model.avatar.saved.value ?: return
+    if (me < 0) return
+    avatars[me] = avatar
+    publishPeople()
+    send(Wire.write(Wire.AVATAR) { write(avatar.bytes()) })
   }
 
   private fun send(message: ByteArray) = connection?.send(message) ?: false
@@ -985,6 +1037,51 @@ class Together(
         writeByte(holding?.ordinal ?: 255)
       }
     })
+    val posed = hands.filter { it.pose != null && local(it.pose.at - origin, facing).length() < 2.5f }.distinctBy { it.pose!!.right }.take(2)
+    if (posed.isNotEmpty()) send(Wire.write(Wire.HANDS) {
+      writeByte(posed.size)
+      for (hand in posed) {
+        val pose = hand.pose!!
+        val at = local(pose.at - origin, facing)
+        writeByte(if (pose.right) 1 else 0)
+        for (value in listOf(at.x, at.y, at.z)) writeShort((value * 1000).roundToInt())
+        for (way in listOf(local(pose.forward, facing), local(pose.back, facing))) {
+          for (value in listOf(way.x, way.y, way.z)) writeByte((value.coerceIn(-1f, 1f) * 127).roundToInt())
+        }
+        for (value in HandPose.limited(pose.fingers)) writeByte(value.roundToInt())
+        writeByte(hand.holding?.ordinal ?: 255)
+      }
+    })
+  }
+
+  /** How someone's hands are held, relative to their seat, right after where they are. */
+  private fun hands(from: Int, input: java.io.DataInputStream) {
+    val poses = List(input.readUnsignedByte().coerceAtMost(2)) {
+      val right = input.readUnsignedByte() == 1
+      val at = V3(input.readShort() / 1000f, input.readShort() / 1000f, input.readShort() / 1000f)
+      val (forward, back) = List(2) { V3(input.readByte() / 127f, input.readByte() / 127f, input.readByte() / 127f) }
+      val fingers = HandPose.limited(FloatArray(HandPose.FINGERS) { input.readByte().toFloat() })
+      HandPose(right, at, forward.normalized(), back.normalized(), fingers) to Snack.entries.getOrNull(input.readUnsignedByte())
+    }
+    if (poses.any { it.first.at.length() > 3f }) return
+    val drawn = bodies[from] ?: return
+    drawn.poses = poses
+    drawn.posedAt = System.currentTimeMillis()
+  }
+
+  /** [drawn]'s hands in the viewer's world. An older app only says where they are: they are then held out, palm up. */
+  private fun hands(drawn: Drawn, now: Long, origin: V3, facing: Float, flat: V3): List<Pair<HandPose, Snack?>> {
+    val sent = drawn.body.hands
+    if (sent.isEmpty()) return emptyList()
+    fun turned(v: V3) = CinemaLayout.turn(v, facing, 0f)
+    if (now - drawn.posedAt < POSED) return drawn.poses.map { (pose, holding) -> pose.moved(origin + turned(pose.at), turned(pose.forward), turned(pose.back)) to holding }
+    val across = V3(flat.z, 0f, -flat.x)
+    val places = sent.filterNotNull().map { (at, holding) -> origin + turned(at) to holding }.sortedBy { it.first.dot(across) }
+    val middle = (origin + turned(drawn.head)).dot(across)
+    return places.mapIndexed { i, (at, holding) ->
+      val right = if (places.size == 2) i == 1 else at.dot(across) >= middle
+      HandPose(right, at, flat, V3(0f, -1f, 0f), if (holding != null) HandPose.Holding else HandPose.Rest) to holding
+    }
   }
 
   private fun pose(from: Int, input: java.io.DataInputStream) {
@@ -1023,11 +1120,20 @@ class Together(
     return V3(rowSpot(id, row, hostId) - rowSpot(me, row, hostId), 0f, 0f) to 0f
   }
 
-  /** Everyone else, to draw this frame, after [seconds] since the last. */
-  fun figures(settings: CinemaSettings, seconds: Float): List<Figure> {
-    if (!active) return emptyList()
+  /**
+   * Everyone else, to draw this frame, after [seconds] since the last. [collider]: the place's floor and seats, if any, for
+   * what their emotes drop, and [screen]: the film, for what they shoot at it.
+   */
+  fun figures(settings: CinemaSettings, seconds: Float, collider: Collider? = null, screen: ScreenPlacement? = null): List<Figure> {
+    if (!active) {
+      gestures.clear()
+      heads = emptyList()
+      return emptyList()
+    }
     val out = ArrayList<Figure>()
     val smooth = 1f - exp(-seconds * 14f)
+    val now = System.currentTimeMillis()
+    val showsEmotes = !model.reps.hidden.value
     val others = bodies.entries.filter { it.value.body.environment == settings.environment }.sortedBy { it.key }
     for (entry in others) {
       val (id, drawn) = entry
@@ -1036,51 +1142,35 @@ class Together(
       drawn.head = mix(drawn.head, body.head, smooth)
       drawn.forward = mix(drawn.forward, body.forward, smooth).normalized()
       drawn.up = mix(drawn.up, body.up, smooth).normalized()
-      drawn.hands = body.hands.mapIndexed { i, hand ->
-        val was = drawn.hands.getOrNull(i)
-        if (hand == null) null else if (was == null) hand.first else mix(was, hand.first, smooth)
-      }
       val (origin, facing) = frame(settings, body.chair, id)
       val head = origin + CinemaLayout.turn(drawn.head, facing, 0f)
       val forward = CinemaLayout.turn(drawn.forward, facing, 0f)
       val up = CinemaLayout.turn(drawn.up, facing, 0f)
       val (yaw, pitch, roll) = angles(forward, up)
       voices.places[id] = head
-      out += Figure("head$colour", AvatarModels.head(colour), head, yaw, pitch, roll)
-      // The body hangs below the head and turns with it, without leaning.
+      // The body turns with the head, without leaning.
       val flat = V3(forward.x, 0f, forward.z).normalized()
-      out += Figure("body$colour", AvatarModels.body(colour), head + V3(0f, -0.2f, 0f) - flat * 0.06f, yaw, 0f)
-      // Where everyone stands they have legs too, with their feet on the floor (or through it, crouching).
-      if (Venue.of(settings.environment)?.standing == true) {
-        val hips = min(head.y - AvatarModels.HIPS, origin.y + AvatarModels.LEGS)
-        out += Figure("legs", AvatarModels.legs, V3(head.x, hips, head.z) - flat * 0.06f, yaw, 0f)
-      }
-      for ((i, hand) in drawn.hands.withIndex()) {
-        hand ?: continue
-        val at = origin + CinemaLayout.turn(hand, facing, 0f)
-        out += Figure("hand$colour", AvatarModels.hand(colour), at, yaw, 0f)
-        when (body.hands.getOrNull(i)?.second) {
-          Snack.Tomato -> out += Figure("Tomato", SnackModels.tomato, at + V3(0f, 0.035f, 0f), yaw, 0f)
-          Snack.Popcorn -> for (k in 0 until 3) {
-            out += Figure("Popcorn", SnackModels.popcorn, at + V3(0.015f * (k - 1), 0.03f, 0.01f * k), yaw + k * 70f, 20f)
-          }
-          null -> {}
-          else -> {
-            // Anything else from the Items menu. (Never a mark or a bowl, whatever an app says it holds.)
-            val kind = body.hands[i]?.second
-            if (kind != null && Motion.of(kind).cloth) out += Figure("${kind.name}Held", Cloth.hanging(kind), at, yaw, 0f)
-            else if (kind != null && Items.throwable(kind)) out += Figure(kind.name, SnackModels.of(kind), at + V3(0f, 0.02f + kind.radius * 0.7f, 0f), yaw, 0f)
-          }
-        }
-      }
+      if (!avatars.containsKey(id)) people.dress(id, Avatar.starter(colour))
+      val seen = FriendAvatars.Seen(
+          head, yaw, pitch, roll, flat, origin.y, Venue.of(settings.environment)?.standing == true,
+          hands(drawn, now, origin, facing, flat), voices.loudness(id))
+      people.draw(id, seen, now, smooth, voices.listener, out)
       // Their bowl and tub, on their armrests.
-      if (body.snacks) {
-        Snacks.tray(settings.copy(chair = body.chair))?.let { (basket, tub) ->
-          out += Figure.of(basket)
-          out += Figure.of(tub)
-        }
+      val tray = if (body.snacks) Snacks.tray(settings.copy(chair = body.chair)) else null
+      tray?.let { (basket, tub) ->
+        out += Figure.of(basket)
+        out += Figure.of(tub)
+      }
+      if (showsEmotes) {
+        emotes.draw(id, now, seconds, settings.environment, head, forward, tray?.second, voices.listener, collider, out)
       }
     }
+    heads = others.map { voices.places[it.key] ?: it.value.head }
+    gestures.draw(now, seconds, settings.environment, { id ->
+      others.find { it.key == id }?.let { frame(settings, it.value.body.chair, id) }
+    }, model.motions::wants, GestureShow.Around(collider, screen, heads + voices.listener), out)
+    // (Whoever hides them sees none, also not the rest of one that goes on when they stop hiding them.)
+    emotes.keep(if (showsEmotes) others.mapTo(HashSet()) { it.key } else emptySet())
     return out
   }
 
@@ -1105,6 +1195,53 @@ class Together(
     val out = ArrayList<Thrown>()
     while (true) out += thrown.poll() ?: break
     return out
+  }
+
+  // ---- Motion emotes ----
+
+  /** Tells the others how many reps the viewer has done, 0 once that is over. Call every frame. */
+  fun showReps(count: Int) {
+    if (!active) {
+      sentReps = 0
+      return
+    }
+    val now = System.currentTimeMillis()
+    if (count == sentReps || (count != 0 && now - sentRepsAt < 100)) return
+    sentReps = count
+    sentRepsAt = now
+    send(Wire.write(Wire.EMOTE) {
+      writeByte(Wire.EMOTE_COUNT)
+      writeShort(count)
+    })
+  }
+
+  /** Tells the others that the viewer's finale begins, if it is one for them too. */
+  fun showFinale(kind: FinaleKind) {
+    if (!active || !kind.shared || kind.make == null) return
+    send(Wire.write(Wire.EMOTE) {
+      writeByte(Wire.EMOTE_FINALE)
+      writeUTF(kind.id)
+    })
+  }
+
+  /** Where the others' heads are, as last drawn. */
+  @Volatile var heads: List<V3> = emptyList()
+    private set
+
+  /** Tells the others about a [move] the viewer made. */
+  fun showGesture(move: GestureMove) {
+    if (!active) return
+    val settings = model.cinema.value
+    val (origin, facing) = frame(settings, CinemaLayout.chair(settings), -1)
+    val at = local(move.at - origin, facing)
+    if (at.length() > FriendGestures.NEAR) return
+    send(Wire.write(Wire.EMOTE) {
+      writeByte(Wire.EMOTE_GESTURE)
+      writeByte(move.gesture.ordinal)
+      writeByte((move.strength.coerceIn(0f, 1f) * 100).roundToInt())
+      v3(at)
+      v3(local(move.way, facing))
+    })
   }
 
   // ---- Voice ----
@@ -1137,6 +1274,8 @@ class Together(
     private const val OLD_HOST =
         "The host's StormLight is older than this one and can't check your own Plex server safely. Ask them to update."
     private const val DEGREES = PI.toFloat() / 180
+    /** How long what an app said of someone's hands holds, in milliseconds. */
+    private const val POSED = 600L
 
     private fun java.io.DataOutputStream.v3(v: V3) {
       writeFloat(v.x)
@@ -1152,15 +1291,7 @@ class Together(
     private fun local(v: V3, facing: Float) = CinemaLayout.turn(v, -facing, 0f)
 
     /** Yaw, pitch and roll in degrees for a head looking along [forward] with [up] on top. */
-    fun angles(forward: V3, up: V3): Triple<Float, Float, Float> {
-      val f = forward.normalized()
-      val yaw = atan2(f.x, f.z) / DEGREES
-      val pitch = asin(f.y.coerceIn(-1f, 1f)) / DEGREES
-      val right = CinemaLayout.turn(V3(1f, 0f, 0f), yaw, pitch)
-      val level = CinemaLayout.turn(V3(0f, 1f, 0f), yaw, pitch)
-      val roll = atan2(-up.dot(right), up.dot(level)) / DEGREES
-      return Triple(yaw, pitch, roll)
-    }
+    fun angles(forward: V3, up: V3): Triple<Float, Float, Float> = AvatarPicture.angles(forward, up)
   }
 }
 

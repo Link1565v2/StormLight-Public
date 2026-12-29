@@ -122,6 +122,29 @@ class PartyTest {
   private val key = app.stormlight.party.RoomAnnounce.key("the account's token")
 
   @Test
+  fun whoeverComesLateIsToldTheLastAvatarOfEach() {
+    val first = join("First")
+    val id = Wire.read(need(first.next(Wire.WELCOME))).readUnsignedByte()
+    fun avatar(n: Int) = Wire.write(Wire.AVATAR) { write(app.stormlight.cinema.Avatar.random(kotlin.random.Random(n)).bytes()) }
+    first.connection.send(avatar(1))
+    first.connection.send(Wire.write(Wire.AVATAR) { write(byteArrayOf(1, 9, 9)) }) // Cut short: kept by nobody.
+    first.connection.send(avatar(2))
+    first.connection.send(Wire.write(Wire.VOICE) { writeInt(1) })
+    Thread.sleep(300)
+    val late = join("Late")
+    need(late.next(Wire.WELCOME))
+    val told = need(late.next(Wire.AVATAR))
+    assertEquals(Wire.stamped(avatar(2), id).toList(), told.toList())
+    assertNull(late.next(Wire.AVATAR, 1))
+    // Someone who left is told of no more.
+    first.connection.close()
+    need(late.next(Wire.LEFT))
+    val last = join("Last")
+    need(last.next(Wire.WELCOME))
+    assertNull(last.next(Wire.AVATAR, 1))
+  }
+
+  @Test
   fun guestsGetInWithTheCodeAndHearEachOther() {
     val host = join("Host", code = "", key = "secret")
     val welcome = need(host.next(Wire.WELCOME)).let { Wire.read(it) }

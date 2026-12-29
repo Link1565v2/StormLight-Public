@@ -2,8 +2,10 @@ package app.stormlight.quest
 
 import android.util.Log
 import app.stormlight.cinema.FistShape
+import app.stormlight.cinema.HandPose
 import app.stormlight.cinema.LockPose
 import app.stormlight.cinema.MiddlePinch
+import app.stormlight.cinema.V3
 import com.meta.spatial.core.SpatialSDKExperimentalAPI
 import com.meta.spatial.runtime.Scene
 
@@ -19,8 +21,8 @@ internal object HandReader {
 
   /** Each hand's joints as [middle] last saw them, for [FistShape], in the room rather than the cinema. */
   val joints = List(2) { FloatArray(FistShape.JOINTS * FistShape.STRIDE) }
-  /** Where the head was then, 1 when that is known, and the way it looked. */
-  val head = FloatArray(7)
+  /** Where the head was then, 1 when that is known, the way it looked, and which way its top was. */
+  val head = FloatArray(10)
   /** Whether each hand's palm is turned to the face, for the headset's own menu. */
   val calls = BooleanArray(2)
   private val poses = List(2) { LockPose() }
@@ -53,6 +55,14 @@ internal object HandReader {
       return false
     }
     return pinch.update(values[0], values[1], values[2], values[3], seen = said and MIDDLE_PINCHING != 0)
+  }
+
+  /** How [hand] was held when [middle] last saw it, by a head at [eyes] in the cinema. */
+  fun pose(hand: Int, eyes: HandPose.Eyes): HandPose? {
+    if (head[3] == 0f || head[8] == 0f && head[7] == 0f && head[9] == 0f) return null
+    // (OpenXR has z behind.)
+    fun part(from: Int) = V3(head[from], head[from + 1], -head[from + 2])
+    return HandPose.of(hand == 1, joints[hand], ahead = -1f)?.carried(HandPose.Eyes(part(0), part(4), part(7)), eyes)
   }
 
   private external fun read(instance: Long, session: Long, find: Long, hand: Int, out: FloatArray, joints: FloatArray, head: FloatArray): Boolean

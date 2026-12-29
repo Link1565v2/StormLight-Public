@@ -691,6 +691,7 @@ class CinemaStage(
   /** Meshes whose corners move, once they are made, and the shape each has now. */
   private val soft = HashMap<String, Pair<TriangleMesh, SceneMesh>>()
   private val shapes = HashMap<String, Mesh3>()
+  private val versions = HashMap<String, Int?>()
 
   /** What each group last showed: nothing needs doing for the same again. */
   private val shownIn = HashMap<String, List<Figure>>()
@@ -744,9 +745,14 @@ class CinemaStage(
   private fun reshape(figure: Figure) {
     val name = "mesh://stormlight_figure_${figure.name}"
     val mesh = figure.mesh
-    shapes[name] = mesh
+    val before = shapes.put(name, mesh)
     val (triangles, scene) = soft[name] ?: return
+    // (One that only moved about keeps its shape.)
+    if (before === mesh && versions[name] == figure.version) return
+    versions[name] = figure.version
     triangles.updateGeometry(0, mesh.positions, mesh.normals, mesh.uvs, mesh.colors)
+    // Someone's new look has other triangles, though as many.
+    if (before != null && before.indices !== mesh.indices) triangles.updatePrimitives(0, mesh.indices)
     scene.updateWithTriangleMesh(triangles, false)
   }
 

@@ -405,6 +405,13 @@ class AppModel(
   /** The hidden rep counter's finale, in the headset versions with bare hands. */
   val reps = app.stormlight.cinema.RepSettings(store.get(KEY_REPS)) { store.set(KEY_REPS, it) }
 
+  /** Which moves set something off, in the headset versions, and those of friends in a room. */
+  val gestures = app.stormlight.cinema.GestureSettings(store.get(KEY_GESTURES)) { store.set(KEY_GESTURES, it) }
+  val motions = app.stormlight.cinema.MotionGestures(gestures, reps)
+
+  /** What the person watching looks like to friends in a room. */
+  val avatar = app.stormlight.cinema.MyAvatar(mine)
+
   /** The Items menu: things to put in a hand and throw. */
   val items = app.stormlight.cinema.ItemMenu(store.get(KEY_ITEMS)) { store.set(KEY_ITEMS, it) }
 
@@ -554,6 +561,7 @@ class AppModel(
     person = name
     _incognito.value = mine.get(KEY_INCOGNITO) == "true"
     _incognitoChanged.value = incognitoIsOld()
+    avatar.reload()
     personHooks.forEach { runCatching(it) }
   }
 
@@ -1787,6 +1795,7 @@ class AppModel(
     private const val KEY_HEAD_HEIGHT = "head_height"
     private const val KEY_RECLINE = "lying_down"
     private const val KEY_REPS = "rep_counter"
+    private const val KEY_GESTURES = "gestures"
     private const val KEY_ITEMS = "items"
     private const val KEY_SHARP_FILM = "film_on_own_layer"
     private const val KEY_PADS = "controller_buttons"

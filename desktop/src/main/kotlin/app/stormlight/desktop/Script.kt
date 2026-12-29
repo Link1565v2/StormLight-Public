@@ -1,6 +1,8 @@
 package app.stormlight.desktop
 
 import app.stormlight.cinema.Hand
+import app.stormlight.cinema.HandPose
+import app.stormlight.cinema.V3
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Environment
 import app.stormlight.cinema.Seat
@@ -54,6 +56,16 @@ class Script(file: File, private val window: MainWindow) {
       "seat" -> cinema { copy(seat = Seat.valueOf(rest), chair = -1) }
       "chair" -> cinema { copy(chair = rest.toInt()) }
       "hand" -> window.scriptHands = listOf(Hand(0, window.nearEye(numbers[0], numbers[1], numbers[2]), numbers[3] > 0))
+      // Both hands held up for the others in the room, palms ahead: "hands fist", "hands point" or "hands open".
+      "hands" -> window.scriptHands = listOf(false, true).mapIndexed { i, right ->
+        val fingers = HandPose.Fist.copyOf()
+        if (rest == "point") for (k in 3..5) fingers[k] = 0f
+        val at = window.nearEye(if (right) 0.28f else -0.28f, 0.02f, 0.35f)
+        val ahead = (window.nearEye(0f, 0f, 1f) - window.nearEye(0f, 0f, 0f)).normalized()
+        Hand(i, at, false, pose = HandPose(right, at, V3(0f, 1f, 0f), ahead * -1f, if (rest == "open") floatArrayOf(45f) + FloatArray(14) else fingers))
+      }
+      // "avatar" and a key as the settings hold it, or a number for a random one that is always the same.
+      "avatar" -> window.change { it.avatar.save(app.stormlight.cinema.Avatar.read(rest.takeIf { it.length > 8 }) ?: app.stormlight.cinema.Avatar.random(kotlin.random.Random(numbers[0].toInt()))) }
       "fling" -> window.scriptFling = window.nearEye(numbers[0], numbers[1], numbers[2]) to now
       // What only shows in a headset: the head height page, and a hold that locks bare hands, so far done.
       "heights" -> window.change { it.headHeight.offered.value = rest == "on" }
@@ -65,6 +77,10 @@ class Script(file: File, private val window: MainWindow) {
       "locking" -> window.showLocking(numbers.firstOrNull())
       // The headsets' hidden rep counter, for a picture of it: how many, which label, and how big.
       "reps" -> window.showReps(numbers)
+      // To the others in the room, as if done in a headset: "emote 12", or the id of a finale.
+      "emote" -> window.together { if (numbers.isEmpty()) it.showFinale(app.stormlight.cinema.Finales.of(rest)) else it.showReps(numbers[0].toInt()) }
+      // One of the headsets' motion emotes, by its id: "gesture clap".
+      "gesture" -> window.gesture(app.stormlight.cinema.Gesture.entries.first { it.id == rest })
       "finale" -> window.finale()
       "finalekind" -> window.change { it.reps.choose(app.stormlight.cinema.Finales.of(rest)) }
       "repsettings" -> window.change { it.reps.offered.value = true; if (rest == "shown") it.reps.hide(false) }
@@ -83,7 +99,7 @@ class Script(file: File, private val window: MainWindow) {
       "status" -> println("status: ${window.status()}")
       "menu" -> println("menu: ${window.menu()}")
       "who" -> window.change { it.whoIsWatching() }
-      "host" -> window.together { it.host() }
+      "host" -> window.together { if (numbers.isEmpty()) it.host() else it.host(numbers[0].toInt()) }
       "join" -> {
         // A code of @file reads it from a file another copy of the app saved.
         val given = rest.substringAfter(' ')

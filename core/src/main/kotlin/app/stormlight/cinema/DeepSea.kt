@@ -94,6 +94,13 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
 
   private const val LONG = BEND - BACK
 
+  /** As far round the vault as [u], 0 to 1 from one end of its foot to the other, in even steps along the wall. */
+  private fun round(u: Float): Float {
+    val bend = HALF * QUARTER
+    val walked = (u * 2 - 1) * (LONG + bend)
+    return if (abs(walked) <= bend) walked / bend else (if (walked < 0) -1 else 1) * (1 + abs(walked) - bend)
+  }
+
   /** Whether a wall outside, at [at] and facing [faces], turns towards anywhere in the room. */
   internal fun canBeSeen(at: V3, faces: V3): Boolean {
     for (x in floatArrayOf(-HALF, HALF)) for (y in floatArrayOf(0f, HEIGHT)) for (z in floatArrayOf(BACK, BEND + HALF)) {
@@ -116,7 +123,7 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
   private fun glass(): Mesh3 =
       MeshBuilder()
           .apply {
-            sheet(60, 12, Surface.Glass, around = V3(0f, 0f, -4f)) { u, v -> vault((u * 2 - 1) * (1 + LONG), v) }
+            sheet(60, 12, Surface.Glass, around = V3(0f, 0f, -4f)) { u, v -> vault(round(u), v) }
           }
           .build(emptyList(), V3(0f, 0f, 0f))
 
@@ -150,7 +157,7 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
     for (k in 1 until 8) rib(-1f + k / 4f, 0.058f, 0.93f)
     // Bars along the glass.
     for (up in floatArrayOf(0.27f, 0.55f)) {
-      tube(72, 0.038f, Surface.Bronze, 6) { vault((it * 2 - 1) * (1 + LONG), up, -0.06f) }
+      tube(72, 0.038f, Surface.Bronze, 6) { vault(round(it), up, -0.06f) }
     }
     // The spine, with a line of warm light under it, ending in a boss where the ribs of the dome meet.
     pillow(V3(0f, HEIGHT - 0.12f, (BACK + BEND) / 2), V3(0.20f, 0.11f, LONG / 2), 0.05f, Surface.Bronze, 2, Triple(0, 0, 12))
@@ -173,8 +180,8 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
   /** The low stone wall the glass stands on, with a bronze cap, and a lamp at the foot of every rib. */
   private fun MeshBuilder.sill(lamps: MutableList<Lamp>) {
     openness = { 1f }
-    val round = 1 + LONG
-    fun at(u: Float, y: Float, out: Float) = vault((u * 2 - 1) * round, 0f, out).let { V3(it.x, y, it.z) }
+    fun foot(along: Float, y: Float, out: Float) = vault(along, 0f, out).let { V3(it.x, y, it.z) }
+    fun at(u: Float, y: Float, out: Float) = foot(round(u), y, out)
     val inside = V3(0f, 0.3f, -5f)
     sheet(120, 3, Surface.Slate, facing = inside) { u, v -> at(u, 0.06f + (SILL - 0.12f) * v, -0.30f) }
     sheet(120, 1, Surface.Bronze, facing = inside) { u, v -> at(u, 0.07f * v, -0.33f) }
@@ -187,12 +194,12 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
     // Shell-shaped lamps between the ribs, which shine up the wall.
     for (side in floatArrayOf(-1f, 1f)) for (k in 0 until 6) {
       val along = side * (1f + LONG * (k + 0.5f) / 6)
-      shell(at(along / round / 2 + 0.5f, 0.21f, -0.33f), V3(-side, 0f, 0f), 0.13f)
+      shell(foot(along, 0.21f, -0.33f), V3(-side, 0f, 0f), 0.13f)
       lamps += Lamp(V3(side * (HALF - 0.62f), 0.50f, BEND - (abs(along) - 1f)), WARM * 1.25f, 0.62f)
     }
     for (angle in floatArrayOf(-0.625f, 0.625f, -0.875f, 0.875f)) {
       val way = V3(-sin(angle * QUARTER), 0f, -cos(angle * QUARTER))
-      shell(at(angle / round / 2 + 0.5f, 0.21f, -0.33f), way, 0.13f)
+      shell(foot(angle, 0.21f, -0.33f), way, 0.13f)
       val lamp = vault(angle, 0f, -0.62f)
       lamps += Lamp(V3(lamp.x, 0.5f, lamp.z), WARM * 0.8f, 0.55f)
     }
@@ -215,10 +222,9 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
   /** Condensation at the foot of the panes, thinning out as it goes up. Drawn with the water. */
   internal fun dew(shape: SeaShape) {
     val columns = 150
-    val round = 1 + LONG
     val long = 2 * LONG + PI.toFloat() * HALF
     shape.sheet(columns, 2, SeaShape.WHITE, Sea.Part.Dew, facing = V3(0f, 1f, -5f), uv = { u, v -> kotlin.math.floor(u * columns + 0.5f) / columns * (long / 0.034f) to v * 14f }) { u, v ->
-      vault((u * 2 - 1) * round, 0.003f + 0.036f * v, -0.012f)
+      vault(round(u), 0.003f + 0.036f * v, -0.012f)
     }
   }
 
@@ -358,9 +364,13 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
       lathe(V3(0f, 0f, 0f), listOf(0.15f to 0f, 0.145f to 0.018f, 0.03f to 0.04f, 0.022f to 0.10f, 0.022f to 0.44f, 0.05f to 0.475f, 0.165f to 0.485f), Surface.Bronze, 14)
       openness = { 1f }
       lathe(V3(0f, 0f, 0f), listOf(0.165f to 0.485f, 0.172f to 0.490f, 0.172f to 0.503f, 0.160f to 0.507f), Surface.Bronze, 22)
-      lathe(V3(0f, 0f, 0f), listOf(0.160f to 0.5065f, 0f to 0.5065f), Surface.Slate, 22)
+      /** Flat and facing up. A lathe can't tell which way a flat disc faces, and one facing down is lit as a black one. */
+      fun disc(at: V3, r: Float, surface: Surface, columns: Int) =
+          sheet(columns, 1, surface, facing = at + V3(0f, 9f, 0f)) { u, v -> at + V3(cos(u * TURN) * r * v, 0f, sin(u * TURN) * r * v) }
+      disc(V3(0f, 0.5065f, 0f), 0.160f, Surface.Slate, 22)
       // A leather coaster.
-      lathe(V3(0.055f, 0.5065f, 0.02f), listOf(0.049f to 0f, 0.048f to 0.004f, 0f to 0.004f), Surface.Leather, 18)
+      lathe(V3(0.055f, 0.5065f, 0.02f), listOf(0.049f to 0f, 0.048f to 0.008f), Surface.Leather, 18)
+      disc(V3(0.055f, 0.5145f, 0.02f), 0.048f, Surface.Leather, 18)
     }
   }
 
@@ -494,7 +504,7 @@ object DeepSea : Venue(2.65f, -0.3f, 7.4f, 3.35f, menuLift = 0.14f) {
     val up = way.cross(right)
     val head = at + V3(0f, 1.01f, 0f)
     for (face in floatArrayOf(1f, -1f)) sheet(28, 2, if (face > 0) Surface.PaintCream else Surface.Bronze, facing = head + way * (face * 9f)) { u, v ->
-      head + (right * cos(u * TURN) + up * sin(u * TURN)) * (0.135f * v) + way * (face * 0.05f)
+      head + (right * cos(u * TURN) + up * sin(u * TURN)) * (0.1475f * v) + way * (face * 0.05f)
     }
     sheet(28, 3, Surface.Bronze, around = head) { u, v -> head + (right * cos(u * TURN) + up * sin(u * TURN)) * (0.145f + 0.012f * sin(v * PI.toFloat())) + way * (0.056f - 0.112f * v) }
     for (k in 0 until 6) {

@@ -1,5 +1,6 @@
 package app.stormlight.desktop
 
+import app.stormlight.scene.HandInput
 import app.stormlight.scene.*
 
 import androidx.compose.foundation.layout.Box
@@ -20,15 +21,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.stormlight.AppModel
+import app.stormlight.cinema.ChosenFinale
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.PanelSize
+import app.stormlight.cinema.RepCounter
+import app.stormlight.cinema.GestureShow
 import app.stormlight.cinema.SeatPick
 import app.stormlight.cinema.SidePush
 import app.stormlight.Route
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Hand
+import app.stormlight.cinema.HandPose
 import app.stormlight.cinema.Items
 import app.stormlight.cinema.Motion
 import app.stormlight.cinema.Snack
@@ -451,6 +456,7 @@ class App(private val options: Options, quit: () -> Unit) {
               )
           player.model = model
           model.panelSizes.offered.value = true
+          model.reps.sees.value = true
           together = Together(model, scope, store, model.http.client)
           // Before the panels, which show the sound page.
           voice = DesktopVoice(together)
@@ -757,9 +763,73 @@ class App(private val options: Options, quit: () -> Unit) {
     snacks.launch(together.takeThrown())
     model.items.follow(snacks, hands, if (headsetOn.value) activeHand else MOUSE, shows, seconds)
     snacks.step(hands, seconds)
-    val people = if (flat) together.figures(cinema, seconds) else emptyList()
+    showFinale(stage, cinema, shows && headsetOn.value, seconds)
+    val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
+    val head = viewer
+    model.motions.update(
+        System.nanoTime() / 1_000_000, seconds, shows && (headsetOn.value || scripted), cinema.environment, head?.at, head?.forward ?: V3(0f, 0f, 1f), head?.up ?: V3(0f, 1f, 0f), hands,
+        busy = { exercisesOrPoints(it.id) }, snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
+    val more = finale.figures() + model.motions.figures() + if (flat) together.figures(cinema, seconds, collider, stage.screenPlacement) else emptyList()
     val things = snacks.figures()
-    stage.snacks = if (people.isEmpty()) things else things + people
+    stage.snacks = if (more.isEmpty()) things else things + more
+  }
+
+  // ---- A hidden extra: a controller that goes up and down counts reps (see RepCounter) ----
+
+  private val reps by lazy { RepCounter(model.reps) }
+  private val finale by lazy { ChosenFinale(model.reps) }
+  private var finaleIn: Environment? = null
+  private var viewer: Head? = null
+  private var input: List<HandInput> = emptyList()
+
+  /** A test script moves the hands and the head, as if there were a headset. */
+  private var scripted = false
+
+  fun pretend(head: Head) {
+    viewer = head
+    scripted = true
+  }
+
+  /** Whether hand [i] is doing something else than a motion emote: counting reps, or using a menu or the screen. */
+  private fun exercisesOrPoints(i: Int): Boolean {
+    val hand = input.getOrNull(i) ?: return false
+    return reps.owns(i, System.nanoTime() / 1_000_000) || hand === holdingHand || bars.owns(hand) || hand.ray?.let { ray -> pointable.any { it.board?.hit(ray)?.inside == true } } == true
+  }
+
+  /** Follows both controllers, whose buttons go on doing what they do. */
+  private fun countReps(headset: Headset, now: Long) {
+    input = headset.input
+    viewer = headset.viewerHead
+    val head = viewer?.at
+    headset.input.forEachIndexed { i, hand ->
+      val at = hand.ray?.origin
+      if (at == null || head == null) return@forEachIndexed reps.hand(i, now, null, false, 0f, 0f, 0f, 0f, 0f, 0f)
+      val busy = hand === holdingHand || bars.owns(hand) || snacks.holding(i) != null || snacks.waits(i)
+      reps.controller(i, now, busy, at.x, at.y, at.z, head.x, head.y, head.z)
+    }
+    reps.step(now)
+  }
+
+  fun showReps(stage: Stage) {
+    val now = System.nanoTime() / 1_000_000
+    stage.reps = reps.shown
+    together.showReps(reps.shown)
+    stage.repsLabel = reps.label(now)
+    stage.repsSize = reps.pop(now)
+    stage.repsStrength = reps.strength(now)
+  }
+
+  /** When the reps stop, the finale chosen in Settings comes. Not in a film that is all round the viewer, or without a headset. */
+  private fun showFinale(stage: Stage, cinema: CinemaSettings, shows: Boolean, seconds: Float) {
+    if (!shows || finaleIn != cinema.environment) finale.clear()
+    finaleIn = cinema.environment
+    val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
+    val head = viewer
+    if (reps.takeFinale() && shows && head != null) {
+      finale.start(head.at, head.forward, snacks.tray?.second, collider)
+      if (finale.running) together.showFinale(model.reps.finale.value)
+    }
+    finale.step(seconds, collider)
   }
 
   // ---- Snacks with a mouse ----
@@ -894,7 +964,7 @@ class App(private val options: Options, quit: () -> Unit) {
   /** Tells the room where the viewer's head and hands are. */
   fun updatePeople(head: Head?, hands: List<Hand>) {
     snacks.look = head?.forward
-    together.update(model.cinema.value, head, hands.map { HandState(it.at, snacks.holding(it.id)) })
+    together.update(model.cinema.value, head, hands.map { HandState(it.at, snacks.holding(it.id), it.pose) })
   }
 
   /** The controllers as hands, where their grip buttons pick things up. */
@@ -903,8 +973,15 @@ class App(private val options: Options, quit: () -> Unit) {
         // As loose as a bare hand on the Quest: a controller's aim point isn't quite where the
         // hand closes.
         // (A grip that moves a menu by its bar takes hold of nothing else.)
-        hand.ray?.origin?.let { Hand(i, V3(it.x, it.y, it.z), hand.grip && bars.hand !== hand, bare = true) }
+        hand.ray?.origin?.let { Hand(i, V3(it.x, it.y, it.z), hand.grip && bars.hand !== hand, bare = true, pose = pose(i, hand)) }
       }
+
+  /** How a hand holds its controller, for friends to see. */
+  private fun pose(i: Int, hand: HandInput): HandPose? {
+    val ray = hand.ray ?: return null
+    fun v(at: Vector3f) = V3(at.x, at.y, at.z)
+    return HandPose.controller(i == 1, v(ray.origin), v(ray.direction), ray.up?.let(::v) ?: V3(0f, 1f, 0f), hand.select, hand.grip, snacks.holding(i) != null)
+  }
 
   // ---- Moving the screen ----
 
@@ -1250,6 +1327,7 @@ class App(private val options: Options, quit: () -> Unit) {
   fun controllers(headset: Headset, seconds: Float): List<Pair<Ray, Float>> {
     val now = System.nanoTime()
     headset.pads = model.pads.value
+    countReps(headset, now / 1_000_000)
     var scroll = 0f
     bars.move.heed(model.panelSizes)
     // A trigger or grip that starts on the bar under the menu or the player bar moves and resizes that, and

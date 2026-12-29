@@ -2,7 +2,7 @@
 
 // Same order as the Surface enum in Mesh.kt. The last number is gloss: how strongly the surface
 // mirrors the screen. Above 1 it is a metal, which tints its reflections.
-const int SURFACES = 66;
+const int SURFACES = 110;
 const vec4 PALETTE[SURFACES] = vec4[SURFACES](
     vec4(0.060, 0.030, 0.034, 0.00), // Carpet
     vec4(0.060, 0.046, 0.050, 0.00), // Wall
@@ -69,7 +69,51 @@ const vec4 PALETTE[SURFACES] = vec4[SURFACES](
     vec4(0.030, 0.062, 0.210, 0.60), // Solar
     vec4(0.330, 0.185, 0.085, 1.42), // Bronze
     vec4(0.026, 0.034, 0.035, 0.62), // Slate
-    vec4(0.018, 0.046, 0.048, 0.00)  // Scallop
+    vec4(0.018, 0.046, 0.048, 0.00), // Scallop
+    vec4(0.947, 0.716, 0.552, 0.06), // Skin1
+    vec4(0.888, 0.584, 0.376, 0.06), // Skin2
+    vec4(0.807, 0.456, 0.254, 0.06), // Skin3
+    vec4(0.694, 0.342, 0.162, 0.06), // Skin4
+    vec4(0.558, 0.235, 0.082, 0.06), // Skin5
+    vec4(0.397, 0.144, 0.045, 0.06), // Skin6
+    vec4(0.258, 0.084, 0.030, 0.06), // Skin7
+    vec4(0.156, 0.050, 0.019, 0.06), // Skin8
+    vec4(0.084, 0.030, 0.013, 0.06), // Skin9
+    vec4(0.044, 0.017, 0.009, 0.06), // Skin10
+    vec4(0.011, 0.009, 0.009, 0.22), // HairBlack
+    vec4(0.042, 0.018, 0.010, 0.22), // HairDark
+    vec4(0.112, 0.042, 0.016, 0.22), // HairBrown
+    vec4(0.238, 0.082, 0.023, 0.22), // HairChestnut
+    vec4(0.270, 0.044, 0.014, 0.22), // HairAuburn
+    vec4(0.552, 0.122, 0.023, 0.22), // HairGinger
+    vec4(0.694, 0.423, 0.122, 0.22), // HairBlond
+    vec4(0.871, 0.716, 0.352, 0.22), // HairPale
+    vec4(0.323, 0.323, 0.323, 0.22), // HairGrey
+    vec4(0.847, 0.831, 0.791, 0.22), // HairWhite
+    vec4(0.871, 0.855, 0.807, 0.00), // ClothWhite
+    vec4(0.019, 0.019, 0.023, 0.00), // ClothBlack
+    vec4(0.227, 0.238, 0.262, 0.00), // ClothGrey
+    vec4(0.644, 0.044, 0.044, 0.00), // ClothRed
+    vec4(0.807, 0.216, 0.028, 0.00), // ClothOrange
+    vec4(0.871, 0.558, 0.042, 0.00), // ClothYellow
+    vec4(0.050, 0.366, 0.102, 0.00), // ClothGreen
+    vec4(0.023, 0.381, 0.356, 0.00), // ClothTeal
+    vec4(0.095, 0.423, 0.823, 0.00), // ClothSky
+    vec4(0.036, 0.125, 0.584, 0.00), // ClothBlue
+    vec4(0.231, 0.080, 0.552, 0.00), // ClothPurple
+    vec4(0.871, 0.212, 0.434, 0.00), // ClothPink
+    vec4(0.016, 0.033, 0.112, 0.00), // ClothNavy
+    vec4(0.195, 0.084, 0.037, 0.00), // ClothBrown
+    vec4(0.102, 0.036, 0.009, 0.00), // IrisBrown
+    vec4(0.296, 0.138, 0.025, 0.00), // IrisHazel
+    vec4(0.070, 0.254, 0.072, 0.00), // IrisGreen
+    vec4(0.050, 0.212, 0.552, 0.00), // IrisBlue
+    vec4(0.175, 0.231, 0.275, 0.00), // IrisGrey
+    vec4(0.584, 0.102, 0.098, 0.40), // LipLight
+    vec4(0.202, 0.030, 0.034, 0.40), // LipDark
+    vec4(0.855, 0.323, 0.254, 0.00), // BlushLight
+    vec4(0.352, 0.068, 0.045, 0.00), // BlushDark
+    vec4(0.102, 0.010, 0.013, 0.00)  // MouthInside
 );
 
 #ifndef STORED_FILM

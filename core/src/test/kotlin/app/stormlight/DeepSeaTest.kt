@@ -128,6 +128,39 @@ class DeepSeaTest {
     assertEquals("", wrong.joinToString("\n"))
   }
 
+  /** Nor does anything large swim through a jellyfish, or a ray through a school of fish. */
+  @Test
+  fun largeOnesKeepOutOfTheOthers() {
+    val times = List(4800) { it * 1.5f + 0.2f }
+    fun ways(index: Int) = SeaLife.seeds(index).map { seed -> seed to times.map { SeaRoutes.at(index, seed, it) } }
+    val jellies = (SeaLife.JELLIES until SeaRoutes.all.size).flatMap(::ways)
+    val schools = SeaRoutes.all.indices.filter { SeaLife.many[it] > 10 }.flatMap(::ways)
+    val wrong = ArrayList<String>()
+    for ((index, route) in SeaRoutes.all.withIndex()) {
+      if (index >= SeaLife.JELLIES || SeaLife.many[index] > 10) continue
+      for ((seed, way) in ways(index)) {
+        val scale = if (SeaLife.many[index] == 1) 1f else 0.80f + 0.36f * SeaRoutes.own(seed, 3)
+        val reach = route.length * scale * if (route.style == SeaRoutes.RAY) 0.68f else 0.55f
+        for ((other, its) in jellies) {
+          val size = 0.65f + 0.7f * SeaRoutes.own(other, 3)
+          val clear = way.indices.minOf { i ->
+            val off = way[i] - its[i]
+            // It hangs from its bell: 0.36 m above its middle, 1.15 m below, and 0.36 m round.
+            val beside = maxOf(V3(off.x, 0f, off.z).length() - 0.36f * size, 0f)
+            val over = maxOf(off.y - 0.36f * size, -1.15f * size - off.y, 0f)
+            V3(beside, over, 0f).length()
+          } - reach
+          if (clear < 0.2f) wrong += "creature $seed and jellyfish $other: $clear"
+        }
+        if (route.style == SeaRoutes.RAY) for ((other, its) in schools) {
+          val clear = way.indices.minOf { (way[it] - its[it]).length() } - reach
+          if (clear < 0.2f) wrong += "ray $seed and fish $other: $clear"
+        }
+      }
+    }
+    assertEquals("", wrong.joinToString("\n"))
+  }
+
   /** Two surfaces that face the same way a hair apart flicker, and the further off they are the wider that hair is. */
   @Test
   fun nothingLiesJustOverSomethingElse() {

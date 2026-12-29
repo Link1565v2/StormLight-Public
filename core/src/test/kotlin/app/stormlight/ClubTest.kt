@@ -1,6 +1,7 @@
 package app.stormlight
 
-import app.stormlight.cinema.AvatarModels
+import app.stormlight.cinema.Avatar
+import app.stormlight.cinema.AvatarModel
 import app.stormlight.cinema.CinemaLayout
 import app.stormlight.cinema.CinemaSettings
 import app.stormlight.cinema.Club
@@ -241,10 +242,10 @@ class ClubTest {
 
   @Test
   fun friendsStandOnTheFloor() {
-    val legs = AvatarModels.legs
+    val legs = AvatarModel.of(Avatar.usual).standing
     val low = (1 until legs.positions.size step 3).minOf { legs.positions[it] }
-    assertEquals(-AvatarModels.LEGS, low, 0.03f)
-    assertTrue(1.62f - AvatarModels.HIPS - AvatarModels.LEGS in -0.05f..0.05f)
+    assertEquals(-AvatarModel.LEGS, low, 0.03f)
+    assertTrue(1.62f - AvatarModel.HIPS - AvatarModel.LEGS in -0.05f..0.05f)
   }
 
   /** A normal of the wrong length lights its surface wrongly. */

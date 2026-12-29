@@ -98,24 +98,24 @@ object SeaRoutes {
 
   val all =
       listOf(
-          // Schools of small fish: by the windows on either side, over the roof, and higher up on the left.
+          // Schools of small fish: by the windows on either side, over the roof, and further out on the left.
           Route(V3(17f, 3.2f, -6f), 60f, V3(5.5f, 0.9f, 10f), 0.10f, 0.9f, 0.55f, 0.09f, 0.16f, FISH, 1.7f, 0.24f, 0.9f),
           Route(V3(-17.5f, 4.5f, -4.5f), -52f, V3(5.5f, 1f, 10f), 0.35f, 1f, 0.6f, 0.10f, 0.16f, FISH, 1.4f, 0.30f, 0.9f),
           Route(V3(1f, 11.6f, -9.5f), 46f, V3(9f, 0.7f, 5.5f), 0.62f, 1.1f, 0.45f, 0.10f, 0.14f, FISH, 1.9f, 0.20f, 0.8f),
-          Route(V3(-18.5f, 9f, -8f), 44f, V3(5f, 1f, 8f), 0.80f, 1.2f, 0.7f, 0.12f, 0.16f, FISH, 1.6f, 0.22f, 0.9f),
+          Route(V3(-18.5f, 6f, -8f), 44f, V3(5f, 1f, 8f), 0.80f, 1.2f, 0.7f, 0.12f, 0.16f, FISH, 1.6f, 0.22f, 0.9f),
           // Larger ones, a few at a time.
-          Route(V3(15.5f, 2f, -5.5f), 32f, V3(4f, 0.6f, 9f), 0.55f, 0.8f, 0.4f, 0.70f, 0.14f, FISH, 0.7f, 0.85f, 0.8f),
-          Route(V3(-14.8f, 2.6f, -6f), -36f, V3(4f, 0.7f, 8.5f), 0.05f, 0.7f, 0.5f, 0.55f, 0.14f, FISH, 0.8f, 0.55f, 0.8f),
-          // A ray on the left, two turtles on the right, and two more rays over the roof.
-          Route(V3(-16.5f, 6.6f, -6.5f), 40f, V3(5.5f, 1.1f, 9.5f), 0.20f, 0f, 0f, 0f, 0.12f, RAY, 0.28f, 1.70f, 0.8f),
-          Route(V3(15.5f, 6.2f, -7.5f), 34f, V3(5f, 1.2f, 8.5f), 0.70f, 0.6f, 0.5f, 0.45f, 0.12f, TURTLE, 0.30f, 1.05f, 0.8f),
-          Route(V3(0f, 14.8f, -9f), -30f, V3(15f, 0.9f, 6f), 0.45f, 1.4f, 0.4f, 0.05f, 0.08f, RAY, 0.24f, 1.90f, 0.9f),
+          Route(V3(15.5f, 1.8f, -5.5f), 32f, V3(4f, 0.6f, 9f), 0.55f, 0.8f, 0.4f, 0.70f, 0.14f, FISH, 0.7f, 0.85f, 0.8f),
+          Route(V3(-14.4f, 2.4f, -6f), -36f, V3(4f, 0.7f, 8.5f), 0.05f, 0.7f, 0.5f, 0.55f, 0.14f, FISH, 0.8f, 0.55f, 0.8f),
+          // These keep out of the jellyfish (DeepSeaTest). A ray on the left, two turtles on the right, and two more rays over the roof.
+          Route(V3(-16.5f, 9.6f, -6.5f), 40f, V3(5.5f, 1.1f, 9.5f), 0.20f, 0f, 0f, 0f, 0.12f, RAY, 0.28f, 1.70f, 0.8f),
+          Route(V3(15.5f, 8f, -7.5f), 34f, V3(5f, 1.2f, 8.5f), 0.70f, 0.6f, 0.5f, 0.45f, 0.12f, TURTLE, 0.30f, 1.05f, 0.8f),
+          Route(V3(0f, 15.2f, -9f), -30f, V3(15f, 0.9f, 6f), 0.45f, 1.4f, 0.4f, 0.05f, 0.08f, RAY, 0.24f, 1.90f, 0.9f),
           // A whale and a shark, far off, in the gap between the near towers and the rest.
           Route(V3(0f, 16f, -4f), 19f, V3(52f, 2.6f, 52f), 0.18f, 0f, 0f, 0f, 0.03f, WHALE, 0.10f, 13f, 1f),
           Route(V3(0f, 6.5f, -4f), -17f, V3(51.5f, 1.6f, 51.5f), 0.55f, 0f, 0f, 0f, 0.03f, FISH, 0.42f, 4.6f, 1f),
           // Jellyfish, hardly moving.
-          Route(V3(12.2f, 5f, -2.5f), 11f, V3(1.8f, 1.4f, 3.6f), 0.30f, 0.6f, 0.6f, 1f, 0.16f, FISH, 0.22f, 1f, 0.4f),
-          Route(V3(-12.4f, 5.2f, -9.5f), -9f, V3(1.8f, 1.5f, 3.4f), 0.75f, 0.6f, 0.6f, 1f, 0.16f, FISH, 0.19f, 1f, 0.4f),
+          Route(V3(12.2f, 5f, -2.5f), 11f, V3(1.8f, 1.1f, 3.6f), 0.30f, 0.6f, 0.6f, 1f, 0.16f, FISH, 0.22f, 1f, 0.4f),
+          Route(V3(-12.1f, 5.5f, -9.5f), -9f, V3(1.9f, 0.9f, 3.4f), 0.75f, 0.6f, 0.6f, 1f, 0.16f, FISH, 0.19f, 1f, 0.4f),
       )
 
   private const val ROUND = 2 * PI.toFloat()

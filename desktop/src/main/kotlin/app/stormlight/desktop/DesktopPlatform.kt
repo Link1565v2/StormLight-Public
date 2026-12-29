@@ -17,6 +17,7 @@ import app.stormlight.files.LocalFiles
 import app.stormlight.files.LocalRoot
 import app.stormlight.playback.DeviceCapabilities
 import app.stormlight.plex.MediaStream
+import app.stormlight.ui.LocalPixels
 import app.stormlight.ui.LocalPoster
 import app.stormlight.ui.StormLightTheme
 import java.io.ByteArrayInputStream
@@ -159,9 +160,17 @@ class Posters(private val model: () -> AppModel) {
   }
 }
 
+private fun bitmap(pixels: IntArray, width: Int, height: Int): ImageBitmap {
+  val bytes = java.nio.ByteBuffer.allocate(pixels.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+  bytes.asIntBuffer().put(pixels)
+  val info = org.jetbrains.skia.ImageInfo(width, height, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.UNPREMUL)
+  return SkiaImage.makeRaster(info, bytes.array(), width * 4).toComposeImageBitmap()
+}
+
 @Composable
 fun DesktopUi(posters: Posters, content: @Composable () -> Unit) {
   CompositionLocalProvider(
+      LocalPixels provides ::bitmap,
       LocalPoster provides
           { url, modifier ->
             var picture by remember(url) { mutableStateOf(posters.cached(url)) }

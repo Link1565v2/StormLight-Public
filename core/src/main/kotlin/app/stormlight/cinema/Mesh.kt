@@ -198,6 +198,12 @@ enum class Surface {
   Slate,
   /** Deep green carpet woven with rows of shells. */
   Scallop,
+  // The colours of people in a room (see AvatarColours).
+  Skin1, Skin2, Skin3, Skin4, Skin5, Skin6, Skin7, Skin8, Skin9, Skin10, HairBlack, HairDark, HairBrown,
+  HairChestnut, HairAuburn, HairGinger, HairBlond, HairPale, HairGrey, HairWhite, ClothWhite, ClothBlack, ClothGrey,
+  ClothRed, ClothOrange, ClothYellow, ClothGreen, ClothTeal, ClothSky, ClothBlue, ClothPurple, ClothPink, ClothNavy,
+  ClothBrown, IrisBrown, IrisHazel, IrisGreen, IrisBlue, IrisGrey, LipLight, LipDark, BlushLight, BlushDark,
+  MouthInside,
 }
 
 /**

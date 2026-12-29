@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.update
 
 /** Pages of the app's own, which open over the Plex pages. */
 enum class SidePage {
-  Settings, Sound, Colours, Libraries, StormAmp, StormAmpConnection, PlayerBar, HeadHeight, Buttons, Cinema, Files, History, PanelSizes, Reps, Items
+  Settings, Sound, Colours, Libraries, StormAmp, StormAmpConnection, PlayerBar, HeadHeight, Buttons, Cinema, Files, History, PanelSizes, Emotes, Reps, Items, Avatar
 }
 
 /**

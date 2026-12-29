@@ -187,8 +187,10 @@ fun BrowsePanel(
               else if (side == SidePage.PlayerBar) PlayerBarPage(model, onBack)
               else if (side == SidePage.HeadHeight) HeadHeightPage(model, onBack)
               else if (side == SidePage.PanelSizes) PanelSizesPage(model, mouse = plain, onBack)
-              else if (side == SidePage.Reps) RepsPage(model, onBack)
+              else if (side == SidePage.Emotes) EmotesPage(model, bareHands = !plain, onBack) { pages.enter(it) }
+              else if (side == SidePage.Reps) RepsPage(model, bareHands = !plain, onBack)
               else if (side == SidePage.History) HistoryPage(model, onBack)
+              else if (side == SidePage.Avatar) AvatarPage(model, together, onBack)
               else if (side == SidePage.Buttons) ButtonsPage(model, onBack)
               else if (side == SidePage.Cinema && environments.isNotEmpty()) {
                 // On a PC, a click on the page beside the places closes it, as with a Windows menu.
@@ -210,7 +212,7 @@ fun BrowsePanel(
               }
               else if (side == SidePage.Files && files != null) FilesSection(files, model, onBack, inRoom = together?.state?.collectAsState()?.value?.mode.let { it != null && it != RoomMode.Off })
               else when (route) {
-                is Route.Together -> if (together != null) TogetherPage(together)
+                is Route.Together -> if (together != null) TogetherPage(together, model) { pages.enter(SidePage.Avatar) }
                 is Route.Library -> LibraryGrid(route, state, model)
                 is Route.Search -> Search(state, model)
                 is Route.Album -> Album(route, state, model)
@@ -266,7 +268,7 @@ private fun TypingKeys(state: BrowseState, model: AppModel, together: Together?)
 }
 
 /** The pages reached through Settings, which stays lit in the sidebar while one of them is open. */
-private val SettingsPages = SidePage.entries.toSet() - SidePage.StormAmp - SidePage.StormAmpConnection - SidePage.Cinema - SidePage.Files - SidePage.Items
+private val SettingsPages = SidePage.entries.toSet() - SidePage.StormAmp - SidePage.StormAmpConnection - SidePage.Cinema - SidePage.Files - SidePage.Items - SidePage.Avatar
 
 
 // ---- Signing in ----
@@ -480,7 +482,7 @@ private fun Sidebar(
         SidebarRow("Full screen", ViewMenuIcon, views) { onViews(!views) }
       }
     }
-    SidebarRow("Settings", Icons.Default.Settings, side in SettingsPages) { onSide(SidePage.Settings) }
+    SidebarRow("Settings", Icons.Default.Settings, side in SettingsPages || side == SidePage.Avatar && state.route !is Route.Together) { onSide(SidePage.Settings) }
     if (onClose != null) SidebarRow("Close menu", Icons.Default.Close, false, onClose)
   }
 }
@@ -548,7 +550,7 @@ private fun TopStrip(
     if (places) {
       Pill("Items", icon = Icons.Default.SportsBaseball, selected = side == SidePage.Items) { if (side != SidePage.Items) onSide(SidePage.Items) }
     }
-    Pill("Settings", icon = Icons.Default.Settings, selected = side in SettingsPages) { onSide(SidePage.Settings) }
+    Pill("Settings", icon = Icons.Default.Settings, selected = side in SettingsPages || side == SidePage.Avatar && state.route !is Route.Together) { onSide(SidePage.Settings) }
   }
 }
 

@@ -27,9 +27,10 @@ interface Finale {
 
 /**
  * A finale to choose in Settings. [id] is what is saved, so it stays as it is. [words] stand under the final count: capital
- * letters that [RepArt] can draw. [make] is null for none at all.
+ * letters that [RepArt] can draw. [shared]: friends in a room see it too, in front of the one whose it is, unless they hide
+ * such things. [make] is null for none at all.
  */
-class FinaleKind(val id: String, val name: String, val words: String, val make: (() -> Finale)?)
+class FinaleKind(val id: String, val name: String, val words: String, val shared: Boolean = false, val make: (() -> Finale)?)
 
 /**
  * The finales there are, in the order Settings shows them. To add one, write a class that is a [Finale] and put a line for it
@@ -37,10 +38,10 @@ class FinaleKind(val id: String, val name: String, val words: String, val make: 
  */
 object Finales {
   val all = listOf(
-      FinaleKind("popcorn", "Popcorn", "POPCORN BURNED!") { PopcornFinale() },
-      FinaleKind("champagne", "Champagne", "CHAMPION!") { ChampagneFinale() },
+      FinaleKind("popcorn", "Popcorn", "POPCORN BURNED!", shared = true) { PopcornFinale() },
+      FinaleKind("champagne", "Champagne", "CHAMPION!", shared = true) { ChampagneFinale() },
       FinaleKind("money-shot", "The Money Shot", "MONEY SHOT!") { MoneyShotFinale() },
-      FinaleKind("none", "None", "REPS", null),
+      FinaleKind("none", "None", "REPS", make = null),
   )
 
   fun of(id: String?): FinaleKind = all.find { it.id == id } ?: all[0]
@@ -64,8 +65,11 @@ class RepSettings(saved: String? = null, private val save: (String) -> Unit = {}
   /** Hide NSFW, which is on until the viewer switches it off: then nothing is counted, and no finale comes. */
   val hidden: StateFlow<Boolean> = _hidden.asStateFlow()
 
-  /** Only the headset versions with bare hands have it, and switch this on. */
+  /** Only where there is a headset to move about in: it switches this on. */
   val offered = MutableStateFlow(false)
+
+  /** Friends in a room are drawn here, and their emotes with them unless [hidden]: with a headset or without. */
+  val sees = MutableStateFlow(false)
 
   fun choose(kind: FinaleKind) {
     _finale.value = kind

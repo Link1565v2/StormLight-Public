@@ -13,7 +13,7 @@ New here? The [front page](../README.md) has the short version and how to get st
   [passthrough on Index](#passthrough-on-index)
 - Using it: [controls](#controls), [your own files](#play-your-own-files), [photos](#photos),
   [more than one person](#more-than-one-person), [file history and incognito](#file-history-and-incognito), [show on Discord](#show-on-discord), [3D and VR file names](#3d-and-vr-file-names), [limits](#limits)
-- [Watch together](#watch-together): [hosting](#hosting), [inviting friends](#inviting-friends),
+- [Watch together](#watch-together): [your avatar](#your-avatar), [hosting](#hosting), [inviting friends](#inviting-friends),
   [rooms from your other devices](#rooms-from-your-other-devices), [nginx and Cloudflare](#nginx-and-cloudflare), [talking](#talking)
 - [Build it yourself](#build-it-yourself)
 - [Other people's work](#other-peoples-work)
@@ -115,7 +115,8 @@ seeking, skipping, quality, and the audio and subtitle choices; the back button 
 as on the headsets: **Open plex.tv/link** opens the page on the same phone.
 
 **Watch together** works from a phone: host a room or join one, and talk. There's no cinema to sit in, so you watch
-the film and hear the others, and they see you sitting still in a seat. Android asks for the microphone the first
+the film and hear the others, and they see you sitting still in a seat. They see [your avatar](#your-avatar) there too:
+make it on the phone, under **Watch together** or **Settings**. Android asks for the microphone the first
 time; say no and you can still listen. A phone that hosts runs the room only while the app is open. Leave the app as
 a guest and your film closes; come back and it picks the room's film up again.
 
@@ -346,7 +347,8 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 
 ## Hidden extras
 
-- In a headset with bare hands (Meta and OpenXR), make a fist and pump it up and down, quickly. Somebody is counting. Then take a break. **Settings > Rep counter** chooses how it ends. **Hide NSFW** in Settings is on to begin with, and hides all of this, adult humour included, until you switch it off.
+- **Motion emotes** set something off when you move a certain way in a headset, with controllers or bare hands: finger guns, a clap, an overarm throw, an energy ball, a whip crack, and a squat you may regret. **Settings > Motion emotes** says how each is done and switches it on or off. Friends in a [room](#watch-together) see yours. They make no sound.
+- In a headset, pump a controller up and down, quickly. With bare hands (Meta and OpenXR), make a fist and do the same. Somebody is counting. Then take a break. **Settings > Motion emotes > Rep counter** chooses how it ends. **Hide NSFW** in Settings is on to begin with, and hides the counting, and adult humour, until you switch it off. In a [room](#watch-together), anyone who has switched it off, on a PC without a headset too, also sees their friends' counts, and the popcorn and champagne finales. The others see nothing of it.
 
 ## Play your own files
 
@@ -473,6 +475,23 @@ the host shares their library with each guest in Plex first (Plex settings > Man
 sign in to StormLight as themselves. The room checks this when someone joins: knowing the code isn't enough. The
 guest's app hands the host's app its access token for that one server, the host's app asks its own Plex server
 whether the token is good, and then forgets it. Anyone the server doesn't know is turned away.
+
+### Your avatar
+
+Everyone in a room is a small cartoon person, and you can make your own. Open **Watch together** and press **Make yours**,
+or **Settings > Your avatar**. Choose the skin, face, eyes, nose and mouth, hair, glasses, hats, height, build and
+clothes; every choice is open to everyone. Skin comes in ten natural tones and twelve that aren't, such as green, blue and silver. The figure turns by itself, or drag it. **Random** makes someone up and
+**Undo** takes changes back. There is nothing to save: each choice is kept at once, and friends in a room see it a moment later.
+
+- It's kept on that device, separately for each Plex person, so make it once on each headset, PC or phone you use.
+- Until you make one, the room gives you a ready-made look, different for each person.
+- Hands float beside the body, with no arms. In a headset they follow your own: tracked hands move finger by finger, and
+  with controllers they point or close as you press. On a phone, or a PC without a headset, they rest.
+- Eyes blink, and the mouth moves when you talk.
+
+**With older versions:** everyone can still join. Somebody on an older version sees everyone as the plain figures from
+before, and you see them with a ready-made look. If the *host* has an older version, avatars and finger movements aren't
+passed on at all, so guests see each other with ready-made looks. Update the host first.
 
 ### Hosting
 
