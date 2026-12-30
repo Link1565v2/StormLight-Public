@@ -421,7 +421,8 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
         // hand closes.
         val at = hand.fingers ?: hand.ray?.origin ?: return@mapIndexedNotNull null
         val loosens = hand.joints?.let { letGo[i].update(it, hand.bare && grabs[i]) } ?: false
-        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip && !bars.owns(hand), bare = true, tracked = hand.bare, loosens = loosens, pose = pose(i, hand))
+        Hand(i, V3(at.x, at.y, at.z), if (hand.bare) grabs[i] else hand.grip && !bars.owns(hand), bare = true, tracked = hand.bare, loosens = loosens,
+            pose = pose(i, hand), spray = !hand.bare && hand.select && !music.menuOpen && !bars.owns(hand))
       }
 
   /** How a hand is held, for friends to see: its own fingers when it is bare, or round its controller. */
@@ -1151,7 +1152,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     val ray = hand.ray ?: return emptyList()
     val shown = if (preferred.ray != null) activeHand else 1 - activeHand
     // On a panel a bare hand presses at once; elsewhere (seats) its pinch counts once it is let go.
-    val down = if (hand.bare) pinches[shown] == Pinch.Panel || taps[shown] else hand.select
+    val down = if (hand.bare) pinches[shown] == Pinch.Panel || taps[shown] else hand.select && (music.menuOpen || snacks.holding(shown) != Snack.CreamCan)
     val distance = point(ray, down, scroll, wakes = false)
     if (target == null && bars.hand == null && music.menuOpen) scrollMenu(scroll)
     // A hand resting in a lap draws no line across the film.

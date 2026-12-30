@@ -40,7 +40,12 @@ enum class Snack(val radius: Float) {
   Bra(0.02f),
   Panties(0.012f),
   Dildo(0.034f),
-  PocketPussy(0.041f);
+  PocketPussy(0.041f),
+  SuctionDildo(0.045f),
+  InflatableDoll(0.115f),
+  CreamCan(0.035f),
+  PinkCuffs(0.018f),
+  CreamPuff(0.018f);
 
   /** A mark, flat against whatever was hit. */
   val isMark
@@ -60,6 +65,7 @@ class Shown(
     val scale: Float = 1f,
     /** For clothing, which has a shape of its own: ready to draw round [at], unturned. */
     val cloth: Cloth? = null,
+    val flex: Int = 4,
 ) {
   /** Where a point of the model ends up. */
   fun place(p: V3): V3 {
@@ -185,6 +191,11 @@ object SnackModels {
         Snack.Panties -> ItemModels.panties
         Snack.Dildo -> ItemModels.dildo
         Snack.PocketPussy -> ItemModels.pocketPussy
+        Snack.SuctionDildo -> ItemModels.suctionDildo
+        Snack.InflatableDoll -> ItemModels.doll
+        Snack.CreamCan -> ItemModels.creamCan
+        Snack.PinkCuffs -> ItemModels.cuffs
+        Snack.CreamPuff -> ItemModels.puff
       }
 
   private fun MeshBuilder.tomato(at: V3, size: Float) {
@@ -482,8 +493,9 @@ class Hand(
     val loosens: Boolean = false,
     /** How it is held, for friends in a room to see, where that is known. */
     val pose: HandPose? = null,
+    val spray: Boolean = false,
 ) {
-  fun posed(pose: HandPose?) = Hand(id, at, grip, bare, tracked, solid, loosens, pose)
+  fun posed(pose: HandPose?) = Hand(id, at, grip, bare, tracked, solid, loosens, pose, spray)
 }
 
 /**
@@ -535,6 +547,7 @@ class Snacks(private val random: Random = Random(11)) {
     var onScreen = false
     /** Which way it curves or sways, the same for everyone who sees it thrown. */
     var sway = 0f
+    var nextSpray = 0f
     /** For clothing: how it hangs and folds. */
     var cloth: Cloth? = null
 
@@ -686,7 +699,7 @@ class Snacks(private val random: Random = Random(11)) {
   }
 
   private fun hittable(piece: Piece) =
-      piece.hand == null && piece.motion.handful == 1 && !piece.kind.isMark && piece.kind != Snack.Drop
+      piece.hand == null && piece.motion.handful == 1 && !piece.kind.isMark && piece.kind != Snack.Drop && piece.kind != Snack.CreamPuff
 
   /** How far from its middle a hand meets it: flat things are met at about their edge. */
   private fun girth(kind: Snack) = max(kind.radius, Items.reach(kind) * 0.7f)
@@ -798,6 +811,7 @@ class Snacks(private val random: Random = Random(11)) {
 
   /** Sends [piece] off at [velocity], spinning unless it was only dropped. */
   private fun set(piece: Piece, velocity: V3, hard: Boolean) {
+    piece.onScreen = false
     piece.velocity = velocity
     piece.spin = V3(spread(500f), spread(500f), spread(500f)) * if (hard) 1f else 0.2f
     // From where it starts, which everyone in a room is told, so that it curves the same for all.
@@ -872,6 +886,15 @@ class Snacks(private val random: Random = Random(11)) {
     val dt = seconds.coerceIn(0f, 0.05f)
     time += dt
     for (hand in hands) handle(hand, dt)
+    for (hand in hands) if (hand.spray) {
+      val can = pieces.find { it.hand == hand.id && it.kind == Snack.CreamCan } ?: continue
+      if (time < can.nextSpray) continue
+      can.nextSpray = time + 0.065f
+      val aim = (hand.pose?.forward ?: look ?: V3(0f, 0f, 1f)).normalized()
+      val puff = add(Snack.CreamPuff, can.at + aim * 0.112f)
+      puff.thrownFrom = can.at
+      puff.velocity = aim * 7f + V3(spread(0.23f), 0.35f + spread(0.2f), spread(0.23f))
+    }
     if (given.isNotEmpty()) keepHidden(hands)
     // A hand that goes out of sight mid-throw, as tracked hands do, throws at the speed it last had.
     // It gets a moment to come back first: hands are often lost behind the head as they wind up.
@@ -957,6 +980,11 @@ class Snacks(private val random: Random = Random(11)) {
       piece.resting = false
       piece.still = 0f
       val look = look
+      if (piece.kind == Snack.CreamCan) {
+        val aim = (hand.pose?.forward ?: look ?: V3(0f, 0f, 1f)).normalized()
+        piece.angles = V3(asin(aim.y.coerceIn(-1f, 1f)) / DEGREES, atan2(aim.x, aim.z) / DEGREES, 0f)
+        continue
+      }
       if (piece.motion.posed && look != null) piece.angles = V3(0f, atan2(look.x, look.z) / DEGREES, 0f)
     }
   }
@@ -1064,7 +1092,7 @@ class Snacks(private val random: Random = Random(11)) {
   fun gripping(id: Int) = gripping[id] == true
 
   /** (A handful is only for whoever threw it: a friend's popcorn stays theirs.) */
-  private fun loose(piece: Piece) = piece.hand == null && (!piece.remote || piece.motion.handful == 1) && !piece.kind.isMark && piece.kind != Snack.Drop
+  private fun loose(piece: Piece) = piece.hand == null && (!piece.remote || piece.motion.handful == 1) && !piece.kind.isMark && piece.kind != Snack.Drop && piece.kind != Snack.CreamPuff
 
   private fun grab(hand: Hand) {
     if (!ready) return
@@ -1103,6 +1131,7 @@ class Snacks(private val random: Random = Random(11)) {
   private fun spread(by: Float) = (random.nextFloat() * 2 - 1) * by
 
   private fun hold(piece: Piece, hand: Hand, offset: V3) {
+    piece.onScreen = false
     piece.hand = hand.id
     piece.grip = offset
     piece.resting = false
@@ -1215,6 +1244,15 @@ class Snacks(private val random: Random = Random(11)) {
       if (contact != null) {
         val n = contact.normal
         val into = -next.dot(n)
+        if (piece.kind == Snack.SuctionDildo) {
+          piece.onScreen = contact === hitScreen
+          piece.at = contact.point + n * 0.106f
+          piece.angles = V3(asin(n.y.coerceIn(-1f, 1f)) / DEGREES, atan2(n.x, n.z) / DEGREES, 0f)
+          piece.velocity = V3(0f, 0f, 0f)
+          piece.spin = piece.velocity
+          piece.resting = true
+          continue
+        }
         if (piece.kind == Snack.Drop) {
           piece.age = Float.MAX_VALUE
           continue
@@ -1463,7 +1501,14 @@ class Snacks(private val random: Random = Random(11)) {
             piece.cloth?.shape(piece.at)
             Shown(piece.kind, piece.at, 0f, 0f, 0f, cloth = piece.cloth)
           } else {
-            Shown(piece.kind, piece.at, piece.angles.y, piece.angles.x, piece.angles.z)
+            val flex = when {
+              piece.resting -> 4
+              piece.kind == Snack.PinkCuffs -> 4 + (4f * sin(time * 8f)).toInt()
+              piece.kind == Snack.InflatableDoll && piece.hand == null ->
+                  4 + (min(4f, piece.velocity.length()) * sin(piece.age * 11f)).toInt()
+              else -> 4
+            }
+            Shown(piece.kind, piece.at, piece.angles.y, piece.angles.x, piece.angles.z, flex = flex)
           }
     }
     return list

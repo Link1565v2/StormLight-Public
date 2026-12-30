@@ -76,6 +76,11 @@ class Motion(
           Snack.Panties -> Motion(0.07f, gravity = 0.55f, bounce = 0.02f, slide = 0.3f, cloth = true, most = 8)
           Snack.Dildo -> Motion(0.12f, bounce = 0.33f, slide = 0.57f, posed = true)
           Snack.PocketPussy -> Motion(0.16f, bounce = 0.19f, slide = 0.52f, posed = true)
+          Snack.SuctionDildo -> Motion(0.12f, bounce = 0f)
+          Snack.InflatableDoll -> Motion(0.24f, gravity = 0.67f, bounce = 0.66f, slide = 0.68f, posed = true, most = 4)
+          Snack.CreamCan -> Motion(0.08f, bounce = 0.26f, posed = true)
+          Snack.PinkCuffs -> Motion(0.15f, bounce = 0.15f, slide = 0.42f, posed = true, most = 6)
+          Snack.CreamPuff -> Motion(0.06f, mark = Snack.Cream, breaks = 0f, markSize = 0.38f, life = 1.8f, most = 24)
           Snack.Splat -> Motion(0f, life = 12f)
           Snack.Cream -> Motion(0f, life = 15f)
           Snack.Wet -> Motion(0f, life = 5f)
@@ -108,6 +113,10 @@ object Items {
           Item(Snack.Panties, "Panties", "Drifts and drapes", adult = true),
           Item(Snack.Dildo, "Dildo", "Soft bounce", adult = true),
           Item(Snack.PocketPussy, "Pocket Pussy", "Short, soft bounce", adult = true),
+          Item(Snack.SuctionDildo, "Suction-cup dildo", "Sticks where it lands", adult = true),
+          Item(Snack.InflatableDoll, "Inflatable doll", "Tumbles and bounces", adult = true),
+          Item(Snack.CreamCan, "Whipped cream can", "Hold trigger or mouse to spray", adult = true),
+          Item(Snack.PinkCuffs, "Furry pink cuffs", "Linked by a swinging chain", adult = true),
       )
 
   private val kinds = all.map { it.kind }.toSet()

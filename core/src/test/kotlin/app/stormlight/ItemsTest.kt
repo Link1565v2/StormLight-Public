@@ -83,7 +83,8 @@ class ItemsTest {
       else {
         assertEquals(item.name, count, snacks.shown().size)
         for (one in snacks.shown()) {
-          assertTrue("${item.name} lies at ${one.at.y}", one.at.y in 0f..(item.kind.radius + 0.02f))
+          if (item.kind == Snack.SuctionDildo) assertEquals(0f, one.place(V3(0f, 0f, -0.105f)).y, 0.003f)
+          else assertTrue("${item.name} lies at ${one.at.y}", one.at.y in 0f..(item.kind.radius + 0.02f))
           if (Motion.of(item.kind).posed) assertTrue("${item.name} upright", abs(one.pitch) < 1f && abs(one.roll) < 1f)
         }
         // Lying still, it is the same list each frame, which costs nothing.
@@ -793,13 +794,15 @@ class ItemsTest {
   fun numbersOnTheWireStayAsOlderAppsKnowThem() {
     assertEquals(
         listOf("Tomato", "Popcorn", "Splat", "Basket", "Tub", "FoamBall", "PaperPlane", "BeachBall", "Duck", "Cushion", "Pie", "WaterBalloon",
-            "Confetti", "GlowStick", "Cup", "Cream", "Wet", "Drop", "Bra", "Panties", "Dildo", "PocketPussy"),
+            "Confetti", "GlowStick", "Cup", "Cream", "Wet", "Drop", "Bra", "Panties", "Dildo", "PocketPussy",
+            "SuctionDildo", "InflatableDoll", "CreamCan", "PinkCuffs", "CreamPuff"),
         Snack.entries.map { it.name })
   }
 
   @Test
   fun adultItemsRespectHideNsfw() {
-    assertEquals(listOf(Snack.Bra, Snack.Panties, Snack.Dildo, Snack.PocketPussy), Items.all.filter { it.adult }.map { it.kind })
+    assertEquals(listOf(Snack.Bra, Snack.Panties, Snack.Dildo, Snack.PocketPussy,
+        Snack.SuctionDildo, Snack.InflatableDoll, Snack.CreamCan, Snack.PinkCuffs), Items.all.filter { it.adult }.map { it.kind })
     var hides = true
     val menu = ItemMenu(hides = { hides })
     val snacks = Snacks().also { it.arrange(CinemaSettings(environment = Environment.Void), true, null, null) }
@@ -825,6 +828,39 @@ class ItemsTest {
     assertEquals(null, held())
     menu.reload(1)
     assertEquals(null, held())
+  }
+
+  @Test fun movingToysHaveDistinctLightweightPoses() {
+    for (kind in listOf(Snack.PinkCuffs, Snack.InflatableDoll)) {
+      val poses = (0..8).map { Figure.of(Shown(kind, V3(0f, 0f, 0f), 0f, 0f, 0f, flex = it)) }
+      assertEquals(9, poses.map { it.name }.distinct().size)
+      assertTrue(poses.all { it.mesh.vertexCount <= 720 && it.mesh.positions.all(Float::isFinite) })
+      assertFalse(poses.first().mesh.positions.contentEquals(poses.last().mesh.positions))
+    }
+  }
+
+  @Test fun suctionStaysOnWall() {
+    val snacks = inHall()
+    snacks.thrown(Snack.SuctionDildo, V3(0f, 0f, 6f), V3(0f, 2f, 19f))
+    snacks.run(2f)
+    val stuck = snacks.one(Snack.SuctionDildo)!!
+    assertEquals(20f, stuck.place(V3(0f, 0f, -0.105f)).z, 0.003f)
+    assertTrue(stuck.turn(V3(0f, 0f, 1f)).z < -0.99f)
+  }
+
+  @Test fun creamSpraysOnlyWhilePressedAndLeavesMarks() {
+    val snacks = inHall()
+    val at = V3(0f, 1.2f, 0f)
+    snacks.give(Snack.CreamCan, Hand(0, at, false))
+    snacks.run(0.3f, hand(at))
+    assertNull(snacks.one(Snack.CreamPuff))
+    snacks.run(0.4f, listOf(Hand(0, at, false, spray = true)))
+    assertTrue(snacks.shown().count { it.kind == Snack.CreamPuff } in 4..7)
+    snacks.run(2f, hand(at))
+    assertNull(snacks.one(Snack.CreamPuff))
+    assertNotNull(snacks.one(Snack.Cream))
+    assertEquals(Snack.CreamCan, snacks.holding(0))
+    assertFalse(Items.throwable(Snack.CreamPuff))
   }
 
   // ---- How they look ----

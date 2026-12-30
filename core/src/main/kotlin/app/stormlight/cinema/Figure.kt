@@ -37,7 +37,10 @@ class Figure(
           pitch == other.pitch && roll == other.roll && scale == other.scale && version == other.version
 
   companion object {
-    fun of(shown: Shown) =
+    fun of(shown: Shown) = if (shown.flex != 4) {
+      Figure("${shown.kind.name}-${shown.flex}", ItemModels.moving(shown.kind, shown.flex), shown.at,
+          shown.yaw, shown.pitch, shown.roll, shown.scale)
+    } else
         shown.cloth?.let { Figure("${shown.kind.name}~${it.slot}", it.mesh, shown.at, 0f, 0f, version = it.version) } ?: Figure(shown.kind.name, SnackModels.of(shown.kind), shown.at, shown.yaw, shown.pitch, shown.roll, shown.scale)
 
     /** All of [figures] as one mesh, for the PC, which draws them in one go. */

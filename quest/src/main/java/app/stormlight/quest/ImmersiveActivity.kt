@@ -49,6 +49,7 @@ import app.stormlight.cinema.RepCounter
 import app.stormlight.cinema.GestureShow
 import app.stormlight.cinema.BarHands
 import app.stormlight.cinema.PanelMove
+import app.stormlight.cinema.Snack
 import app.stormlight.cinema.Snacks
 import app.stormlight.cinema.Venue
 import app.stormlight.party.HandState
@@ -160,7 +161,7 @@ class ImmersiveActivity : AppSystemActivity() {
     systemManager.registerSystem(
         RemoteSystem(
             { model.pads.value }, ::onActions,
-            ::onButtons, ::onGrip, ::onStick, ::onAim, ::onPinch, ::handGrabs, { snacks.holding(it) != null }, ::onPointers, ::onSpread, ::onPull,
+            ::onButtons, ::onGrip, ::onStick, ::onAim, ::onPinch, ::handGrabs, { snacks.holding(it) != null }, { snacks.holding(it) == Snack.CreamCan && !music.menuOpen }, ::onPointers, ::onSpread, ::onPull,
             ::onThumb, { model.handsLocked.value }, ::onMiddle, ::movesPanel,
             // Locked bare hands press nothing on the menus either; only snacks are theirs.
             // (Nor does a fist that exercises: the headset may take it for a pinch.)
@@ -1282,6 +1283,7 @@ private class RemoteSystem(
     private val grabs: (hand: Entity, at: V3, aiming: Boolean) -> Boolean,
     /** Whether a controller's grip is for something in its hand, rather than for the screen's bar. */
     private val holds: (id: Int) -> Boolean,
+    private val canSpray: (id: Int) -> Boolean,
     private val onPointers: (List<Entity>) -> Unit,
     private val onSpread: (amount: Float?) -> Unit,
     private val onPull: (hand: Entity?) -> Boolean,
@@ -1437,6 +1439,11 @@ private class RemoteSystem(
         actions = actions or PadButtons.actions(pads(), down)
         buttons = PadButtons.usual(pads(), buttons)
         down = PadButtons.usual(pads(), down)
+        val spray = buttons and TRIGGER != 0 && canSpray(entity.id.toInt())
+        if (spray) {
+          down = down and TRIGGER.inv()
+          buttons = buttons and TRIGGER.inv()
+        }
         val moves = movesPanel(entity, buttons and (TRIGGER or GRIP) != 0, buttons, true, false)
         val side = if (entity == body?.leftHand) 0 else if (entity == body?.rightHand) 1 else null
         if (side != null) waves(side, entity, moves)
@@ -1445,7 +1452,7 @@ private class RemoteSystem(
           aiming = entity
           continue
         }
-        if (at != null) hands += Hand(entity.id.toInt(), at, buttons and GRIP != 0)
+        if (at != null) hands += Hand(entity.id.toInt(), at, buttons and GRIP != 0, spray = spray)
       }
       if (down != 0) aiming = entity
       if (down and TRIGGER != 0) pulled = true

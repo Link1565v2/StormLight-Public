@@ -154,6 +154,81 @@ object ItemModels {
     }
   }
 
+  val puff by model {
+    ball(V3(0f, 0f, 0f), V3(0.021f, 0.021f, 0.029f), Surface.PlateWhite, 4, glow = 0.22f)
+  }
+
+  val creamCan by model {
+    fun section(z: Float, end: Float, r: Float, top: Float, colour: Surface) {
+      sheet(14, 1, colour, around = V3(0f, 0f, (z + end) * 0.0005f), glow = 0.13f) { u, v ->
+        val radius = r + (top - r) * v
+        V3(radius * cos(u * TURN), radius * sin(u * TURN), z + (end - z) * v) * 0.001f
+      }
+    }
+    section(-100f, -99f, 0f, 35f, Surface.Metal)
+    section(-99f, -94f, 35f, 35f, Surface.Metal)
+    section(-94f, -68f, 35f, 34f, Surface.PaintRed)
+    section(-68f, 36f, 34f, 34f, Surface.PlateWhite)
+    section(36f, 55f, 34f, 34f, Surface.PaintRed)
+    section(55f, 66f, 34f, 18f, Surface.Metal)
+    section(66f, 69f, 18f, 10f, Surface.PlateWhite)
+    section(69f, 103f, 10f, 5f, Surface.PlateWhite)
+    for (side in listOf(-1f, 1f)) tube(20, 0.004f, Surface.PaintRed, 4) { t ->
+      V3(side * 0.034f * cos(TURN * t), side * 0.034f * sin(TURN * t), 0.1f * t - 0.066f)
+    }
+  }
+
+  // Shared poses keep moving toys within the same per-frame mesh budget as rigid items.
+  private val toys = List(9) { frame -> model { inflatable((frame - 4) / 4f) } }
+  private val links = List(9) { frame -> model { handcuffs((frame - 4) / 4f) } }
+  val doll get() = toys[4].value
+  val cuffs get() = links[4].value
+  fun moving(kind: Snack, frame: Int) = when (kind) {
+    Snack.PinkCuffs -> links[frame].value
+    Snack.InflatableDoll -> toys[frame].value
+    else -> error("No moving model for $kind")
+  }
+
+  private fun MeshBuilder.inflatable(bend: Float) {
+    val vinyl = Surface.WarmLight
+    fun oval(x: Float, y: Float, z: Float, w: Float, h: Float, d: Float, surface: Surface, detail: Int = 3) =
+        ball(V3(x, y, z), V3(w, h, d), surface, detail, glow = 0.08f)
+    oval(0f, 0f, 0.04f, 0.16f, 0.1f, 0.265f, Surface.ClothNavy, 5)
+    oval(0f, 0f, -0.14f, 0.165f, 0.107f, 0.108f, Surface.ClothPink, 4)
+    oval(0f, -0.02f, 0.385f, 0.132f, 0.103f, 0.142f, Surface.ClothNavy, 4)
+    oval(0f, 0.02f, 0.355f, 0.115f, 0.093f, 0.125f, vinyl, 5)
+    oval(0f, 0.11f, 0.316f, 0.03f, 0.009f, 0.016f, Surface.PaintRed)
+    for (s in listOf(-1f, 1f)) {
+      oval(s * 0.042f, 0.106f, 0.376f, 0.011f, 0.009f, 0.018f, Surface.GlossBlack)
+      for (arm in listOf(true, false)) {
+        val joint = if (arm) V3(s * 0.1f, 0f, 0.18f) else V3(s * 0.075f, 0f, -0.165f)
+        val reach = if (arm) V3(s * 0.32f, 0.09f * s * bend, 0.11f + 0.14f * bend)
+            else V3(s * (0.075f - 0.05f * bend), 0.1f * s * bend, -0.38f)
+        val r = if (arm) 0.047f else 0.061f
+        tube(5, r, vinyl, 7) { t -> joint + reach * t + V3(0f, 0.04f * bend * sin(t * PI.toFloat()), 0f) }
+        val tip = joint + reach
+        oval(tip.x, tip.y, tip.z, r, r, r, if (arm) vinyl else Surface.ClothPink)
+      }
+    }
+  }
+
+  private fun MeshBuilder.handcuffs(bend: Float) {
+    for (s in listOf(-1f, 1f)) {
+      val x = s * (0.105f - 0.009f * abs(bend))
+      fun ring(t: Float) = V3(x + 0.05f * cos(TURN * t), 0f, 0.05f * sin(TURN * t) + bend * 0.038f)
+      tube(16, 0.015f, Surface.ClothPink, 5, glow = 0.25f, path = ::ring)
+      tube(10, 0.006f, Surface.Metal, 3) { t -> ring(t) + V3(0f, 0.012f, 0f) }
+      tube(28, 0.006f, Surface.ClothPink, 3, glow = 0.32f) { t ->
+        ring(t) + V3(cos(TURN * t), 0f, sin(TURN * t)) * (0.014f + 0.004f * cos(14 * TURN * t))
+      }
+    }
+    for (i in -2..2) tube(8, 0.003f, Surface.Metal, 3) { t ->
+      val cross = 0.009f * sin(TURN * t)
+      V3(i * 0.021f + 0.016f * cos(TURN * t), if (i % 2 == 0) cross else 0f,
+          bend * abs(i) * 0.013f + if (i % 2 == 0) 0f else cross)
+    }
+  }
+
   /** Navy grip, twin silver bands and a soft inset at the +Z end. Dimensions in millimetres. */
   val pocketPussy by model {
     class Ring(val z: Int, val x: Int, val y: Int = x)
@@ -180,9 +255,13 @@ object ItemModels {
   }
 
   /** Rounded silicone toy lying along +Z, with a flared base and contrasting collar. */
-  val dildo by model {
-    val profile = listOf(
-        0f to -0.094f, 0.031f to -0.094f, 0.034f to -0.091f, 0.034f to -0.086f,
+  val dildo by model { silicone(false) }
+  val suctionDildo by model { silicone(true) }
+
+  private fun MeshBuilder.silicone(suction: Boolean) {
+    val base = if (suction) listOf(0f to -0.083f, 0.042f to -0.105f, 0.045f to -0.102f, 0.044f to -0.098f)
+        else listOf(0f to -0.094f, 0.031f to -0.094f, 0.034f to -0.091f, 0.034f to -0.086f)
+    val profile = base + listOf(
         0.024f to -0.080f, 0.020f to -0.073f, 0.019f to -0.066f, 0.018f to -0.060f,
         0.017f to -0.025f, 0.018f to 0.015f, 0.019f to 0.047f, 0.017f to 0.055f,
         0.021f to 0.059f, 0.022f to 0.066f, 0.020f to 0.077f, 0.015f to 0.086f,
@@ -190,7 +269,7 @@ object ItemModels {
     for (i in 0 until profile.lastIndex) {
       val (r, z) = profile[i]
       val (nextR, nextZ) = profile[i + 1]
-      val colour = if (i in 5..6) Surface.PlateWhite else Surface.ClothPink
+      val colour = if (i in 5..6) Surface.PlateWhite else if (suction) Surface.PaintPurple else Surface.ClothPink
       sheet(14, 1, colour, around = V3(0f, 0f, (z + nextZ) / 2), glow = 0.12f) { u, v ->
         val radius = r + (nextR - r) * v
         val along = z + (nextZ - z) * v
@@ -319,6 +398,8 @@ object ItemArt {
       when (kind) {
         Snack.PaperPlane -> View(215f, 32f)
         Snack.Cushion, Snack.Pie -> View(25f, 38f)
+        Snack.SuctionDildo, Snack.CreamCan -> View(35f, 58f)
+        Snack.InflatableDoll, Snack.PinkCuffs -> View(6f, 76f)
         Snack.PocketPussy -> View(144f, 24f)
         Snack.Dildo, Snack.Bra, Snack.Panties -> View(12f, 62f)
         Snack.GlowStick -> View(50f, 32f)

@@ -926,6 +926,13 @@ class App(private val options: Options, quit: () -> Unit) {
     val low = if (holds != null && Motion.of(holds).cloth) 0.06f else if (size > 0f) 1.7f * size + 0.03f else 0f
     val held = origin + direction * (HOLD_AWAY + 2 * size) - V3(0f, low, 0f)
     mouseOnThing = false
+    // The mouse has one button for these two actions: hold to spray, release to throw.
+    if (holds == Snack.CreamCan && down && (mouseHolding || clicked && !onPanel && grip == null)) {
+      mouseHolding = true
+      val forward = (origin + direction * 3f - held + V3(0f, 0.55f, 0f)).normalized()
+      val pose = HandPose(true, held, forward, V3(0f, 1f, 0f))
+      return listOf(Hand(MOUSE, held, true, solid = false, pose = pose, spray = true))
+    }
     if (mouseHolding) {
       // Lost to a change of place, or not there to begin with.
       if (snacks.holding(MOUSE) == null && down) {
@@ -1000,7 +1007,8 @@ class App(private val options: Options, quit: () -> Unit) {
         // As loose as a bare hand on the Quest: a controller's aim point isn't quite where the
         // hand closes.
         // (A grip that moves a menu by its bar takes hold of nothing else.)
-        hand.ray?.origin?.let { Hand(i, V3(it.x, it.y, it.z), hand.grip && bars.hand !== hand, bare = true, pose = pose(i, hand)) }
+        hand.ray?.origin?.let { Hand(i, V3(it.x, it.y, it.z), hand.grip && bars.hand !== hand, bare = true, pose = pose(i, hand),
+            spray = hand.select && !music.menuOpen && bars.hand !== hand) }
       }
 
   /** How a hand holds its controller, for friends to see. */
@@ -1402,7 +1410,8 @@ class App(private val options: Options, quit: () -> Unit) {
     bars.hovered = hand.ray?.let { bars.at(it)?.first }
     handle = if (moving) 2 else if (bars.hand != null) 0 else handleAim(hand.ray)
     val ray = hand.ray ?: return emptyList()
-    val distance = point(ray, hand.select, scroll, wakes = false)
+    val spraying = !music.menuOpen && snacks.holding(if (preferred.ray != null) activeHand else 1 - activeHand) == Snack.CreamCan
+    val distance = point(ray, hand.select && !spraying, scroll, wakes = false)
     if (target == null && bars.hand == null && music.menuOpen) scrollMenu(scroll)
     // The beam always shows, so the viewer can see what they point at. On a bar it ends there.
     val onBar = if (target != null) null else bars.line(hand) ?: if (handle == 2) screenBar()?.let { bars.line(ray, it) } else null
