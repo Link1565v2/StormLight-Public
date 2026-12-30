@@ -63,7 +63,7 @@ class Shown(
     val pitch: Float,
     val roll: Float,
     val scale: Float = 1f,
-    /** For clothing, which has a shape of its own: ready to draw round [at], unturned. */
+    /** For clothing and cuffs, which have a shape of their own: ready to draw round [at], unturned. */
     val cloth: Cloth? = null,
     val flex: Int = 4,
 ) {
@@ -1503,7 +1503,6 @@ class Snacks(private val random: Random = Random(11)) {
           } else {
             val flex = when {
               piece.resting -> 4
-              piece.kind == Snack.PinkCuffs -> 4 + (4f * sin(time * 8f)).toInt()
               piece.kind == Snack.InflatableDoll && piece.hand == null ->
                   4 + (min(4f, piece.velocity.length()) * sin(piece.age * 11f)).toInt()
               else -> 4

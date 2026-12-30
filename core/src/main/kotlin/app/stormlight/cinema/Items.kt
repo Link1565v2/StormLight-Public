@@ -44,7 +44,7 @@ class Motion(
     val posed: Boolean = false,
     /** A ball, which rolls along what it lies on. */
     val rolls: Boolean = false,
-    /** Clothing, which hangs, folds and drapes: see [Cloth]. */
+    /** Clothing, which hangs, folds and drapes, and cuffs on their chain: see [Cloth]. */
     val cloth: Boolean = false,
 ) {
   /** Whether a throw is given the speed to get to the film. */
@@ -79,7 +79,7 @@ class Motion(
           Snack.SuctionDildo -> Motion(0.12f, bounce = 0f)
           Snack.InflatableDoll -> Motion(0.24f, gravity = 0.67f, bounce = 0.66f, slide = 0.68f, posed = true, most = 4)
           Snack.CreamCan -> Motion(0.08f, bounce = 0.26f, posed = true)
-          Snack.PinkCuffs -> Motion(0.15f, bounce = 0.15f, slide = 0.42f, posed = true, most = 6)
+          Snack.PinkCuffs -> Motion(0.05f, bounce = 0.15f, slide = 0.42f, cloth = true, most = 6)
           Snack.CreamPuff -> Motion(0.06f, mark = Snack.Cream, breaks = 0f, markSize = 0.38f, life = 1.8f, most = 24)
           Snack.Splat -> Motion(0f, life = 12f)
           Snack.Cream -> Motion(0f, life = 15f)

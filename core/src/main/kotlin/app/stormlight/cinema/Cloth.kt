@@ -11,34 +11,67 @@ import kotlin.math.sqrt
 /**
  * A piece of clothing that hangs, folds and drapes. Its model lies on a net of points a few centimetres apart, joined by
  * threads that hardly stretch and easily bend. The points fall, trail in the air and lie on things; the model goes along.
+ * A pair of cuffs is one too: two stiff rings with a chain between them.
  */
 class Cloth(val kind: Snack, val slot: Int) {
   /** The net for one kind, worked out once from its model, which lies flat with its outside up. */
-  private class Net(kind: Snack) {
+  private abstract class Net(kind: Snack) {
     val model = SnackModels.of(kind)
     /** Where each point lies, from the middle: to the side and up. */
-    val restX: FloatArray
-    val restZ: FloatArray
+    abstract val restX: FloatArray
+    abstract val restZ: FloatArray
     /** The points beside each one: left, right, below and above, or itself where there is none. */
-    val beside: IntArray
-    /** How far the model stands out over each point. */
-    val stands: FloatArray
+    abstract val beside: IntArray
     /** How far each point keeps off what it lies on with its outside down: no steeper than the threads can follow. */
-    val pads: FloatArray
+    abstract val pads: FloatArray
     /** Threads: two points, how long, and how stiff. */
-    val ends: IntArray
-    val long: FloatArray
-    val stiff: FloatArray
+    abstract val ends: IntArray
+    abstract val long: FloatArray
+    abstract val stiff: FloatArray
     /** For each corner of the model: the four points round it, how much each counts, and how far out from them it is. */
-    val points: IntArray
-    val shares: FloatArray
-    val out: FloatArray
-    /** Points that aren't joined, nor nearly, which keep apart where it folds. */
-    val strangers: IntArray
+    abstract val points: IntArray
+    abstract val shares: FloatArray
+    abstract val out: FloatArray
+    /** Points that aren't joined, nor nearly, which keep [apart] where it folds. */
+    abstract val strangers: IntArray
+    open val apart = THICK
     /** What a hand holds it by. */
-    val pins: IntArray
+    abstract val pins: IntArray
+    /** Points that keep their places among themselves, as those of a ring do. */
+    open val rigid = emptyList<IntArray>()
+    /** Two points, one in each of two [rigid] parts, that never get further apart than [leash]. */
+    open val tied = IntArray(0)
+    open val leash = 0f
+    /** How far round each point the thing itself goes, and how much the air does to it and its own swinging dies down. */
+    open val thick: FloatArray? = null
+    open val airy = 1f
+    open val calms = 1f
     val count
       get() = restX.size
+
+    protected fun apart(a: Int, b: Int): Float {
+      val x = restX[a] - restX[b]
+      val z = restZ[a] - restZ[b]
+      return sqrt(x * x + z * z)
+    }
+  }
+
+  /** Clothing. */
+  private class Woven(kind: Snack) : Net(kind) {
+    override val restX: FloatArray
+    override val restZ: FloatArray
+    override val beside: IntArray
+    /** How far the model stands out over each point. */
+    val stands: FloatArray
+    override val pads: FloatArray
+    override val ends: IntArray
+    override val long: FloatArray
+    override val stiff: FloatArray
+    override val points: IntArray
+    override val shares: FloatArray
+    override val out: FloatArray
+    override val strangers: IntArray
+    override val pins: IntArray
 
     init {
       val at = model.positions
@@ -130,15 +163,119 @@ class Cloth(val kind: Snack, val slot: Int) {
             intArrayOf((0 until count).minBy { abs(restX[it] - 0.07f) + (top - restZ[it]) * 2 })
           }
     }
+  }
 
-    private fun apart(a: Int, b: Int): Float {
-      val x = restX[a] - restX[b]
-      val z = restZ[a] - restZ[b]
-      return sqrt(x * x + z * z)
+  /**
+   * Two stiff rings and the chain between them. A ring has [ROUND] points round it and two more beside the one the chain
+   * starts from. The chain is a row of points with one more to each side, which say which way its links face.
+   */
+  private class Linked(kind: Snack) : Net(kind) {
+    override val restX = FloatArray(RING * 2 + (LINKS - 1) * 3)
+    override val restZ = FloatArray(restX.size)
+    override val beside = IntArray(restX.size * 4)
+    override val pads = FloatArray(restX.size)
+    override val thick = FloatArray(restX.size) { if (it < RING * 2) 0.019f else 0.007f }
+    override val rigid = List(2) { ring -> IntArray(RING) { ring * RING + it } }
+    override val tied = intArrayOf(chain(0, 1), chain(LINKS, 1))
+    override val leash = LINKS * LINK
+    override val pins = intArrayOf(RING) // The far side of one ring: the rest hangs from there.
+    override val ends: IntArray
+    override val long: FloatArray
+    override val stiff: FloatArray
+    override val points = IntArray(model.vertexCount * 4)
+    override val shares = FloatArray(model.vertexCount * 4)
+    override val out = FloatArray(model.vertexCount) { model.positions[it * 3 + 1] }
+    override val strangers: IntArray
+    override val apart = 0.034f
+    override val airy = 0.05f
+    override val calms = 0.35f
+
+    /** The point at the end of link [c] of the chain, in its [row] of three. At both ends that is part of a ring. */
+    private fun chain(c: Int, row: Int) =
+        when (c) {
+          0 -> if (row == 1) 0 else ROUND + row / 2
+          LINKS -> RING + if (row == 1) ROUND / 2 else ROUND + row / 2
+          else -> RING * 2 + (c - 1) * 3 + row
+        }
+
+    init {
+      for (ring in 0..1) {
+        val first = ring * RING
+        for (k in 0 until ROUND) {
+          val a = k * 2 * Math.PI.toFloat() / ROUND
+          restX[first + k] = ItemModels.CUFF_AWAY * (ring * 2 - 1) + ItemModels.CUFF * kotlin.math.cos(a)
+          restZ[first + k] = ItemModels.CUFF * sin(a)
+        }
+        // All of a ring faces the same way, told from the points across it.
+        for (i in first until first + RING) for ((side, k) in listOf(ROUND / 2, 0, ROUND * 3 / 4, ROUND / 4).withIndex()) beside[i * 4 + side] = first + k
+      }
+      for (c in 0..LINKS) for (row in 0..2) {
+        val i = chain(c, row)
+        restX[i] = (c - LINKS / 2f) * LINK
+        restZ[i] = (row - 1) * SIDE
+        if (c == 0 || c == LINKS) continue
+        beside[i * 4] = chain(c - 1, row)
+        beside[i * 4 + 1] = chain(c + 1, row)
+        beside[i * 4 + 2] = chain(c, 0)
+        beside[i * 4 + 3] = chain(c, 2)
+      }
+      val threads = ArrayList<Triple<Int, Int, Float>>()
+      for (c in 0 until LINKS) {
+        threads += Triple(chain(c, 1), chain(c + 1, 1), 1f)
+        // It bends every way, and only just resists being twisted.
+        for (row in listOf(0, 2)) threads += Triple(chain(c, row), chain(c + 1, row), 0.02f)
+      }
+      for (c in 1 until LINKS) for ((a, b) in listOf(0 to 1, 1 to 2, 0 to 2)) threads += Triple(chain(c, a), chain(c, b), 0.9f)
+      ends = threads.flatMap { listOf(it.first, it.second) }.toIntArray()
+      stiff = FloatArray(threads.size) { threads[it].third }
+      long = FloatArray(threads.size) { apart(threads[it].first, threads[it].second) }
+      val far = ArrayList<Int>()
+      fun meet(a: Int, b: Int) {
+        if (apart(a, b) < 0.045f) return
+        far += a
+        far += b
+      }
+      for (a in 0 until ROUND) for (b in 0 until ROUND) meet(a, RING + b)
+      for (c in 1 until LINKS) for (ring in 0..1) for (k in 0 until ROUND) meet(chain(c, 1), ring * RING + k)
+      strangers = far.toIntArray()
+      // The rings come first in the model.
+      val rings = ItemModels.cuffRings.vertexCount
+      for (i in 0 until model.vertexCount) {
+        val x = model.positions[i * 3]
+        val z = model.positions[i * 3 + 2]
+        if (i < rings) {
+          // From the four points across the ring, which between them give any place in its plane.
+          val first = if (x < 0) 0 else RING
+          val dx = (x - ItemModels.CUFF_AWAY * if (x < 0) -1 else 1) / (2 * ItemModels.CUFF)
+          val dz = z / (2 * ItemModels.CUFF)
+          for (k in 0..3) {
+            points[i * 4 + k] = first + k * ROUND / 4
+            shares[i * 4 + k] = 0.25f + when (k) { 0 -> dx; 1 -> dz; 2 -> -dx; else -> -dz }
+          }
+        } else {
+          val along = x / LINK + LINKS / 2f
+          val c = floor(along).toInt().coerceIn(0, LINKS - 1)
+          val row = if (z < 0) 0 else 1
+          val u = along - c
+          val v = z / SIDE + 1 - row
+          for (k in 0..3) {
+            points[i * 4 + k] = chain(c + k % 2, row + k / 2)
+            shares[i * 4 + k] = (if (k % 2 == 0) 1 - u else u) * (if (k / 2 == 0) 1 - v else v)
+          }
+        }
+      }
+    }
+
+    companion object {
+      const val ROUND = 12
+      const val RING = ROUND + 2
+      const val LINKS = ItemModels.CUFF_LINKS
+      const val LINK = ItemModels.CUFF_LINK
+      const val SIDE = 0.008f
     }
   }
 
-  private val net = nets.getOrPut(kind) { Net(kind) }
+  private val net = nets.getOrPut(kind) { if (kind == Snack.PinkCuffs) Linked(kind) else Woven(kind) }
   private val count = net.count
   private val at = FloatArray(count * 3)
   private val next = FloatArray(count * 3)
@@ -213,7 +350,8 @@ class Cloth(val kind: Snack, val slot: Int) {
   /** Spread out under a hand at [hand], which holds it: the outside to whoever looks along [yaw]. */
   fun hang(hand: V3, yaw: Float) {
     val across = CinemaLayout.turn(V3(1f, 0f, 0f), yaw, 0f)
-    spread(hand, across, V3(0f, 1f, 0f))
+    // (Cuffs hang one below the other.)
+    if (net.rigid.isEmpty()) spread(hand, across, V3(0f, 1f, 0f)) else spread(hand, V3(0f, 1f, 0f), across * -1f)
     var held = V3(0f, 0f, 0f)
     for (pin in net.pins) held += V3(at[pin * 3], at[pin * 3 + 1], at[pin * 3 + 2]) * (1f / net.pins.size)
     shift(hand - held, null)
@@ -271,7 +409,7 @@ class Cloth(val kind: Snack, val slot: Int) {
     val loose = hand == null && !touching
     // As a whole it flies like anything else, so that a throw goes where it was meant to.
     val slowed = 1 / (1 + motion.drag * whole.length() * dt)
-    val calm = exp(-(if (loose) 1.5f else if (hand != null) 3f else 7f) * dt)
+    val calm = exp(-(if (loose) 1.5f * net.calms else if (hand != null) 3f * net.calms else 7f) * dt)
     val fall = 9.8f * (if (hand != null) 1f else motion.gravity) * dt
     wind(dt, whole.length(), loose)
     for (i in 0 until count) {
@@ -283,10 +421,21 @@ class Cloth(val kind: Snack, val slot: Int) {
     }
     if (hand != null) holdOn(hand)
     keepApart(hand != null)
-    repeat(ROUNDS) { pull(hand != null) }
+    repeat(ROUNDS) {
+      pull(hand != null)
+      firm(hand != null)
+    }
     touching = false
     if (hand == null) {
-      if (room != null) lieOn(room) else if (level != null) lieOn(level)
+      // (What is stiff gets its shape back once it has met something, and may then meet it again.)
+      repeat(if (net.rigid.isEmpty()) 1 else 3) {
+        if (it > 0 && touching) firm(false)
+        if (it == 0 || touching) if (room != null) lieOn(room) else if (level != null) lieOn(level)
+      }
+      if (touching && net.rigid.isNotEmpty()) {
+        firm(false)
+        if (room != null) stayOut()
+      }
       if (screen != null) stayBefore(screen, whole * dt)
     }
     var most = 0f
@@ -323,7 +472,7 @@ class Cloth(val kind: Snack, val slot: Int) {
         next[i * 3 + c] += d
       }
     }
-    for (pin in net.pins) put(next, pin, hand + V3(net.restX[pin].coerceIn(-0.012f, 0.012f), 0f, 0f))
+    for (pin in net.pins) put(next, pin, hand + V3(if (net.rigid.isEmpty()) net.restX[pin].coerceIn(-0.012f, 0.012f) else 0f, 0f, 0f))
   }
 
   /** What the air does: it holds back what is broadside on to it, so edges lead, trail and flap. */
@@ -331,11 +480,11 @@ class Cloth(val kind: Snack, val slot: Int) {
     var mx = 0f
     var my = 0f
     var mz = 0f
-    val gust = min(fast, 7f) * 2.2f * dt
+    val gust = min(fast, 7f) * 2.2f * dt * net.airy
     for (i in 0 until count) {
       val k = i * 3
       val into = speed[k] * facing[k] + speed[k + 1] * facing[k + 1] + speed[k + 2] * facing[k + 2]
-      val back = -into * min(0.2f, AIR * abs(into) * dt) + gust * sin(time * 17 + net.restX[i] * 31 + net.restZ[i] * 23 + slot)
+      val back = -into * min(0.2f, AIR * net.airy * abs(into) * dt) + gust * sin(time * 17 + net.restX[i] * 31 + net.restZ[i] * 23 + slot)
       for (c in 0..2) air[k + c] = facing[k + c] * back
       mx += air[k]
       my += air[k + 1]
@@ -385,22 +534,133 @@ class Cloth(val kind: Snack, val slot: Int) {
     }
   }
 
+  /** Where the stiff part being looked at turns about, its own right and up, and the same place in the model. */
+  private val pivot = FloatArray(3)
+  private val own = FloatArray(6)
+  private var pivotX = 0f
+  private var pivotZ = 0f
+
+  /** Finds how [part] lies now, from where its points got to: about where it's [held], or else its middle. */
+  private fun find(part: IntArray, held: Boolean): Boolean {
+    val pin = if (held) net.pins[0] else -1
+    val fixed = pin in part
+    if (fixed) {
+      for (c in 0..2) pivot[c] = next[pin * 3 + c]
+      pivotX = net.restX[pin]
+      pivotZ = net.restZ[pin]
+    } else {
+      pivot.fill(0f)
+      pivotX = 0f
+      pivotZ = 0f
+      for (i in part) {
+        for (c in 0..2) pivot[c] += next[i * 3 + c] / part.size
+        pivotX += net.restX[i] / part.size
+        pivotZ += net.restZ[i] / part.size
+      }
+    }
+    var ax = 0f; var ay = 0f; var az = 0f
+    var bx = 0f; var by = 0f; var bz = 0f
+    for (i in part) {
+      val x = net.restX[i] - pivotX
+      val z = net.restZ[i] - pivotZ
+      val px = next[i * 3] - pivot[0]
+      val py = next[i * 3 + 1] - pivot[1]
+      val pz = next[i * 3 + 2] - pivot[2]
+      ax += px * x; ay += py * x; az += pz * x
+      bx += px * z; by += py * z; bz += pz * z
+    }
+    // The nearest two that are square and of length one: A (A'A)^-1/2. It keeps the spin the points had between them.
+    val aa = ax * ax + ay * ay + az * az
+    val ab = ax * bx + ay * by + az * bz
+    val bb = bx * bx + by * by + bz * bz
+    val s = sqrt(max(0f, aa * bb - ab * ab))
+    val over = s * sqrt(aa + bb + 2 * s)
+    if (over < 1e-20f) return fixed
+    own[0] = (ax * (bb + s) - bx * ab) / over
+    own[1] = (ay * (bb + s) - by * ab) / over
+    own[2] = (az * (bb + s) - bz * ab) / over
+    own[3] = (bx * (aa + s) - ax * ab) / over
+    own[4] = (by * (aa + s) - ay * ab) / over
+    own[5] = (bz * (aa + s) - az * ab) / over
+    return fixed
+  }
+
+  /** Puts the points of each stiff part back in their places among themselves, wherever it is and however it's turned. */
+  private fun firm(held: Boolean) {
+    for (part in net.rigid) {
+      find(part, held)
+      for (i in part) {
+        val x = net.restX[i] - pivotX
+        val z = net.restZ[i] - pivotZ
+        for (c in 0..2) next[i * 3 + c] = pivot[c] + own[c] * x + own[3 + c] * z
+      }
+    }
+    if (net.tied.isEmpty()) return
+    // A few light threads would be slow to hold up something heavy: the chain, once taut, pulls at both ends at once.
+    val a = net.tied[0] * 3
+    val b = net.tied[1] * 3
+    val way = V3(next[b] - next[a], next[b + 1] - next[a + 1], next[b + 2] - next[a + 2])
+    val far = way.length()
+    if (far <= net.leash) return
+    val along = way * (1 / far)
+    val gives = lean(0, along, held, 0f) + lean(1, along, held, 0f)
+    if (gives < 1e-6f) return
+    val push = (far - net.leash) / gives
+    lean(0, along, held, push)
+    lean(1, along, held, -push)
+  }
+
+  /**
+   * Pushes stiff part [which] by [push] along [way] at the point it's tied by: it moves and turns, as something with weight
+   * does. How far that point goes for a push of one.
+   */
+  private fun lean(which: Int, way: V3, held: Boolean, push: Float): Float {
+    val part = net.rigid[which]
+    val fixed = find(part, held)
+    val right = V3(own[0], own[1], own[2])
+    val up = V3(own[3], own[4], own[5])
+    val out = up.cross(right)
+    val point = net.tied[which] * 3
+    val turn = V3(next[point] - pivot[0], next[point + 1] - pivot[1], next[point + 2] - pivot[2]).cross(way)
+    // How hard it is to turn about its own right, and its own up.
+    var overX = 0f
+    var overZ = 0f
+    for (i in part) {
+      val x = net.restX[i] - pivotX
+      val z = net.restZ[i] - pivotZ
+      overX += z * z
+      overZ += x * x
+    }
+    val spin = right * (turn.dot(right) / overX) + up * (turn.dot(up) / overZ) + out * (turn.dot(out) / (overX + overZ))
+    val moves = if (fixed) 0f else 1f / part.size
+    if (push != 0f) for (i in part) {
+      val k = i * 3
+      val r = V3(next[k] - pivot[0], next[k + 1] - pivot[1], next[k + 2] - pivot[2])
+      val goes = (way * moves + spin.cross(r)) * push
+      next[k] += goes.x
+      next[k + 1] += goes.y
+      next[k + 2] += goes.z
+    }
+    return moves + turn.dot(spin)
+  }
+
   /** Folded over, it lies on itself. */
   private fun keepApart(held: Boolean) {
     val far = net.strangers
+    val thick = net.apart
     for (s in far.indices step 2) {
       val a = far[s] * 3
       val b = far[s + 1] * 3
       val x = next[b] - next[a]
-      if (x > THICK || x < -THICK) continue
+      if (x > thick || x < -thick) continue
       val y = next[b + 1] - next[a + 1]
-      if (y > THICK || y < -THICK) continue
+      if (y > thick || y < -thick) continue
       val z = next[b + 2] - next[a + 2]
       val d = x * x + y * y + z * z
-      if (d >= THICK * THICK || d < 1e-10f) continue
+      if (d >= thick * thick || d < 1e-10f) continue
       if (held && (pinned(far[s]) || pinned(far[s + 1]))) continue
       val root = sqrt(d)
-      val share = (root - THICK) / root * 0.25f
+      val share = (root - thick) / root * 0.25f
       next[a] += x * share
       next[a + 1] += y * share
       next[a + 2] += z * share
@@ -421,10 +681,12 @@ class Cloth(val kind: Snack, val slot: Int) {
   }
 
   /** How far point [i] keeps from what is on the side [n] of it along axis [c]: with its outside down it lies on its padding. */
-  private fun gap(i: Int, n: Float, c: Int) = GAP + net.pads[i] * max(0f, -facing[i * 3 + c] * n)
+  private fun gap(i: Int, n: Float, c: Int) = GAP + thick(i) + net.pads[i] * max(0f, -facing[i * 3 + c] * n)
+
+  private fun thick(i: Int) = net.thick?.get(i) ?: 0f
 
   private fun gap(i: Int, x: Float, y: Float, z: Float) =
-      GAP + net.pads[i] * max(0f, -(facing[i * 3] * x + facing[i * 3 + 1] * y + facing[i * 3 + 2] * z))
+      GAP + thick(i) + net.pads[i] * max(0f, -(facing[i * 3] * x + facing[i * 3 + 1] * y + facing[i * 3 + 2] * z))
 
   /** Puts point [i] [gap] off the surface at [px], [py], [pz], which faces [nx], [ny], [nz], and holds it back along it. */
   private fun rub(i: Int, px: Float, py: Float, pz: Float, nx: Float, ny: Float, nz: Float, gap: Float) {
@@ -475,7 +737,7 @@ class Cloth(val kind: Snack, val slot: Int) {
         rub(i, near.px, near.py, near.pz, near.nx, near.ny, near.nz, gap(i, near.nx, near.ny, near.nz))
       }
       for (more in 0..1) {
-        if (!near.touched(next[k], next[k + 1], next[k + 2], GAP + net.pads[i])) break
+        if (!near.touched(next[k], next[k + 1], next[k + 2], GAP + thick(i) + net.pads[i])) break
         val gap = gap(i, near.nx, near.ny, near.nz)
         if (near.away >= gap) break
         rub(i, near.px, near.py, near.pz, near.nx, near.ny, near.nz, gap)
@@ -488,6 +750,16 @@ class Cloth(val kind: Snack, val slot: Int) {
       }
     }
   }
+
+  /** What is stiff and would go through something, to keep its shape, stays where it was: all of it. */
+  private fun stayOut() {
+    for (part in net.rigid) {
+      if (part.none { crosses(it) }) continue
+      for (i in part) for (c in 0..2) next[i * 3 + c] = at[i * 3 + c]
+    }
+  }
+
+  private fun crosses(i: Int) = near.crossed(at[i * 3], at[i * 3 + 1], at[i * 3 + 2], next[i * 3], next[i * 3 + 1], next[i * 3 + 2])
 
   private fun stayBefore(screen: ScreenPlacement, way: V3) {
     val m = middle()

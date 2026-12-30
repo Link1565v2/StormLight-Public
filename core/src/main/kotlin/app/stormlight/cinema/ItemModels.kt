@@ -180,11 +180,8 @@ object ItemModels {
 
   // Shared poses keep moving toys within the same per-frame mesh budget as rigid items.
   private val toys = List(9) { frame -> model { inflatable((frame - 4) / 4f) } }
-  private val links = List(9) { frame -> model { handcuffs((frame - 4) / 4f) } }
   val doll get() = toys[4].value
-  val cuffs get() = links[4].value
   fun moving(kind: Snack, frame: Int) = when (kind) {
-    Snack.PinkCuffs -> links[frame].value
     Snack.InflatableDoll -> toys[frame].value
     else -> error("No moving model for $kind")
   }
@@ -212,20 +209,34 @@ object ItemModels {
     }
   }
 
-  private fun MeshBuilder.handcuffs(bend: Float) {
+  /** How big round a cuff is, how far each is from the middle, and the chain's links: how many, and how far apart. */
+  const val CUFF = 0.05f
+  const val CUFF_AWAY = 0.105f
+  const val CUFF_LINKS = 5
+  const val CUFF_LINK = 0.022f
+
+  /** Two furry rings with a chain between them, laid out flat. [Cloth] has them hang and swing. */
+  val cuffs by model {
+    rings()
+    for (i in 0 until CUFF_LINKS) {
+      val at = (i - (CUFF_LINKS - 1) / 2f) * CUFF_LINK
+      tube(8, 0.003f, Surface.Metal, 3) { t ->
+        val cross = 0.009f * sin(TURN * t)
+        V3(at + 0.0165f * cos(TURN * t), if (i % 2 == 0) cross else 0f, if (i % 2 == 0) 0f else cross)
+      }
+    }
+  }
+  /** Only the rings, which come first in [cuffs]. */
+  val cuffRings by model { rings() }
+
+  private fun MeshBuilder.rings() {
     for (s in listOf(-1f, 1f)) {
-      val x = s * (0.105f - 0.009f * abs(bend))
-      fun ring(t: Float) = V3(x + 0.05f * cos(TURN * t), 0f, 0.05f * sin(TURN * t) + bend * 0.038f)
+      fun ring(t: Float) = V3(s * CUFF_AWAY + CUFF * cos(TURN * t), 0f, CUFF * sin(TURN * t))
       tube(16, 0.015f, Surface.ClothPink, 5, glow = 0.25f, path = ::ring)
       tube(10, 0.006f, Surface.Metal, 3) { t -> ring(t) + V3(0f, 0.012f, 0f) }
       tube(28, 0.006f, Surface.ClothPink, 3, glow = 0.32f) { t ->
         ring(t) + V3(cos(TURN * t), 0f, sin(TURN * t)) * (0.014f + 0.004f * cos(14 * TURN * t))
       }
-    }
-    for (i in -2..2) tube(8, 0.003f, Surface.Metal, 3) { t ->
-      val cross = 0.009f * sin(TURN * t)
-      V3(i * 0.021f + 0.016f * cos(TURN * t), if (i % 2 == 0) cross else 0f,
-          bend * abs(i) * 0.013f + if (i % 2 == 0) 0f else cross)
     }
   }
 

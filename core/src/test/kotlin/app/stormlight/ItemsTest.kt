@@ -831,7 +831,7 @@ class ItemsTest {
   }
 
   @Test fun movingToysHaveDistinctLightweightPoses() {
-    for (kind in listOf(Snack.PinkCuffs, Snack.InflatableDoll)) {
+    for (kind in listOf(Snack.InflatableDoll)) {
       val poses = (0..8).map { Figure.of(Shown(kind, V3(0f, 0f, 0f), 0f, 0f, 0f, flex = it)) }
       assertEquals(9, poses.map { it.name }.distinct().size)
       assertTrue(poses.all { it.mesh.vertexCount <= 720 && it.mesh.positions.all(Float::isFinite) })
