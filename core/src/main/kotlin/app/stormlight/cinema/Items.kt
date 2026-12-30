@@ -75,6 +75,7 @@ class Motion(
           Snack.Bra -> Motion(0.06f, gravity = 0.8f, bounce = 0.04f, slide = 0.35f, cloth = true, most = 8)
           Snack.Panties -> Motion(0.07f, gravity = 0.55f, bounce = 0.02f, slide = 0.3f, cloth = true, most = 8)
           Snack.Dildo -> Motion(0.12f, bounce = 0.33f, slide = 0.57f, posed = true)
+          Snack.PocketPussy -> Motion(0.16f, bounce = 0.19f, slide = 0.52f, posed = true)
           Snack.Splat -> Motion(0f, life = 12f)
           Snack.Cream -> Motion(0f, life = 15f)
           Snack.Wet -> Motion(0f, life = 5f)
@@ -106,6 +107,7 @@ object Items {
           Item(Snack.Bra, "Bra", "Dangles and drapes", adult = true),
           Item(Snack.Panties, "Panties", "Drifts and drapes", adult = true),
           Item(Snack.Dildo, "Dildo", "Soft bounce", adult = true),
+          Item(Snack.PocketPussy, "Pocket Pussy", "Short, soft bounce", adult = true),
       )
 
   private val kinds = all.map { it.kind }.toSet()

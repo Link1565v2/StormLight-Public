@@ -154,6 +154,31 @@ object ItemModels {
     }
   }
 
+  /** Navy grip, twin silver bands and a soft inset at the +Z end. Dimensions in millimetres. */
+  val pocketPussy by model {
+    class Ring(val z: Int, val x: Int, val y: Int = x)
+    val rings = listOf(
+        Ring(-83, 0), Ring(-83, 31), Ring(-79, 37), Ring(-73, 38), Ring(-69, 38),
+        Ring(-63, 36), Ring(-36, 33), Ring(14, 34), Ring(45, 39), Ring(50, 40),
+        Ring(54, 40), Ring(61, 41), Ring(65, 39), Ring(65, 36), Ring(72, 34),
+        Ring(78, 23, 29), Ring(80, 12, 24), Ring(76, 5, 19), Ring(64, 4, 15), Ring(62, 0))
+    for (i in 0 until rings.lastIndex) {
+      val a = rings[i]
+      val b = rings[i + 1]
+      val surface = when (i) {
+        3, 9 -> Surface.Metal
+        in 13..17 -> Surface.ClothPink
+        18 -> Surface.GlossBlack
+        else -> Surface.ClothNavy
+      }
+      sheet(16, 1, surface, glow = 0.08f) { u, v ->
+        val angle = TURN * u
+        V3((a.x + (b.x - a.x) * v) * cos(angle), (a.y + (b.y - a.y) * v) * sin(angle),
+            a.z + (b.z - a.z) * v) * 0.001f
+      }
+    }
+  }
+
   /** Rounded silicone toy lying along +Z, with a flared base and contrasting collar. */
   val dildo by model {
     val profile = listOf(
@@ -294,6 +319,7 @@ object ItemArt {
       when (kind) {
         Snack.PaperPlane -> View(215f, 32f)
         Snack.Cushion, Snack.Pie -> View(25f, 38f)
+        Snack.PocketPussy -> View(144f, 24f)
         Snack.Dildo, Snack.Bra, Snack.Panties -> View(12f, 62f)
         Snack.GlowStick -> View(50f, 32f)
         Snack.Cup -> View(60f, 20f)
