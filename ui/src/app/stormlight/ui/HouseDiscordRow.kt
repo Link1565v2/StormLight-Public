@@ -4,14 +4,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import app.stormlight.AppModel
 import app.stormlight.discord.DiscordStatus
 import app.stormlight.discord.HouseSender
 import app.stormlight.discord.HouseState
 import app.stormlight.discord.PcDiscord
 
 /** "Show on Discord" on a headset or phone, which goes through StormLight on a PC. */
-fun houseDiscord(model: AppModel, status: DiscordStatus, sender: HouseSender) =
+fun houseDiscord(status: DiscordStatus, sender: HouseSender) =
     PcSettings(
         discord =
             PcRow(
@@ -19,7 +18,6 @@ fun houseDiscord(model: AppModel, status: DiscordStatus, sender: HouseSender) =
                 Icons.Default.Forum,
                 about = {
                   val on by status.on.collectAsState()
-                  val incognito by model.incognito.collectAsState()
                   val state by sender.state.collectAsState()
                   when {
                     !on -> "Off: can show what you play from Plex and StormAmp, through StormLight on your PC"
@@ -29,8 +27,7 @@ fun houseDiscord(model: AppModel, status: DiscordStatus, sender: HouseSender) =
                               if (now.yes) "${now.code}: now say yes on your PC too" else "${now.code}: press here if your PC shows the same number"
                           HouseState.Lost -> "Your PC doesn't answer. StormLight must be running there, on this network"
                           is HouseState.Connected ->
-                              if (incognito) "Connected to your PC. Nothing is shown while incognito is on"
-                              else when (now.discord) {
+                              when (now.discord) {
                                 PcDiscord.Connected -> "Connected through your PC. Never shows your own files"
                                 PcDiscord.Waiting -> "Connected to your PC, waiting for Discord there"
                                 PcDiscord.Refused -> "Connected to your PC, but Discord there said no"

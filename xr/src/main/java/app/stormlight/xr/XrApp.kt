@@ -135,7 +135,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   /** What plays, on the Discord of a PC in the house. */
   private val house = app.stormlight.discord.HouseSender(PreferenceStore(activity.applicationContext), android.os.Build.MODEL)
   private val discord = app.stormlight.discord.DiscordStatus(scope, model, music, house)
-  private val discordSettings = app.stormlight.ui.houseDiscord(model, discord, house)
+  private val discordSettings = app.stormlight.ui.houseDiscord(discord, house)
   private val updates =
       Updates(
           scope, PreferenceStore(activity.applicationContext), BuildConfig.VERSION_NAME, UpdateKind.OpenXr, AppInstaller(activity),

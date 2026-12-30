@@ -177,12 +177,10 @@ class App(private val options: Options, quit: () -> Unit) {
   @Composable
   private fun discordAbout(): String {
     val on by discord.on.collectAsState()
-    val incognito by model.incognito.collectAsState()
     val state by discordLink.state.collectAsState()
     return when {
       DISCORD_APP_ID.isEmpty() && options.discord == null -> "Not ready yet: StormLight has no Discord application"
       !on -> "Off: can show what you play from Plex and StormAmp, never your files"
-      incognito -> "Nothing is shown while incognito is on"
       else ->
           when (val now = state) {
             is DiscordState.Refused -> "Discord said: ${now.why}"
@@ -1073,10 +1071,13 @@ class App(private val options: Options, quit: () -> Unit) {
     else if (!music.mediaOn) onUi { if (music.menuOpen) music.closeMenu() else music.openMenu() }
   }
 
-  /** Puts the player bar away, as a right click does with the mouse; before that, what the Items menu put in a hand. */
-  fun hideControls() {
+  /**
+   * A right click: shows or hides the player bar, or the menu while nothing is on, so a touchpad
+   * needs no middle button. What the Items menu put in a hand, and then the jump line, go first.
+   */
+  fun rightClick() {
     if (putAway() || hideAim()) return
-    if (controlsVisible) showControls(false)
+    togglePlayerBar()
   }
 
   /** Puts the jump line and halo away until the next click or trigger pull. True if they showed. */

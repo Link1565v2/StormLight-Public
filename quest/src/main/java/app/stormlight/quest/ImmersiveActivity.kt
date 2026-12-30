@@ -138,7 +138,7 @@ class ImmersiveActivity : AppSystemActivity() {
   // What plays, on the Discord of a PC in the house.
   private val house by lazy { app.stormlight.discord.HouseSender(PreferenceStore(applicationContext), android.os.Build.MODEL) }
   private val discord by lazy { app.stormlight.discord.DiscordStatus(scope, model, music, house) }
-  private val discordSettings by lazy { app.stormlight.ui.houseDiscord(model, discord, house) }
+  private val discordSettings by lazy { app.stormlight.ui.houseDiscord(discord, house) }
   private val updates by lazy {
     Updates(
         scope, PreferenceStore(applicationContext), BuildConfig.VERSION_NAME, UpdateKind.Quest, AppInstaller(this),

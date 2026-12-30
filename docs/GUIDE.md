@@ -68,7 +68,7 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
 - Watch together: friends sit in the same cinema, see and hear each other, throw things at each other, and the film
   plays at the same moment for everyone. See [Watch together](#watch-together).
 - Tomatoes and popcorn beside your seat: grab them with the grip button and throw. Tomatoes splat on the screen and walls, popcorn bounces and settles. Can be turned off.
-- **Items**, in the menu and on the player bar: pick something to hold, then throw it. There is a tomato, popcorn, a foam ball, a paper plane that glides, a beach ball, a rubber duck, a cushion, a cream pie, a water balloon, confetti, a glow stick, an empty cup, and with **Hide NSFW** off in Settings a bra and panties too. Pies and balloons leave a mess that goes away by itself. The bra and panties are real cloth: they dangle from your hand, fold in the air and drape over what they land on. Hit what is in the air with your hand, or with what you hold, and it flies off again: a beach ball is good for that. You can catch things too, also what a friend threw. A new one comes after each throw, until you put it away or switch that off in the picker. It works in every place, the voids and your own room too, but not during a 180° or 360° film or with just the film on a monitor. In a room your friends see what you throw; someone with an older StormLight sees only the tomatoes and popcorn.
+- **Items**, in the menu and on the player bar: pick something to hold, then throw it. There is a tomato, popcorn, a foam ball, a paper plane that glides, a beach ball, a rubber duck, a cushion, a cream pie, a water balloon, confetti, a glow stick, an empty cup, and with **Hide NSFW** off in Settings a bra, panties and other adult things too. Pies and balloons leave a mess that goes away by itself. The bra and panties are real cloth: they dangle from your hand, fold in the air and drape over what they land on. Hit what is in the air with your hand, or with what you hold, and it flies off again: a beach ball is good for that. You can catch things too, also what a friend threw. A new one comes after each throw, until you put it away or switch that off in the picker. It works in every place, the voids and your own room too, but not during a 180° or 360° film or with just the film on a monitor. In a room your friends see what you throw; someone with an older StormLight sees only the tomatoes and popcorn.
 - The film lights the cinema in its own colours, spills onto the curtains and reflects in shiny surfaces. The house lights go down when it starts.
 - Change the screen's size and curve.
 - Type in the headset: **Search** and joining a room by its code show keys to point at under the page, on Quest and in PC VR.
@@ -201,7 +201,7 @@ cinema** before starting one, or during a film press **F**. The **Full screen** 
 **Full screen** row in the main menu, open a little menu of three: full screen cinema, full screen with just the film,
 and exit full screen. The film fills the monitor, with black bars where its shape
 differs, and the window goes full screen if it wasn't. The player bar, seeking, subtitles and the audio and
-subtitle choices work as before: click the film or middle-click for the bar, right-click or Esc to put it away.
+subtitle choices work as before: click the film or right-click for the bar, right-click again or Esc to put it away.
 F, the same button (now **Back to the cinema (F)**) or the Settings row brings the cinema back, and the choice is
 remembered for the next film. The menus still
 open in the cinema, 180° and 360° films stay as they are, and seats, snacks and moving the screen wait until the
@@ -318,12 +318,12 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 | Action | Quest and Index controllers | PC keyboard and mouse |
 | --- | --- | --- |
 | Select | Trigger. Bare hands: pinch, or in the main menu tap your thumb on the side of your index finger | Left click |
-| Show the player bar | A or X (hand tracking: with a hand raised to where you are looking, a short pinch with the middle finger, the index finger clear of the thumb; again to hide it) | Middle click (again to hide it) |
+| Show the player bar | A or X (hand tracking: with a hand raised to where you are looking, a short pinch with the middle finger, the index finger clear of the thumb; again to hide it) | Right click or middle click (again to hide it) |
 | Lock bare hands, so gestures do nothing | Raise a hand to where you are looking, keep it still, and hold a middle-finger pinch with the index finger clear of the thumb for 1 second, while a ring fills round a padlock, and for 2 seconds to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
 | Sit higher or lower | **Settings › Head height** (also under the player bar's cinema settings): Higher, Lower, or **Measure me again** once you sit the way you'll watch | |
 | Watch lying down | **Settings › Lying down**: lie back and look where you want the screen. After 3 seconds it goes there. **Aim again** (under Head height), or Face the screen again, moves it to where you look now. Quest (Meta) version: only a floating screen goes overhead, as in Black void or Passthrough; cinema rooms stay level | |
 | Put away what you hold from Items, hide the jump line, then the player bar, or go back | B or Y, or the × on the bar | Right click, Esc, or the × |
-| Close the menu while nothing plays, to look round or pick a seat | **Close menu** in the menu, or B or Y on its first page (bare hands: a short middle-finger pinch). A, B, X or Y, or the pinch, opens it again | **Close menu**, middle click, or Esc on its first page; the same opens it again |
+| Close the menu while nothing plays, to look round or pick a seat | **Close menu** in the menu, or B or Y on its first page (bare hands: a short middle-finger pinch). A, B, X or Y, or the pinch, opens it again | **Close menu**, right click, middle click, or Esc on its first page; the same opens it again |
 | Open the menu while a film or a song carries on | **Menu** on the player bar; **Small player** in the menu goes back to the bar | The same |
 | Stop the film or the song | **Stop** on the player bar | The same |
 | Play or pause | Button on the player bar | Space |
@@ -349,7 +349,7 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 ## Hidden extras
 
 - **Motion emotes** set something off when you move a certain way in a headset, with controllers or bare hands: finger guns, a clap, an energy ball that grows over your raised hand until you throw it, and a whip crack. **Settings > Motion emotes** says how each is done and switches it on or off. Friends in a [room](#watch-together) see yours. They make no sound, and rest while you hold something to throw.
-- In a headset, pump a controller up and down, quickly. With bare hands (Meta and OpenXR), make a fist and do the same. Somebody is counting. Then take a break. **Settings > Motion emotes** switches it on or off, and **Rep counter finale** there chooses how it ends. **Hide NSFW** in Settings is on to begin with, and hides the counting, the bra and panties in **Items**, and adult humour, until you switch it off. In a [room](#watch-together), anyone who has switched it off, on a PC without a headset too, also sees their friends' counts, and the popcorn and champagne finales. The others see nothing of it.
+- In a headset, pump a controller up and down, quickly. With bare hands (Meta and OpenXR), make a fist and do the same. Somebody is counting. Then take a break. **Settings > Motion emotes** switches it on or off, and **Rep counter finale** there chooses how it ends. **Hide NSFW** in Settings is on to begin with, and hides the counting, the adult things in **Items**, and adult humour, until you switch it off. In a [room](#watch-together), anyone who has switched it off, on a PC without a headset too, also sees their friends' counts, and the popcorn and champagne finales. The others see nothing of it.
 
 ## Play your own files
 
@@ -443,7 +443,7 @@ and incognito** is where you control that. It covers what you open under **Files
 
 **Plex and StormAmp aren't covered by incognito.** They are told what you play as usual, so watched marks, Continue Watching and
 play counts keep working. Up to version 0.4.0 incognito covered them too; if you had it on, StormLight says once that this has changed.
-[Show on Discord](#show-on-discord) is the exception: with incognito on, it shows nothing at all.
+[Show on Discord](#show-on-discord) works the same: with incognito on it still shows them, and never your own files either way.
 
 ## Show on Discord
 
@@ -453,7 +453,8 @@ each person in a Plex Home has their own switch. The row says whether Discord ha
 
 - **Only what you play from Plex and StormAmp is shown.** Your own files never are, from this device, a network share or a media
   server: not their names, and not that you're playing something. Photos aren't either, nor the videos in a Plex photo library.
-- **Incognito** (under **File history and incognito**) takes it off your profile at once and keeps it off. You can still connect a headset or phone meanwhile.
+- **Incognito** changes nothing here: it's for your own files. To watch from Plex or StormAmp unseen, switch **Show on Discord** off;
+  it comes off your profile at once.
 - Discord is given the title, the year or the episode, the artist and album, and the times. It's never given an address, a sign-in or
   a poster: the picture is always StormLight's own.
 - It comes off a few seconds after you pause or stop, because Discord can't show a stopped clock, and when you close StormLight.

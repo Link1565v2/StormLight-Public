@@ -136,9 +136,9 @@ class DiscordStatus(private val scope: CoroutineScope, private val model: AppMod
   fun start() {
     val songs = music?.state?.map { it.now } ?: flowOf(null) // (a phone has no StormAmp)
     scope.launch {
-      combine(_on, model.incognito, model.playing, songs) { on, incognito, film, song ->
-            // Incognito hides what plays and nothing else: a headset still connects to the PC meanwhile.
-            on to (if (on && !incognito) DiscordShown.of(film, song, System.currentTimeMillis()) else null)
+      // Incognito has no say: it's for the viewer's own files, which are never shown at all.
+      combine(_on, model.playing, songs) { on, film, song ->
+            on to (if (on) DiscordShown.of(film, song, System.currentTimeMillis()) else null)
           }
           .collect { (allowed, shown) -> link.show(allowed, shown) }
     }

@@ -8,7 +8,7 @@ import org.junit.Test
 /** With a stand-in for StormLight.exe: the PC's own firewall is neither looked at nor changed. */
 class FirewallTest {
   private fun until(what: String, test: () -> Boolean) {
-    repeat(200) {
+    repeat(1000) {
       if (test()) return
       Thread.sleep(10)
     }
@@ -29,9 +29,11 @@ class FirewallTest {
     until("blocked") { firewall.state.value == Firewall.State.Blocked }
     firewall.flip()
     assertEquals(Firewall.State.Asking, firewall.state.value)
+    until("asked") { asked.size == 2 }
     firewall.flip() // Pressed again while Windows asks.
     firewall.look()
-    Thread.sleep(100)
+    until("looked") { asked.size == 3 }
+    Thread.sleep(50)
     assertEquals(Firewall.State.Asking, firewall.state.value)
     code = 0
     answer.countDown()

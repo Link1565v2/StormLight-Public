@@ -28,21 +28,28 @@ internal class Firewall(private val run: (what: String) -> Int?) {
   private val _state = MutableStateFlow(State.Unknown)
   val state: StateFlow<State> = _state.asStateFlow()
 
-  /** Looks again, for a change made elsewhere. */
-  fun look() = work { answer(run("state")) }
+  /** How many times it was flipped: a look from before the last one is out of date. */
+  private var flips = 0
 
-  fun flip() {
-    val on = _state.value != State.On
-    if (_state.value == State.Asking) return
-    _state.value = State.Asking
-    work(asked = true) { answer(run(if (on) "on" else "off")) }
+  /** Looks again, for a change made elsewhere. */
+  fun look() {
+    val before = synchronized(this) { flips }
+    thread(name = "firewall", isDaemon = true) {
+      val found = answer(run("state"))
+      synchronized(this) { if (flips == before && _state.value != State.Asking) _state.value = found }
+    }
   }
 
-  private fun work(asked: Boolean = false, what: () -> State) {
+  fun flip() {
+    val on =
+        synchronized(this) {
+          if (_state.value == State.Asking) return
+          flips++
+          (_state.value != State.On).also { _state.value = State.Asking }
+        }
     thread(name = "firewall", isDaemon = true) {
-      val found = what()
-      // (a look that ends while Windows asks has nothing to say)
-      if (asked || _state.value != State.Asking) _state.value = found
+      val found = answer(run(if (on) "on" else "off"))
+      synchronized(this) { _state.value = found }
     }
   }
 

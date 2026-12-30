@@ -225,7 +225,7 @@ class DiscordTest {
   }
 
   @Test
-  fun switchedOffOrIncognitoItGoesAtOnce() {
+  fun switchedOffItGoesAtOnce() {
     val discord = discord()
     val link = link(gap = 60_000)
     link.show(true, shown(film()))
@@ -299,13 +299,13 @@ class DiscordTest {
     watch(Music.VIDEO + "1/3", "Another Clip")
     until("back") { discord.statuses.size == 3 }
     onUi { model.setIncognito(true) }
-    until("incognito") { discord.statuses.size == 4 && discord.statuses[3] == null }
-    watch(Music.VIDEO + "1/4", "Unseen")
     Thread.sleep(300)
-    assertEquals(4, discord.statuses.size)
+    assertEquals("incognito is for the viewer's own files", 3, discord.statuses.size)
+    watch(Music.VIDEO + "1/4", "Still Shown")
+    until("shown in incognito too") { discord.statuses.size == 4 && discord.statuses[3]!!.text("details") == "Still Shown" }
+    watch(AppModel.OWN_FILE + "y", "Holiday 2.mkv")
+    until("never an own file") { discord.statuses.size == 5 && discord.statuses[4] == null }
     assertEquals("still allowed, with nothing to show", true to null, told.last())
-    onUi { model.setIncognito(false) }
-    until("shown again") { discord.statuses.size == 5 }
     assertFalse("Holiday" in discord.said.toString() || "127.0.0.1" in discord.said.toString())
     assertEquals("true", kept["discord"])
   }

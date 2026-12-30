@@ -263,13 +263,13 @@ class MainWindow(private val options: Options) {
     glfwSetKeyCallback(window) { _, key, _, action, _ -> if (action != GLFW_RELEASE) key(key) }
     glfwSetCharCallback(window) { _, code -> typed(String(Character.toChars(code))) }
     glfwSetScrollCallback(window) { _, _, y -> scroll -= y.toFloat() * 3 }
-    // A right click puts the player bar away; dragging with the right button looks around instead.
+    // A right click shows or hides the player bar; dragging with the right button looks around instead.
     glfwSetMouseButtonCallback(window) { _, button, action, _ ->
       if (button == GLFW_MOUSE_BUTTON_RIGHT) {
         if (action == GLFW_PRESS) rightDragged = 0.0
-        else if (action == GLFW_RELEASE && rightDragged < 6.0) app.hideControls()
+        else if (action == GLFW_RELEASE && rightDragged < 6.0) app.rightClick()
       }
-      // A middle click shows or hides the player bar; dragging with it moves a floating screen instead.
+      // A middle click does the same as a right one; dragging with it moves a floating screen instead.
       if (button == GLFW_MOUSE_BUTTON_MIDDLE) {
         if (action == GLFW_PRESS) middleDragged = 0.0
         else if (action == GLFW_RELEASE && middleDragged < 6.0) app.togglePlayerBar()
@@ -519,7 +519,7 @@ class MainWindow(private val options: Options) {
     val mouseHands = if (plain != null) emptyList() else app.mouseHands(ray, mouseDown(), onPanel || onGrabBar)
     // The wheel resizes a floating screen (up pushes it away, down brings it in), unless it's over a menu, which it scrolls.
     val wheelGrows = !moving && !onPanel && scroll != 0f && app.growScreen(scroll * 0.03f)
-    // A left click is for buttons and seats only: the player bar is the middle button's.
+    // A left click is for buttons and seats only: the player bar is the other buttons'.
     // With just the film, a click on it brings the bar up as well, as in any video player.
     app.point(ray, mouseDown() && !panelMoving && !app.mouseBusy, if (moving || wheelGrows) 0f else scroll, wakes = plain != null)
     val hand = plain == null && (app.mouseOnSnacks || app.mouseBusy || onGrabBar)

@@ -117,7 +117,7 @@ class PhoneActivity : ComponentActivity() {
     // What plays, on the Discord of a PC in the house.
     house = app.stormlight.discord.HouseSender(PreferenceStore(applicationContext), android.os.Build.MODEL)
     val discord = app.stormlight.discord.DiscordStatus(lifecycleScope, model, null, house)
-    val discordSettings = app.stormlight.ui.houseDiscord(model, discord, house)
+    val discordSettings = app.stormlight.ui.houseDiscord(discord, house)
     // For tools/fake_releases.py, on the same terms as the account above.
     val releases =
         intent.getStringExtra("updates")?.takeIf { debuggable && it.toHttpUrlOrNull()?.host in LOCAL_HOSTS }
