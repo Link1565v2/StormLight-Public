@@ -74,6 +74,7 @@ class Motion(
           Snack.Cup -> Motion(0.09f, bounce = 0.3f, slide = 0.65f, posed = true)
           Snack.Bra -> Motion(0.06f, gravity = 0.8f, bounce = 0.04f, slide = 0.35f, cloth = true, most = 8)
           Snack.Panties -> Motion(0.07f, gravity = 0.55f, bounce = 0.02f, slide = 0.3f, cloth = true, most = 8)
+          Snack.Dildo -> Motion(0.12f, bounce = 0.33f, slide = 0.57f, posed = true)
           Snack.Splat -> Motion(0f, life = 12f)
           Snack.Cream -> Motion(0f, life = 15f)
           Snack.Wet -> Motion(0f, life = 5f)
@@ -83,8 +84,8 @@ class Motion(
   }
 }
 
-/** Something to choose in the Items menu. */
-class Item(val kind: Snack, val name: String, val about: String)
+/** Something to choose in the Items menu. [adult]: only while Hide NSFW is off, also what friends throw. */
+class Item(val kind: Snack, val name: String, val about: String, val adult: Boolean = false)
 
 /** What the Items menu offers, in its order. */
 object Items {
@@ -102,8 +103,9 @@ object Items {
           Item(Snack.Confetti, "Confetti", "Flutters down"),
           Item(Snack.GlowStick, "Glow stick", "Shines in the dark"),
           Item(Snack.Cup, "Empty cup", "Tumbles"),
-          Item(Snack.Bra, "Bra", "Dangles and drapes"),
-          Item(Snack.Panties, "Panties", "Drifts and drapes"),
+          Item(Snack.Bra, "Bra", "Dangles and drapes", adult = true),
+          Item(Snack.Panties, "Panties", "Drifts and drapes", adult = true),
+          Item(Snack.Dildo, "Dildo", "Soft bounce", adult = true),
       )
 
   private val kinds = all.map { it.kind }.toSet()
@@ -121,13 +123,16 @@ object Items {
       }
 
   fun of(kind: Snack?): Item? = all.find { it.kind == kind }
+
+  /** Whether [kind] is one that Hide NSFW hides. */
+  fun adult(kind: Snack?) = of(kind)?.adult == true
 }
 
 /**
  * The Items menu, between the menus, which ask for things, and the picture, which puts them in a hand ([follow]). [saved]:
- * whether another one comes after each throw, as [save] kept it.
+ * whether another one comes after each throw, as [save] kept it. [hides]: Hide NSFW is on.
  */
-class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
+class ItemMenu(saved: String? = null, private val hides: () -> Boolean = { false }, private val save: (String) -> Unit = {}) {
   /** [again]: whatever was thrown last, into [hand]. */
   private class Ask(val kind: Snack?, val once: Boolean, val again: Boolean = false, val hand: Int? = null)
 
@@ -163,7 +168,7 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
 
   /** Puts [kind] in the hand that chooses it. [once]: only one, whatever [again] says, as the keys for a tomato and popcorn do. */
   fun choose(kind: Snack, once: Boolean = false) {
-    if (!Items.throwable(kind)) return
+    if (!Items.throwable(kind) || hides() && Items.adult(kind)) return
     if (!once) _last.value = kind
     asked.set(Ask(kind, once))
   }
@@ -208,7 +213,7 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
     val ask = asked.getAndSet(null)?.let { one ->
       if (!one.again) return@let one
       val kind = snacks.lastThrown?.takeIf(Items::throwable) ?: _last.value
-      if (kind == null || one.hand?.let(snacks::holding) != null) null else Ask(kind, false, hand = one.hand)
+      if (kind == null || hides() && Items.adult(kind) || one.hand?.let(snacks::holding) != null) null else Ask(kind, false, hand = one.hand)
     }
     if (!on) {
       if (kind != null || ask != null) stop(snacks)
@@ -223,6 +228,7 @@ class ItemMenu(saved: String? = null, private val save: (String) -> Unit = {}) {
       homeIsMouse = hands.any { it.id == home && !it.solid }
       unseen = 0f
     }
+    if (hides() && Items.adult(kind)) stop(snacks)
     val held = hand
     if (held != null && snacks.holding(held) == null) {
       // Thrown, or let go of. Something only put down isn't followed by another.

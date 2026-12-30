@@ -21,6 +21,9 @@ import kotlin.math.min
  * heard on any thread and made on [make]'s, away from the drawing; all of the drawing is on one thread.
  */
 internal class FriendAvatars(private val make: (() -> Unit) -> Unit) {
+  /** Hide NSFW is on: some things friends hold aren't drawn. */
+  var hides = true
+
   /** A finished look. [serial] tells it from every other, so that a mesh of the same size and name is filled again. */
   private class Dressed(val avatar: Avatar, val model: AvatarModel, val serial: Int)
 
@@ -98,6 +101,7 @@ internal class FriendAvatars(private val make: (() -> Unit) -> Unit) {
     hand.pose(pose.fingers, model.skin)
     out += AvatarPicture.figure(hand, pose, model.hands, "hand$id.$side")
     val holding = sent?.second ?: return
+    if (hides && Items.adult(holding)) return
     val palm = pose.at + pose.forward * 0.022f
     val under = pose.back * -1f
     when {

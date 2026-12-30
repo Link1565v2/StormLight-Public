@@ -38,7 +38,8 @@ enum class Snack(val radius: Float) {
   Wet(0f),
   Drop(0.008f),
   Bra(0.02f),
-  Panties(0.012f);
+  Panties(0.012f),
+  Dildo(0.034f);
 
   /** A mark, flat against whatever was hit. */
   val isMark
@@ -181,6 +182,7 @@ object SnackModels {
         Snack.Drop -> ItemModels.drop
         Snack.Bra -> ItemModels.bra
         Snack.Panties -> ItemModels.panties
+        Snack.Dildo -> ItemModels.dildo
       }
 
   private fun MeshBuilder.tomato(at: V3, size: Float) {

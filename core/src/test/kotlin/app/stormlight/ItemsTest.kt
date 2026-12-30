@@ -793,8 +793,34 @@ class ItemsTest {
   fun numbersOnTheWireStayAsOlderAppsKnowThem() {
     assertEquals(
         listOf("Tomato", "Popcorn", "Splat", "Basket", "Tub", "FoamBall", "PaperPlane", "BeachBall", "Duck", "Cushion", "Pie", "WaterBalloon",
-            "Confetti", "GlowStick", "Cup", "Cream", "Wet", "Drop", "Bra", "Panties"),
+            "Confetti", "GlowStick", "Cup", "Cream", "Wet", "Drop", "Bra", "Panties", "Dildo"),
         Snack.entries.map { it.name })
+  }
+
+  @Test
+  fun adultItemsRespectHideNsfw() {
+    assertEquals(listOf(Snack.Bra, Snack.Panties, Snack.Dildo), Items.all.filter { it.adult }.map { it.kind })
+    var hides = true
+    val menu = ItemMenu(hides = { hides })
+    val snacks = Snacks().also { it.arrange(CinemaSettings(environment = Environment.Void), true, null, null) }
+    val hands = listOf(Hand(1, V3(0.2f, 1.1f, 0.4f), false))
+    fun held() = menu.follow(snacks, hands, 1, true, 0.02f).let { snacks.holding(1) }
+    menu.choose(Snack.Dildo)
+    assertEquals(null, held())
+    menu.choose(Snack.Bra)
+    assertEquals(null, held())
+    menu.choose(Snack.Duck)
+    assertEquals(Snack.Duck, held())
+    hides = false
+    menu.choose(Snack.Panties)
+    assertEquals(Snack.Panties, held())
+    menu.choose(Snack.Dildo)
+    assertEquals(Snack.Dildo, held())
+    // Hidden while it is in a hand, and then asked for again.
+    hides = true
+    assertEquals(null, held())
+    menu.reload(1)
+    assertEquals(null, held())
   }
 
   // ---- How they look ----

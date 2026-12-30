@@ -139,7 +139,42 @@ object ItemModels {
     tube(3, 0.0035f, Surface.RedLight, 6, glow = 0.1f) { t -> V3(0.006f + 0.012f * t, 0f, 0.06f + 0.06f * t) }
   }
 
-  /** Laid out flat, cups up: red cloth with white edges, a band to each side and two loose straps. */
+  /** Two threads that cross at every other column, with open diamonds between them, and a white scallop along the edge. */
+  private fun MeshBuilder.lace(columns: Int, front: Boolean, point: (Float, Float) -> V3) {
+    val facing = V3(0f, if (front) 9f else -9f, 0f)
+    fun arch(u: Float) = abs(sin(TURN * (columns / 8f) * u))
+    for (side in listOf(-1f, 1f)) {
+      sheet(columns, 1, Surface.ClothPink, facing = facing, glow = 0.28f) { u, v ->
+        point(u, (0.26f + 0.08f * arch(u)) * (1 + side * cos(TURN * (columns / 4f) * u)) + 0.17f * v)
+      }
+    }
+    sheet(columns, 1, Surface.PlateWhite, facing = facing, glow = 0.08f) { u, v ->
+      // A little above the threads, so the two colours never flicker where they meet.
+      point(u, 0.60f + 0.23f * arch(u) + 0.17f * v) + V3(0f, if (front) 0.001f else -0.001f, 0f)
+    }
+  }
+
+  /** Laid out flat, cups up: dark blue cloth edged with lace, a band to each side and two loose straps. */
+  /** Rounded silicone toy lying along +Z, with a flared base and contrasting collar. */
+  val dildo by model {
+    val profile = listOf(
+        0f to -0.094f, 0.031f to -0.094f, 0.034f to -0.091f, 0.034f to -0.086f,
+        0.024f to -0.080f, 0.020f to -0.073f, 0.019f to -0.066f, 0.018f to -0.060f,
+        0.017f to -0.025f, 0.018f to 0.015f, 0.019f to 0.047f, 0.017f to 0.055f,
+        0.021f to 0.059f, 0.022f to 0.066f, 0.020f to 0.077f, 0.015f to 0.086f,
+        0.009f to 0.091f, 0f to 0.094f)
+    for (i in 0 until profile.lastIndex) {
+      val (r, z) = profile[i]
+      val (nextR, nextZ) = profile[i + 1]
+      val colour = if (i in 5..6) Surface.PlateWhite else Surface.ClothPink
+      sheet(14, 1, colour, around = V3(0f, 0f, (z + nextZ) / 2), glow = 0.12f) { u, v ->
+        val radius = r + (nextR - r) * v
+        val along = z + (nextZ - z) * v
+        V3(radius * cos(TURN * u), radius * sin(TURN * u) + 1.2f * along * along, along)
+      }
+    }
+  }
+
   val bra by model {
     val low = -Snack.Bra.radius
     for (side in floatArrayOf(-1f, 1f)) {
@@ -150,22 +185,23 @@ object ItemModels {
         return V3(side * x, low + 0.002f, if (up > 0) 0.088f * up else 0.054f * sin(a))
       }
       val middle = V3(side * 0.078f, low, 0.004f)
-      sheet(18, 5, Surface.PaintRed, facing = V3(0f, 9f, 0f), glow = 0.3f) { u, v ->
-        val rim = edge(u * TURN)
-        middle + (rim - middle) * v + V3(0f, 0.046f * (1 - v * v), 0f)
-      }
-      tube(18, 0.0024f, Surface.PlateWhite, 4, glow = 0.05f) { t -> edge(t * TURN) }
-      ribbon(6, 0.042f, Surface.PaintRed, glow = 0.3f) { t -> V3(side * (0.13f + 0.1f * t), low + 0.003f + 0.008f * sin(t * 3f), -0.018f + 0.012f * t * t) }
+      fun cup(u: Float, v: Float) =
+          middle + (edge(u * TURN) - middle) * v + V3(0f, 0.046f * (1 - v * v), 0f)
+      sheet(24, 3, Surface.ClothNavy, facing = V3(0f, 9f, 0f), glow = 0.18f) { u, v -> cup(u, v * 0.72f) }
+      lace(24, true) { u, v -> cup(u, 0.72f + 0.28f * v) }
+      ribbon(6, 0.042f, Surface.ClothPink, glow = 0.3f) { t -> V3(side * (0.13f + 0.1f * t), low + 0.003f + 0.008f * sin(t * 3f), -0.018f + 0.012f * t * t) }
       // Over where a shoulder would be, and back down to the band.
-      ribbon(12, 0.01f, Surface.PaintRed, glow = 0.3f) { t ->
+      ribbon(12, 0.01f, Surface.ClothPink, glow = 0.3f) { t ->
         val a = t * PI.toFloat()
         V3(side * (0.142f - 0.05f * cos(a)), low + 0.004f + 0.014f * sin(a), 0.086f * (1 - t) + 0.125f * sin(a).coerceAtLeast(0f).pow(0.7f))
       }
     }
+    // Joins the cups, whose scallops stop short of the middle.
+    ribbon(2, 0.02f, Surface.ClothPink, glow = 0.3f) { t -> V3(0.024f * (t - 0.5f), low + 0.004f, 0f) }
     bow(V3(0f, low + 0.008f, 0f), Surface.PlateWhite)
   }
 
-  /** Laid out flat, front up: blue cloth with a white waist, white edges and a bow. */
+  /** Laid out flat, front up: dark blue cloth with a lace waist, scalloped legs and a bow. */
   val panties by model {
     val low = -Snack.Panties.radius
     fun half(v: Float): Float = if (v < 0.28f) 0.135f + 0.03f * v else 0.026f + 0.1174f * ((1 - v) / 0.72f).coerceAtLeast(0f).pow(2.1f)
@@ -173,10 +209,22 @@ object ItemModels {
     fun at(x: Float, v: Float, front: Boolean) =
         V3(x * half(v), low + if (front) 0.004f + 0.013f * (1 - x * x) else 0.001f, 0.09f - 0.19f * v - if (front) 0.012f * (1 - x * x) * (1 - v) else 0f)
     for (front in listOf(false, true)) {
-      sheet(8, 12, Surface.BlueLight, facing = V3(0f, if (front) 9f else -9f, 0f), glow = 0.06f) { u, v -> at(u * 2 - 1, v, front) }
-      tube(10, 0.0042f, Surface.PlateWhite, 5, glow = 0.05f) { t -> at(t * 2 - 1, 0f, front) }
+      sheet(8, 9, Surface.ClothNavy, facing = V3(0f, if (front) 9f else -9f, 0f), glow = 0.18f) { u, v ->
+        // One row down to where the legs start, so that corner stays sharp, and the rest below it.
+        val row = v * 9
+        at(u * 2 - 1, if (row < 1) 0.16f + 0.12f * row else 0.28f + 0.09f * (row - 1), front)
+      }
+      lace(24, front) { u, v -> at(u * 2 - 1, 0.16f * (1 - v), front) }
     }
-    for (side in floatArrayOf(-1f, 1f)) tube(10, 0.0026f, Surface.PlateWhite, 4, glow = 0.05f) { t -> at(side, 0.28f + 0.72f * t, true) }
+    for (side in floatArrayOf(-1f, 1f)) {
+      sheet(24, 1, Surface.ClothPink, facing = V3(0f, 9f, 0f), glow = 0.25f) { u, v ->
+        // Straight out from the edge, whichever way it runs, and from just inside it.
+        val down = 0.28f + 0.72f * u
+        val out = V3(side * 0.19f, 0f, (half(down + 0.001f) - half(down)) / 0.001f).normalized()
+        val width = 0.003f + 0.003f * abs(sin(6 * PI.toFloat() * u))
+        at(side * (1 - 0.0015f * (1 - v) / half(down)), down, true) + out * (width * v) + V3(0f, 0.0006f, 0f)
+      }
+    }
     bow(at(0f, 0.03f, true) + V3(0f, 0.005f, 0f), Surface.PlateWhite)
   }
 
@@ -210,8 +258,8 @@ object ItemModels {
       }
 
   private fun MeshBuilder.bow(at: V3, surface: Surface) {
-    for (side in floatArrayOf(-1f, 1f)) ball(at + V3(side * 0.009f, 0f, 0f), V3(0.008f, 0.003f, 0.005f), surface, 4, glow = 0.05f)
-    ball(at, V3(0.0035f, 0.004f, 0.0035f), surface, 4, glow = 0.05f)
+    for (side in floatArrayOf(-1f, 1f)) ball(at + V3(side * 0.009f, 0f, 0f), V3(0.008f, 0.003f, 0.005f), surface, 3, glow = 0.05f)
+    ball(at, V3(0.0035f, 0.004f, 0.0035f), surface, 3, glow = 0.05f)
   }
 
   private fun MeshBuilder.triangle(tip: V3, a: V3, b: V3, facing: V3) =
@@ -246,7 +294,7 @@ object ItemArt {
       when (kind) {
         Snack.PaperPlane -> View(215f, 32f)
         Snack.Cushion, Snack.Pie -> View(25f, 38f)
-        Snack.Bra, Snack.Panties -> View(12f, 62f)
+        Snack.Dildo, Snack.Bra, Snack.Panties -> View(12f, 62f)
         Snack.GlowStick -> View(50f, 32f)
         Snack.Cup -> View(60f, 20f)
         Snack.Duck -> View(140f, 14f)
@@ -313,6 +361,8 @@ object ItemArt {
   /** The surfaces the models use, as PALETTE in theatreLighting.glsl has them (a test compares them). */
   val colours: Map<Surface, FloatArray> =
       mapOf(
+          Surface.ClothNavy to floatArrayOf(0.016f, 0.033f, 0.112f),
+          Surface.ClothPink to floatArrayOf(0.871f, 0.212f, 0.434f),
           Surface.WarmLight to floatArrayOf(1.000f, 0.560f, 0.230f),
           Surface.Metal to floatArrayOf(0.520f, 0.520f, 0.540f),
           Surface.PaintRed to floatArrayOf(0.330f, 0.014f, 0.014f),

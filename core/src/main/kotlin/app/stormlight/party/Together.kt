@@ -15,6 +15,7 @@ import app.stormlight.cinema.GestureMove
 import app.stormlight.cinema.GestureShow
 import app.stormlight.cinema.ScreenPlacement
 import app.stormlight.cinema.HandPose
+import app.stormlight.cinema.Items
 import app.stormlight.cinema.Snack
 import app.stormlight.cinema.Snacks
 import app.stormlight.cinema.Thrown
@@ -1134,6 +1135,7 @@ class Together(
     val smooth = 1f - exp(-seconds * 14f)
     val now = System.currentTimeMillis()
     val showsEmotes = !model.reps.hidden.value
+    people.hides = model.reps.hidden.value
     val others = bodies.entries.filter { it.value.body.environment == settings.environment }.sortedBy { it.key }
     for (entry in others) {
       val (id, drawn) = entry
@@ -1194,6 +1196,7 @@ class Together(
   fun takeThrown(): List<Thrown> {
     val out = ArrayList<Thrown>()
     while (true) out += thrown.poll() ?: break
+    if (model.reps.hidden.value) out.removeAll { Items.adult(it.kind) }
     return out
   }
 

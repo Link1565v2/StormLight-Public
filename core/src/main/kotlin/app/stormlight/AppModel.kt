@@ -413,7 +413,7 @@ class AppModel(
   val avatar = app.stormlight.cinema.MyAvatar(mine)
 
   /** The Items menu: things to put in a hand and throw. */
-  val items = app.stormlight.cinema.ItemMenu(store.get(KEY_ITEMS)) { store.set(KEY_ITEMS, it) }
+  val items = app.stormlight.cinema.ItemMenu(store.get(KEY_ITEMS), { reps.hidden.value }) { store.set(KEY_ITEMS, it) }
 
   private val _handsLocked = MutableStateFlow(false)
   /** True while bare hands' gestures are switched off, until the app is next started. */
