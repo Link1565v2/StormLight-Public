@@ -154,7 +154,6 @@ object ItemModels {
     }
   }
 
-  /** Laid out flat, cups up: dark blue cloth edged with lace, a band to each side and two loose straps. */
   /** Rounded silicone toy lying along +Z, with a flared base and contrasting collar. */
   val dildo by model {
     val profile = listOf(
@@ -175,6 +174,7 @@ object ItemModels {
     }
   }
 
+  /** Laid out flat, cups up: dark blue cloth edged with lace, a band to each side and two loose straps. */
   val bra by model {
     val low = -Snack.Bra.radius
     for (side in floatArrayOf(-1f, 1f)) {
