@@ -4,6 +4,7 @@
 // StormLight.exe keeps running until the cinema closes, so they can tell the game is on.
 // "--steam" puts StormLight back in Steam's library with its artwork, as the setup does; the
 // app's Settings page runs it.
+// "--firewall on", "off" or "state" lets others reach StormLight through Windows Firewall, or looks (see Firewall.cs).
 // Built by make-setup.ps1 with the C# compiler that comes with Windows.
 using System;
 using System.Diagnostics;
@@ -17,6 +18,8 @@ using System.Windows.Forms;
 static class Launcher {
   [STAThread]
   static int Main(string[] args) {
+    // First, and nothing else with it: this part may run as an administrator.
+    if (args.Length == 2 && args[0] == "--firewall") return Firewall.Run(Application.ExecutablePath, args[1]);
     if (Array.IndexOf(args, "--steam") >= 0) return Steam();
     string folder = AppDomain.CurrentDomain.BaseDirectory;
     string java = Path.Combine(folder, @"runtime\bin\javaw.exe");

@@ -179,8 +179,8 @@ class RepCounter(private val settings: RepSettings = RepSettings()) {
       x: Float, y: Float, z: Float, headX: Float, headY: Float, headZ: Float,
   ) {
     val it = fists[hand]
-    // (While it is hidden, no hand is ever one that exercises.)
-    if (busy || settings.hidden.value) {
+    // (While it is hidden or off, no hand is ever one that exercises.)
+    if (busy || settings.silent) {
       it.following = false
       it.movingUntil = 0L
       it.ownedUntil = 0L
@@ -231,7 +231,7 @@ class RepCounter(private val settings: RepSettings = RepSettings()) {
 
   /** Every frame, after the hands: forgets the count once it has gone away. */
   fun step(now: Long) {
-    if (settings.hidden.value) {
+    if (settings.silent) {
       forget()
       finale = false
       return

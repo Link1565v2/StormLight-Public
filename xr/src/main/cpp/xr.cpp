@@ -59,6 +59,8 @@ struct Hand {
   XrHandTrackerEXT tracker = XR_NULL_HANDLE;
   bool pinch = false;
   bool middlePinch = false;
+  // The headset has said at least once that it really sees it, so that its not saying so means something.
+  bool tracks = false;
   XrVector3f pointing{0, 0, 0};
   // Where its joints are now, and how big it is beside the headset's model of a hand.
   XrPosef joints[XR_HAND_JOINT_COUNT_EXT] = {};
@@ -852,8 +854,13 @@ bool readHand(int h, bool aimed, const XrPosef* head, XrPosef* pose, int* button
   }
   // Pinching is the trigger, and with the middle finger the upper button (B or Y).
   // (And 256 is no button, but the palm turned to the face.)
+  // (Nor is 512: out of its cameras' sight the headset goes on with a guess, whose places are valid but not tracked.)
+  const XrSpaceLocationFlags tracked = found[XR_HAND_JOINT_THUMB_TIP_EXT].locationFlags &
+                                       found[XR_HAND_JOINT_MIDDLE_TIP_EXT].locationFlags &
+                                       found[XR_HAND_JOINT_PALM_EXT].locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+  if (tracked) hand.tracks = true;
   *buttons = (hand.pinch ? 1 : 0) | (hand.middlePinch ? 8 : 0) |
-             (aim.status & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB ? 256 : 0);
+             (aim.status & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB ? 256 : 0) | (hand.tracks && !tracked ? 512 : 0);
   if (aimed) return true;
   if (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB) {
     *pose = aim.aimPose;

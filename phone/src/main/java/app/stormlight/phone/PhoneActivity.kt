@@ -93,6 +93,7 @@ class PhoneActivity : ComponentActivity() {
   private lateinit var voice: VoiceIo
   private lateinit var files: app.stormlight.files.Files
   private lateinit var updates: Updates
+  private lateinit var house: app.stormlight.discord.HouseSender
   private var shown = false
   /** This guest's film was closed because the app was left, not because they closed it. */
   private var steppedOut = false
@@ -113,6 +114,10 @@ class PhoneActivity : ComponentActivity() {
     files =
         app.stormlight.files.Files(
             lifecycleScope, model, PreferenceStore(applicationContext), app.stormlight.xr.DeviceFiles(this, "This device"))
+    // What plays, on the Discord of a PC in the house.
+    house = app.stormlight.discord.HouseSender(PreferenceStore(applicationContext), android.os.Build.MODEL)
+    val discord = app.stormlight.discord.DiscordStatus(lifecycleScope, model, null, house)
+    val discordSettings = app.stormlight.ui.houseDiscord(model, discord, house)
     // For tools/fake_releases.py, on the same terms as the account above.
     val releases =
         intent.getStringExtra("updates")?.takeIf { debuggable && it.toHttpUrlOrNull()?.host in LOCAL_HOSTS }
@@ -149,11 +154,12 @@ class PhoneActivity : ComponentActivity() {
         }
         FilmWindow(film != null)
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-          if (film == null) BrowsePanel(model, environments = emptyList(), together = together, files = files, updates = updates) else Film(film)
+          if (film == null) BrowsePanel(model, environments = emptyList(), together = together, files = files, pc = discordSettings, updates = updates) else Film(film)
         }
       }
     }
     model.start()
+    discord.start()
     updates.start()
   }
 
@@ -208,6 +214,7 @@ class PhoneActivity : ComponentActivity() {
     }
     if (::model.isInitialized && model.playing.value != null) model.closePlayer()
     if (::files.isInitialized) files.close()
+    if (::house.isInitialized) house.close()
     player.release()
   }
 

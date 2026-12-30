@@ -1,30 +1,29 @@
 package app.stormlight.cinema
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.asin
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Moves that set something off, in the order Settings shows them. [id] is what is saved. Rooms send one as its number, so
- * new ones go last. [hands] and [pads]: how it's done with bare hands, and with controllers. [adult]: only while Hide NSFW
- * is off, for the viewer's own as for those of friends.
+ * Moves that set something off, in the order Settings shows them. [id] is what is saved. Rooms send one as its [number], so
+ * that never changes (2 and 5 were others once). [hands] and [pads]: how it's done with bare hands, and with controllers.
+ * [adult]: only while Hide NSFW is off, for the viewer's own as for those of friends.
  */
-enum class Gesture(val id: String, val title: String, val hands: String, val pads: String, val adult: Boolean = false) {
-  FingerGuns("finger-guns", "Finger guns", "Point with your thumb up, then drop your thumb or flick up", "Hold grip and flick up"),
-  Clap("clap", "Clap", "Clap. Keep going for more confetti", "Bring both together quickly, stopping short of touching"),
-  Throw("throw", "Throw a tomato", "Throw overarm with an empty hand", "Hold grip, swing overarm and let go"),
-  EnergyBall("energy-ball", "Energy ball", "Cup your hands around a ball, wait, then push it forward", "Hold both grips close together, wait, then push forward"),
-  Whip("whip", "Whip crack", "Raise a fist over your head and flick it forward", "Hold grip over your head and flick forward"),
-  Fart("fart", "Fart cloud", "Squat and come back up, or lean to one side and back", "Squat and come back up, or lean to one side and back"),
-  MiddleFinger("middle-finger", "Middle finger", "You know this one", "Hold grip and point straight up, still", adult = true);
+enum class Gesture(val number: Int, val id: String, val title: String, val hands: String, val pads: String, val adult: Boolean = false) {
+  FingerGuns(0, "finger-guns", "Finger guns", "Make a gun and kick it up, as if it fired", "Hold grip and flick up"),
+  Clap(1, "clap", "Clap", "Clap with flat hands. Keep going for more confetti", "Bring both together quickly, stopping short of touching"),
+  EnergyBall(3, "energy-ball", "Energy ball", "Hold an open hand up over your eyes until it grows, then throw it", "Hold up over your eyes, no grip, then swing forward"),
+  Whip(4, "whip", "Whip crack", "Raise a fist to your eyes and flick it forward", "Hold grip, raise to your eyes and flick forward"),
+  MiddleFinger(6, "middle-finger", "Middle finger", "You know this one", "Hold grip and point straight up, still", adult = true);
 
   companion object {
-    fun of(number: Int): Gesture? = entries.getOrNull(number)
+    fun of(number: Int): Gesture? = entries.find { it.number == number }
   }
 }
 
@@ -48,12 +47,15 @@ class GestureMove(val gesture: Gesture, val at: V3, val way: V3, val strength: F
  * milliseconds, places in metres with Y up.
  */
 class GestureReader {
-  private class Moment(val time: Long, val at: V3, val forward: V3)
+  /** [aim]: the way its first finger points. */
+  private class Moment(val time: Long, val at: V3, val forward: V3, val aim: V3)
 
   private class Side {
     /** Where it was in the last moments, the latest last. */
     val trail = ArrayDeque<Moment>()
     var seenAt = 0L
+    /** When it came back after it was out of sight. */
+    var foundAt = -LONG
     var bare = false
     var grip = false
     var fingers = HandPose.Rest
@@ -61,22 +63,16 @@ class GestureReader {
     /** Since when, and until when at least, it is held like a gun. */
     var gunSince = 0L
     var gunAt = 0L
-    /** How far up the thumb was, and whether it has been since the last shot. */
-    var thumb = 0f
-    /** How straight its first finger was: in a pinch that bends too. */
-    var index = 0f
-    var cocked = false
     /** After a flick, it has to come down again before the next. */
     var peak = 0f
     var flicked = false
     var shotAt = -LONG
+    /** When it was last a fist, or had the grip. */
+    var fistAt = -LONG
     /** When it was last up and ready to swing, and how. */
     var raisedAt = -LONG
     var overhead = false
-    var fist = false
     var fastest = 0f
-    var fastestAt = 0L
-    var swing = V3(0f, 0f, 0f)
     var swungAt = -LONG
     /** Since when it shows its middle finger. */
     var rude = 0L
@@ -86,15 +82,17 @@ class GestureReader {
     fun forget() {
       trail.clear()
       gunSince = 0L
-      cocked = false
+      fistAt = -LONG
       rest()
       rude = 0L
     }
 
+    /** Seen in this frame, or so lately that it makes no difference. */
+    fun fresh(now: Long) = now - seenAt <= FRESH
+
     fun rest() {
       raisedAt = -LONG
       fastest = 0f
-      fist = false
       overhead = false
     }
 
@@ -111,33 +109,42 @@ class GestureReader {
   private val sides = List(2) { Side() }
   private val out = ArrayList<GestureMove>()
 
-  private class Pose(val time: Long, val at: V3, val tilt: Float)
+  /** How far apart the hands are, and whether their palms face each other. */
+  private class Gap(val time: Long, val gap: Float, val facing: Boolean)
 
-  private val heads = ArrayDeque<Pose>()
-  private var fartAt = -LONG
-
-  private var apart = 1f
-  private var clapReady = false
+  private val gaps = ArrayDeque<Gap>()
+  private var clapReady = true
+  /** The nearest they came since the last clap. */
+  private var closest = 1f
+  private var closing = 0f
+  private var fastest = 0f
+  private var fastestAt = 0L
   private var clapAt = -LONG
   private var claps = 0
 
-  private var cupSince = 0L
-  private var cupAt = 0L
+  /** The hands that hold a ball up, since when, when they last did, and where. */
+  private val holds = BooleanArray(2)
+  private var heldSince = 0L
+  private var heldAt = 0L
+  private var held = V3(0f, 0f, 0f)
+  private var highest = 0f
   private var charge = 0f
   private var last = 0L
 
-  /** A ball that grows between the hands: where, and how much of it there is from 0 to 1. Null without one. */
-  var ball: Pair<V3, Float>? = null
-    private set
+  /** What grows over the viewer's head: the hands under it, and how much of it there is from 0 to 1. Null without one. */
+  val ball: Pair<V3, Float>?
+    get() = if (charge > 0f) held to charge else null
 
   /** Whether [side] (0 left, 1 right) is making a move, so that its thumb and pinches mean nothing else. */
   fun owns(side: Int, now: Long): Boolean = now < sides[side].ownedUntil
 
   /**
-   * One frame. [wants]: moves the viewer has on; [busy]: a hand that holds or points at something, or exercises. Only asked
-   * when it matters. Returns what was done now.
+   * One frame. [wants]: moves the viewer has on; [busy]: a hand that holds something, or exercises. [aims]: one that points at a
+   * menu, where its pinches go on counting. Only asked when it matters. Returns what was done now.
    */
-  fun read(now: Long, eye: V3, look: V3, up: V3, hands: List<Hand>, wants: (Gesture) -> Boolean, busy: (Hand) -> Boolean): List<GestureMove> {
+  fun read(
+      now: Long, eye: V3, look: V3, hands: List<Hand>, wants: (Gesture) -> Boolean, aims: (Hand) -> Boolean = { false }, busy: (Hand) -> Boolean,
+  ): List<GestureMove> {
     out.clear()
     if (now - last > GAP || now < last) forget()
     val seconds = (now - last).coerceIn(0L, 100L) / 1000f
@@ -151,33 +158,42 @@ class GestureReader {
       if (seen[side] != null) continue
       seen[side] = hand
       val it = sides[side]
+      // (Where a bare hand points from is made up, and lost first. Its palm is what the cameras see.)
+      val at = if (hand.tracked) pose.at else hand.at
       val before = it.trail.lastOrNull()
+      // A bare hand is never quite still: one that is can't be seen now.
+      if (hand.tracked && it.bare && before != null && (at - before.at).length() < 1e-6f) {
+        if (!it.fresh(now)) seen[side] = null
+        continue
+      }
       // It was found somewhere else: that wasn't a move.
-      if (it.bare != hand.tracked || before != null && (now - before.time > LOST || (hand.at - before.at).length() > FASTEST * (now - before.time).coerceAtLeast(14L) / 1000)) it.forget()
+      if (it.bare != hand.tracked || before != null && (now - before.time > LOST || (at - before.at).length() > FASTEST * (now - before.time).coerceAtLeast(14L) / 1000)) it.forget()
+      if (now - it.seenAt > HIDDEN) it.foundAt = now
       it.bare = hand.tracked
       it.grip = hand.grip
       it.fingers = pose.fingers
       it.palm = pose.back * -1f
       it.seenAt = now
-      it.trail += Moment(now, hand.at, pose.forward.normalized())
+      val forward = pose.forward.normalized()
+      val bend = if (hand.tracked) pose.fingers[INDEX * 3 + 1] * RADIAN else 0f
+      it.trail += Moment(now, at, forward, (forward * cos(bend) - pose.back.normalized() * sin(bend)).normalized())
       while (now - it.trail.first().time > KEPT) it.trail.removeFirst()
     }
-    if (wants(Gesture.EnergyBall)) energy(now, seconds, eye, look, ahead, seen, busy) else drop()
-    if (wants(Gesture.Clap)) clap(now, seen, busy)
+    if (wants(Gesture.EnergyBall)) hold(now, seconds, eye, look, ahead, seen, busy) else drop()
+    if (wants(Gesture.Clap)) clap(now, eye, seen, busy)
     for (side in 0..1) {
       val it = sides[side]
       val hand = seen[side]
-      if (charge > 0f) {
+      if (charge > 0f && holds[side]) {
         it.gunSince = 0L
         it.rest()
         continue
       }
-      swing(now, it, hand, eye, look, ahead, wants, busy)
+      if (wants(Gesture.Whip)) whip(now, it, sides[1 - side], hand, eye, ahead, busy) else it.rest()
       if (hand == null) continue
-      if (wants(Gesture.FingerGuns)) gun(now, it, hand, busy) else it.gunSince = 0L
-      if (wants(Gesture.MiddleFinger)) rude(now, it, hand, eye, ahead, busy) else it.rude = 0L
+      if (wants(Gesture.FingerGuns)) gun(now, it, hand, aims, busy) else it.gunSince = 0L
+      if (wants(Gesture.MiddleFinger)) rude(now, it, hand, eye, look, ahead, busy) else it.rude = 0L
     }
-    if (wants(Gesture.Fart)) seat(now, eye, look, up, ahead) else heads.clear()
     return out
   }
 
@@ -186,10 +202,25 @@ class GestureReader {
       it.forget()
       it.ownedUntil = 0L
     }
-    heads.clear()
     drop()
-    clapReady = false
-    apart = 1f
+    gaps.clear()
+    clapReady = true
+    closest = 1f
+    fastest = 0f
+  }
+
+  /** What is seen of the hands, in numbers, to find out why a move is missed. */
+  fun describe(now: Long, eye: V3): String? {
+    if (sides.none { it.fresh(now) && it.trail.isNotEmpty() && it.trail.last().at.y > eye.y - TRACED }) return null
+    val parts = sides.mapIndexedNotNull { i, it ->
+      val at = it.trail.lastOrNull()?.at ?: return@mapIndexedNotNull null
+      val folds = (INDEX..LITTLE).joinToString("/") { f -> it.fold(f).toInt().toString() }
+      "${"LR"[i]}${if (it.bare) "" else " pad"}${if (it.fresh(now)) "" else " lost"} palm ${(it.palm.y * 100).toInt()} up ${((at.y - eye.y) * 100).toInt()} thumb ${it.fingers[0].toInt()}+${it.fingers[2].toInt()} folds $folds" +
+          " pitch ${(asin(it.trail.last().forward.y.coerceIn(-1f, 1f)) / RADIAN).toInt()}${if (it.gunSince != 0L) " gun" else ""}"
+    }
+    if (parts.isEmpty()) return null
+    val gap = gaps.lastOrNull()?.let { " gap ${(it.gap * 100).toInt()} closing ${(fastest * 100).toInt()}${if (it.facing) " facing" else ""}" }.orEmpty()
+    return parts.joinToString(" | ") + gap + if (charge > 0f) " ball ${(charge * 100).toInt()}" else ""
   }
 
   private fun did(gesture: Gesture, at: V3, way: V3, strength: Float = 1f) {
@@ -198,185 +229,218 @@ class GestureReader {
 
   // ---- Finger guns ----
 
-  private fun gun(now: Long, it: Side, hand: Hand, busy: (Hand) -> Boolean) {
-    val shaped = if (it.bare) it.fold(INDEX) < STRAIGHT && it.fold(MIDDLE) > FOLDED && it.fold(RING) > FOLDED && it.fold(LITTLE) > FOLDED - 10 else it.grip
+  private fun gun(now: Long, it: Side, hand: Hand, aims: (Hand) -> Boolean, busy: (Hand) -> Boolean) {
+    // (The cameras hardly see fingers that are folded behind the hand, so all three count together.)
+    val others = (it.fold(MIDDLE) + it.fold(RING) + it.fold(LITTLE)) / 3
+    val shaped = if (it.bare) it.fold(INDEX) < POINTS && others > TUCKED && others > it.fold(INDEX) + POINTS_OUT else it.grip
     if (shaped) {
       if (it.gunSince == 0L) {
         it.gunSince = now
-        it.cocked = false
         it.flicked = false
-        it.thumb = 0f
-        it.index = it.fold(INDEX)
       }
       it.gunAt = now
     } else if (now - it.gunAt > SHAPE_LOST) it.gunSince = 0L
-    if (it.gunSince == 0L || !shaped) return
-    val thumb = it.fingers[0]
-    if (it.bare) {
-      // (Pointing at a menu with the thumb along the finger is no gun.)
-      if (thumb > THUMB_UP) {
-        it.index = if (it.cocked) min(it.index, it.fold(INDEX)) else it.fold(INDEX)
-        it.cocked = true
-        it.thumb = maxOf(it.thumb, thumb)
-      }
-    } else it.cocked = true
-    if (!it.cocked || now - it.gunSince < STANCE) return
-    if (now - it.shotAt < AGAIN) return
+    if (it.gunSince == 0L) return
+    if (now - it.gunSince < STANCE || now - it.shotAt < AGAIN) return
     var way: V3? = null
-    if (it.bare && thumb < it.thumb - THUMB_DROPS) {
-      // (A pinch takes the thumb down as well, but the finger comes to meet it.)
-      if (it.fold(INDEX) < it.index + PINCHES) way = it.trail.last().forward
-      it.cocked = false
-      it.thumb = 0f
-    }
     val pitch = asin(it.trail.last().forward.y.coerceIn(-1f, 1f))
     if (it.flicked) {
       it.peak = maxOf(it.peak, pitch)
       if (pitch < it.peak - FLICK / 2) it.flicked = false
-    } else if (way == null) {
+    } else {
       val from = it.trail.filter { m -> now - m.time <= FLICK_TIME && m.time >= it.gunSince }.minByOrNull { m -> m.forward.y }
-      if (from != null && pitch - asin(from.forward.y.coerceIn(-1f, 1f)) > FLICK && it.velocity(now).length() < STEADY) {
-        way = from.forward
+      // From the wrist, or from the elbow, which takes the hand up with it.
+      val v = it.velocity(now)
+      val speed = v.length()
+      if (from != null && pitch - asin(from.forward.y.coerceIn(-1f, 1f)) > FLICK && (speed < STEADY || v.y > speed * 0.5f)) {
+        way = from.aim
         it.flicked = true
         it.peak = pitch
       }
     }
     if (way == null || busy(hand)) return
     it.shotAt = now
-    // (The thumb that comes down may look like a pinch with the next finger.)
-    if (it.bare) it.ownedUntil = now + OWNED
-    did(Gesture.FingerGuns, hand.at + way * 0.12f, way)
+    // (A thumb that moves along may look like a pinch with the next finger. On a menu it may well be one.)
+    if (it.bare && !aims(hand)) it.ownedUntil = now + OWNED
+    did(Gesture.FingerGuns, it.trail.last().at + way * 0.14f, way)
   }
 
-  // ---- Overarm: a throw, or a whip ----
+  // ---- A whip ----
 
-  private fun swing(now: Long, it: Side, hand: Hand?, eye: V3, look: V3, ahead: V3, wants: (Gesture) -> Boolean, busy: (Hand) -> Boolean) {
-    if (hand != null) {
-      if (now - it.swungAt < SWUNG) return
-      val high = hand.at.y - eye.y
-      val v = it.velocity(now, 40L)
-      val speed = v.length()
-      val fist = if (it.bare) (INDEX..LITTLE).all { f -> it.fold(f) > FOLDED } else it.grip
-      val ready = if (it.bare) fist || it.fold(MIDDLE) < OPEN else it.grip
-      if (high > RAISED && speed < SWING * 0.8f && it.fastest == 0f && ready) {
-        if (now - it.raisedAt > RAISE_HOLDS) it.overhead = false
-        it.raisedAt = now
-        it.fist = fist
-        it.overhead = it.overhead || high > OVERHEAD
-      }
-      if (now - it.raisedAt > RAISE_HOLDS && it.fastest == 0f) return
-      // Forward, and not a wave from side to side.
-      if (speed > SWING && v.dot(ahead) > speed * 0.5f && speed > it.fastest) {
-        if (it.fastest == 0f && busy(hand)) return it.rest()
-        it.fastest = speed
-        it.fastestAt = now
-        it.swing = v
-      }
-      if (it.fastest == 0f) return
-      if (!it.bare && !it.grip) return if (now - it.fastestAt < LET_GO) thrown(now, it, hand.at, look, wants) else it.rest()
-      if (speed > it.fastest * 0.6f) return
-      if (it.bare && !it.fist) thrown(now, it, hand.at, look, wants)
-      // (A grip that is let go a little late is still a throw.)
-      else if (it.bare || now - it.fastestAt > LET_GO) cracked(now, it, hand.at, ahead, wants)
+  /** A fist whose knuckles go from up to forward, by the wrist alone or with the whole arm. */
+  private fun whip(now: Long, it: Side, other: Side, hand: Hand?, eye: V3, ahead: V3, busy: (Hand) -> Boolean) {
+    val at = it.trail.lastOrNull()?.at ?: return
+    if (now - it.swungAt < SWUNG) return
+    if (hand == null) {
+      // A fast bare hand is often lost from sight on the way.
+      if (it.fastest > 0f && now - it.seenAt >= BLURRED) if (it.bare) cracked(now, it, at, ahead) else it.rest()
       return
     }
-    // A fast bare hand is often lost from sight on the way.
-    if (it.fastest == 0f || now - it.seenAt < BLURRED || now - it.swungAt < SWUNG) return
-    val at = it.trail.lastOrNull()?.at ?: return it.rest()
-    if (it.bare && !it.fist) thrown(now, it, at, look, wants) else if (it.bare) cracked(now, it, at, ahead, wants) else it.rest()
+    val v = it.velocity(now, 40L)
+    val speed = v.length()
+    val high = at.y - eye.y
+    val ready = if (it.bare) it.fold(INDEX) > FIST && (it.fold(MIDDLE) + it.fold(RING) + it.fold(LITTLE)) / 3 > FIST && it.fold(MIDDLE) > FIST * 0.8f else it.grip
+    if (ready) it.fistAt = now
+    // (Beside a gun a fist swings along with it, and a gun itself comes down again after it fired.)
+    if (now - it.fistAt < WHIP_TIME && charge == 0f && other.gunSince == 0L && now - it.shotAt > 700L) {
+      val from = it.trail.filter { m -> now - m.time <= WHIP_TIME }.maxByOrNull { m -> m.forward.y }
+      val way = it.trail.last().forward
+      if (from != null && from.at.y - eye.y > (if (it.bare) WHIP_HIGH else WHIP_HIGH_PAD) && way.dot(ahead) > 0.4f) {
+        val up = asin(from.forward.y.coerceIn(-1f, 1f))
+        if (up > WHIP_UP && up - asin(way.y.coerceIn(-1f, 1f)) > WHIP_FLICK) {
+          if (!busy(hand)) did(Gesture.Whip, at, ahead)
+          it.swungAt = now
+          return it.rest()
+        }
+      }
+    }
+    if (high > RAISED && speed < SWING * 0.8f && it.fastest == 0f && ready) {
+      if (now - it.raisedAt > RAISE_HOLDS) it.overhead = false
+      it.raisedAt = now
+      it.overhead = it.overhead || high > OVERHEAD
+    }
+    if (now - it.raisedAt > RAISE_HOLDS && it.fastest == 0f) return
+    // Forward, and not a wave from side to side.
+    if (speed > SWING && v.dot(ahead) > speed * 0.5f && speed > it.fastest) {
+      if (it.fastest == 0f && busy(hand)) return it.rest()
+      it.fastest = speed
+    }
+    if (it.fastest == 0f) return
+    if (!it.bare && !it.grip) return it.rest()
+    if (speed < it.fastest * 0.6f) cracked(now, it, at, ahead)
   }
 
-  private fun thrown(now: Long, it: Side, at: V3, look: V3, wants: (Gesture) -> Boolean) {
-    // Where the hand went, helped towards where the viewer looks, and a little up since it falls.
-    val way = (it.swing.normalized() * 0.4f + look.normalized() * 0.6f + V3(0f, 0.12f, 0f)).normalized()
-    if (wants(Gesture.Throw)) did(Gesture.Throw, at, way, (it.fastest / 6f).coerceIn(0.3f, 1f))
-    it.swungAt = now
-    it.rest()
-  }
-
-  private fun cracked(now: Long, it: Side, at: V3, ahead: V3, wants: (Gesture) -> Boolean) {
-    if (it.overhead && wants(Gesture.Whip)) did(Gesture.Whip, at, ahead)
+  private fun cracked(now: Long, it: Side, at: V3, ahead: V3) {
+    if (it.overhead) did(Gesture.Whip, at, ahead)
     it.swungAt = now
     it.rest()
   }
 
   // ---- Both hands ----
 
-  private fun clap(now: Long, seen: Array<Hand?>, busy: (Hand) -> Boolean) {
+  private fun clap(now: Long, eye: V3, seen: Array<Hand?>, busy: (Hand) -> Boolean) {
     val (left, right) = sides
-    val bare = left.bare && right.bare
-    val near = if (bare) CLAP_HANDS else CLAP_PADS
-    val both = seen[0] != null && seen[1] != null
-    // (Hands that meet hide each other from the headset, which then loses one.)
-    if (!both && !(clapReady && apart < near + 0.12f && now - minOf(left.seenAt, right.seenAt) < LOST)) {
-      if (now - minOf(left.seenAt, right.seenAt) > LOST) clapReady = false
-      return
-    }
-    val a = left.trail.lastOrNull() ?: return
-    val b = right.trail.lastOrNull() ?: return
+    val a = left.trail.lastOrNull()?.at
+    val b = right.trail.lastOrNull()?.at
+    while (gaps.isNotEmpty() && now - gaps.first().time > KEPT) gaps.removeFirst()
+    if (a == null || b == null || left.bare != right.bare) return
+    val bare = left.bare
+    val slowest = if (bare) CLAPS_HANDS else CLAPS_PADS
+    val both = left.seenAt == now && right.seenAt == now
     if (both) {
-      apart = (a.at - b.at).length()
-      if (apart > near + 0.07f) clapReady = true
+      val gap = (a - b).length()
+      val between = (b - a).normalized()
+      gaps += Gap(now, gap, !bare || left.palm.dot(between) - right.palm.dot(between) > FACING && flat(left) && flat(right))
+      closing = gaps.lastOrNull { now - it.time >= 40L }?.let { (it.gap - gap) * 1000 / (now - it.time) } ?: 0f
+      if (closing > fastest || now - fastestAt > CLAP_TIME) {
+        fastest = closing
+        fastestAt = now
+      }
+      closest = min(closest, gap)
+      if (gap > closest + REOPENS) clapReady = true
     }
-    if (!clapReady) return
-    val between = (b.at - a.at).normalized()
-    val closing = (left.velocity(now) - right.velocity(now)).dot(between)
-    val open = !bare || (left.fold(MIDDLE) < FOLDED && right.fold(MIDDLE) < FOLDED)
-    if ((both && apart > near) || closing < CLAPS || !open) return
+    val latest = gaps.lastOrNull() ?: return
+    if (!clapReady || fastest < slowest || gaps.none { it.facing && now - it.time < CLAP_TIME }) return
+    val middle = (a + b) * 0.5f
+    if (middle.y < eye.y - CLAP_LOW) return
+    // They meet: they stop short, or are as near as can be.
+    // (Quick ones have parted again by the time they surely stopped.)
+    val nearest = gaps.filter { now - it.time <= 50L }.minOfOrNull { it.gap } ?: latest.gap
+    val met = if (both) nearest < (if (bare) CLAP_HANDS else CLAP_PADS) && closing < fastest * 0.35f || bare && latest.gap < TOUCHING
+        // Hands that meet hide each other from the headset, which then loses one or both.
+        else bare && now - latest.time > FRESH && latest.gap < CLAP_HIDDEN && closing >= CLAPS_HIDDEN
+    if (!met) return
     clapReady = false
+    closest = if (both) latest.gap else TOUCHING
+    fastest = 0f
+    gaps.clear()
     if (seen.any { it != null && busy(it) }) return
     claps = if (now - clapAt < IN_A_ROW) claps + 1 else 1
     clapAt = now
-    drop()
-    did(Gesture.Clap, (a.at + b.at) * 0.5f, V3(0f, 1f, 0f), (claps / 5f).coerceAtMost(1f))
+    did(Gesture.Clap, middle, V3(0f, 1f, 0f), (claps / 5f).coerceAtMost(1f))
   }
 
-  private fun energy(now: Long, seconds: Float, eye: V3, look: V3, ahead: V3, seen: Array<Hand?>, busy: (Hand) -> Boolean) {
-    val (left, right) = seen
-    if (left == null || right == null) {
-      if (now - cupAt > SHAPE_LOST) drop()
-      return
+  /**
+   * An open hand, or both, held up over the head: something grows above it, and goes where the viewer looks when the hand comes
+   * forward. Straight up there the headset may not see it, so one that went up and out of sight is still there.
+   */
+  private fun hold(now: Long, seconds: Float, eye: V3, look: V3, ahead: V3, seen: Array<Hand?>, busy: (Hand) -> Boolean) {
+    var count = 0
+    var sum = V3(0f, 0f, 0f)
+    /** How much higher than it was last seen a hand is taken to be. */
+    var beyond = 0f
+    var hidden = false
+    for (side in 0..1) {
+      val it = sides[side]
+      val hand = seen[side]
+      val at = it.trail.lastOrNull()?.at
+      val up = when {
+        at == null -> holds[side] && now - it.seenAt < OUT_OF_SIGHT
+        // (One that was on its way down when it was lost isn't up there.)
+        hand == null || !it.fresh(now) -> (holds[side] && (charge == 0f || at.y > highest - LOWERED / 2) || at.y > eye.y + HIGH_LOST && it.velocity(now).y > 0.3f && open(it) && (at - eye).length() > BESIDE) && now - it.seenAt < OUT_OF_SIGHT
+        charge > 0f -> holds[side] && at.y > highest - LOWERED && it.velocity(now).length() < CALM * 1.5f
+        // (Not one at the headset, or at the viewer's hair.)
+        else -> at.y > eye.y + HIGH && (at - eye).length() > BESIDE && open(it) && it.velocity(now).length() < CALM && !busy(hand)
+      }
+      val visible = at != null && hand != null && it.fresh(now)
+      if (up) {
+        if (!visible) hidden = true
+        if (visible) {
+          sum += at!!
+          count++
+        } else if (!holds[side] && at != null) {
+          sum += at + V3(0f, 0.1f, 0f)
+          beyond = 0.1f
+          count++
+        }
+        if (charge == 0f) holds[side] = true
+      } else if (charge == 0f) holds[side] = false
+      if (up || !holds[side] || !visible || charge == 0f) continue
+      // It comes down: thrown forward, or only lowered.
+      val v = it.velocity(now)
+      val swept = v.dot((ahead + V3(0f, -0.6f, 0f)).normalized())
+      val front = (at!! - eye).dot(ahead) > 0.12f
+      val back = now - it.foundAt < 400L && at.y > eye.y - 0.25f
+      if (swept > THROWN || front && at.y < highest - LOWERED && (back || swept > THROWN * 0.5f)) {
+        if (charge >= LEAST) {
+          // (Whoever still looks up at it means straight ahead.)
+          did(Gesture.EnergyBall, held, if (look.y > 0.45f) ahead else look.normalized(), charge)
+          for (i in 0..1) if (holds[i]) sides[i].ownedUntil = now + OWNED
+        }
+        return drop()
+      }
+      if (at.y < highest - LOWERED * 1.6f) holds[side] = false
     }
-    val (a, b) = sides
-    val across = right.at - left.at
-    val gap = across.length()
-    val middle = (left.at + right.at) * 0.5f
-    val way = across.normalized()
-    val cupped = a.bare == b.bare && middle.y > eye.y - 0.6f && (middle - eye).dot(ahead) > 0.12f &&
-        if (a.bare) gap in 0.13f..0.4f && a.palm.dot(way) > 0.4f && b.palm.dot(way) < -0.4f && a.fold(MIDDLE) < FOLDED && b.fold(MIDDLE) < FOLDED
-        else a.grip && b.grip && gap < 0.42f
-    val v = (a.velocity(now) + b.velocity(now)) * 0.5f
-    if (charge == 0f && (!cupped || v.length() > 0.5f || busy(left) || busy(right))) {
-      cupSince = 0L
-      ball = null
-      return
+    if (count > 0) {
+      val at = sum * (1f / count)
+      highest = if (heldSince == 0L) at.y - beyond else maxOf(highest, at.y - beyond)
+      // Steadier than a hand.
+      held = if (heldSince == 0L) at else held + (at - held) * min(1f, seconds * 8)
     }
-    if (cupSince == 0L) cupSince = now
-    if (cupped) cupAt = now
-    if (now - cupAt > PUSHES || gap > 0.7f) return drop()
-    if (now - cupSince < CUPS) return
-    if (cupped) charge = min(1f, charge + seconds / FULL)
-    a.ownedUntil = now + OWNED
-    b.ownedUntil = now + OWNED
-    ball = middle to charge
-    val push = v.dot(ahead)
-    if (charge >= LEAST && push > PUSH && push > v.length() * 0.6f) {
-      did(Gesture.EnergyBall, middle, (v.normalized() * 0.4f + look.normalized() * 0.6f).normalized(), charge)
-      drop()
-    }
+    if (count > 0 || hidden) {
+      heldAt = now
+      if (heldSince == 0L) heldSince = now
+    } else if (now - heldAt > PUSHES || holds.none { it }) return drop()
+    if (heldSince == 0L || now - heldSince < BEGINS || now != heldAt) return
+    charge = min(1f, charge + seconds / FULL)
+    for (i in 0..1) if (holds[i]) sides[i].ownedUntil = now + OWNED
   }
+
+  private fun flat(it: Side) = it.fold(MIDDLE) + it.fold(RING) < OPEN * 2
+
+  private fun open(it: Side) = if (it.bare) flat(it) else !it.grip
 
   private fun drop() {
     charge = 0f
-    cupSince = 0L
-    ball = null
+    heldSince = 0L
+    holds.fill(false)
   }
 
   // ---- One finger ----
 
-  private fun rude(now: Long, it: Side, hand: Hand, eye: V3, ahead: V3, busy: (Hand) -> Boolean) {
+  private fun rude(now: Long, it: Side, hand: Hand, eye: V3, look: V3, ahead: V3, busy: (Hand) -> Boolean) {
     val up = it.trail.last().forward.y
-    val shown = if (it.bare) it.fold(MIDDLE) < STRAIGHT && it.fold(INDEX) > FOLDED && it.fold(RING) > FOLDED && it.fold(LITTLE) > FOLDED - 10 && up > 0.5f
+    val shown = if (it.bare) it.fold(MIDDLE) < STRAIGHT && it.fold(INDEX) > FOLDED && it.fold(RING) > FOLDED && it.fold(LITTLE) > FOLDED - 10 && up > 0.5f && (it.trail.last().at - eye).normalized().dot(look.normalized()) > IN_VIEW
         else it.grip && up > 0.92f && it.velocity(now, 200L).length() < 0.2f && hand.at.y > eye.y - 0.5f && now - it.shotAt > 1_000L
     if (!shown) {
       it.rude = 0L
@@ -390,40 +454,6 @@ class GestureReader {
     if (busy(hand)) return
     it.rudeAt = now
     did(Gesture.MiddleFinger, eye, ahead)
-  }
-
-  // ---- With the seat of the trousers ----
-
-  /** Down and up again, or over to one side and back. Whoever only sits down, or lies on one side, stays there. */
-  private fun seat(now: Long, eye: V3, look: V3, up: V3, ahead: V3) {
-    val right = V3(ahead.z, 0f, -ahead.x)
-    val before = heads.lastOrNull()
-    // Another seat, or the view was put straight: nobody moves like that.
-    if (before != null && ((eye - before.at).length() > 0.25f || now - before.time > 500L)) heads.clear()
-    heads += Pose(now, eye, asin(up.normalized().dot(right).coerceIn(-1f, 1f)))
-    while (now - heads.first().time > SEAT_TIME) heads.removeFirst()
-    if (now - fartAt < SEAT_AGAIN || abs(look.y) > 0.8f) return
-    val low = heads.minByOrNull { it.at.y } ?: return
-    val high = heads.filter { it.time < low.time }.maxByOrNull { it.at.y }
-    if (high != null) {
-      val fell = high.at.y - low.at.y
-      val aside = (low.at - high.at).let { sqrt(it.x * it.x + it.z * it.z) }
-      if (fell > SQUAT && aside < fell * 0.7f && eye.y - low.at.y > fell * 0.3f) return release(now, eye, ahead, right)
-    }
-    val most = heads.maxByOrNull { abs(it.tilt) } ?: return
-    val way = if (most.tilt > 0) 1f else -1f
-    if (most.tilt * way < LEAN || heads.last().tilt * way > LEAN * 0.4f) return
-    val start = heads.filter { it.time < most.time && it.tilt * way < LEAN * 0.4f }.maxByOrNull { it.time } ?: return
-    // Held for a moment, and with the whole body.
-    val held = heads.count { it.time > start.time && it.tilt * way > LEAN * 0.8f } * (now - start.time) / heads.count { it.time > start.time }.coerceAtLeast(1)
-    if (held > LEAN_HOLDS && (most.at - start.at).dot(right) * way > LEAN_ASIDE) release(now, eye, ahead, right * -way)
-  }
-
-  /** Out to that side, and forward enough for the one who did it to see. */
-  private fun release(now: Long, eye: V3, ahead: V3, aside: V3) {
-    fartAt = now
-    heads.clear()
-    did(Gesture.Fart, eye + V3(0f, -0.7f, 0f) - ahead * 0.1f, (aside + ahead * 1.2f).normalized())
   }
 
   companion object {
@@ -440,54 +470,79 @@ class GestureReader {
     /** Bent less than this in all, in degrees, a finger is straight; more than that, folded away; and less than the last, open. */
     private const val STRAIGHT = 60f
     private const val FOLDED = 100f
-    private const val OPEN = 95f
-    /** How far out the thumb is on a gun, and how far it falls to fire, in degrees. */
-    private const val THUMB_UP = 42f
-    private const val THUMB_DROPS = 16f
-    private const val PINCHES = 14f
+    private const val OPEN = 60f
+    /** A gun: how bent its first finger may be, and how bent the others are, by themselves and beside that. */
+    private const val POINTS = 75f
+    private const val TUCKED = 78f
+    private const val POINTS_OUT = 40f
     /** How long a gun is held before it fires, how far up it flicks and in what time, and how soon it fires again. */
-    private const val STANCE = 180L
-    private const val FLICK = 17 * RADIAN
-    private const val FLICK_TIME = 140L
+    private const val STANCE = 150L
+    private const val FLICK = 14 * RADIAN
+    private const val FLICK_TIME = 170L
     private const val AGAIN = 170L
     /** A hand that moves as a whole faster than this isn't flicking, in metres a second. */
     private const val STEADY = 0.9f
-    /** How high over the eyes a hand begins an overarm throw, and a whip. */
+    /** How high over the eyes a hand begins a swing, and a whip. */
     private const val RAISED = -0.12f
-    private const val OVERHEAD = 0.05f
+    private const val OVERHEAD = 0f
     private const val RAISE_HOLDS = 450L
     /** The slowest swing, in metres a second. */
     private const val SWING = 2.2f
-    private const val LET_GO = 170L
     private const val SWUNG = 500L
-    private const val CLAP_HANDS = 0.12f
+    /** A whip by the wrist: how high beside the eyes it begins, how far up its knuckles point there, and how far they come down in what time. */
+    private const val WHIP_HIGH = -0.16f
+    private const val WHIP_HIGH_PAD = -0.05f
+    private const val WHIP_UP = 45 * RADIAN
+    private const val WHIP_FLICK = 35 * RADIAN
+    private const val WHIP_TIME = 250L
+    /** How bent the fingers of a loose fist are. */
+    private const val FIST = 85f
+    /** How near palms are when they clap, when they surely touch, and at most when the headset loses them on the way. */
+    private const val CLAP_HANDS = 0.11f
+    private const val TOUCHING = 0.07f
+    private const val CLAP_HIDDEN = 0.2f
     /** (Controllers stop further apart, or they would knock together.) */
-    private const val CLAP_PADS = 0.2f
-    private const val CLAPS = 0.8f
-    private const val IN_A_ROW = 800L
-    /** How long hands are cupped before a ball begins, how long until it is full in seconds, and how much of it can fly. */
-    private const val CUPS = 350L
-    private const val FULL = 2f
-    private const val LEAST = 0.2f
-    private const val PUSH = 0.9f
-    private const val PUSHES = 450L
+    private const val CLAP_PADS = 0.25f
+    /** The slowest claps, in metres a second for both hands together, and how far below the eyes they may be. */
+    private const val CLAPS_HANDS = 0.6f
+    private const val CLAPS_HIDDEN = 1.2f
+    private const val CLAPS_PADS = 1.2f
+    private const val CLAP_LOW = 0.45f
+    private const val CLAP_TIME = 300L
+    /** How much palms face each other, up to 2, and how far they part before the next clap. */
+    private const val FACING = 0.5f
+    private const val REOPENS = 0.05f
+    private const val IN_A_ROW = 900L
+    /** How high over the eyes a hand holds up a ball, how high it was at least if it then went out of sight, and how still it is. */
+    private const val HIGH = 0.04f
+    private const val HIGH_LOST = 0.02f
+    /** Nearer to the eyes than this, a hand is busy with the head. */
+    private const val BESIDE = 0.22f
+    private const val CALM = 0.7f
+    /** How long until it begins, how long until it is full in seconds, and how much of it can fly. */
+    private const val BEGINS = 300L
+    private const val FULL = 3.5f
+    private const val LEAST = 0.1f
+    private const val OUT_OF_SIGHT = 8_000L
+    /** How fast a hand throws it, in metres a second, and how far it comes down. */
+    private const val THROWN = 1.2f
+    private const val LOWERED = 0.16f
+    private const val PUSHES = 700L
+    /** The cosine of how far from the middle of the view a middle finger may be: fingers out of sight are only guessed. */
+    private const val IN_VIEW = 0.64f
     private const val RUDE = 350L
     private const val RUDE_PAD = 700L
     private const val RUDE_AGAIN = 3_500L
-    /** How far down a squat goes. */
-    private const val SQUAT = 0.25f
-    private const val SEAT_TIME = 2_600L
-    private const val SEAT_AGAIN = 3_000L
-    private const val LEAN = 18 * RADIAN
-    private const val LEAN_ASIDE = 0.09f
-    private const val LEAN_HOLDS = 300L
-
     private const val OWNED = 350L
     private const val KEPT = 400L
-    private const val SHAPE_LOST = 120L
+    private const val SHAPE_LOST = 150L
     private const val BLURRED = 90L
+    private const val FRESH = 45L
+    private const val HIDDEN = 150L
     private const val LOST = 200L
     private const val GAP = 500L
+    /** Lower than this below the eyes, hands only rest or type, and aren't noted. */
+    private const val TRACED = 0.3f
     private const val FASTEST = 14f
   }
 }

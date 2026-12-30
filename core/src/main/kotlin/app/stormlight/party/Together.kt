@@ -21,6 +21,7 @@ import app.stormlight.cinema.Snacks
 import app.stormlight.cinema.Thrown
 import app.stormlight.cinema.V3
 import app.stormlight.cinema.Venue
+import app.stormlight.discord.HouseSender
 import app.stormlight.plex.MediaItem
 import java.io.IOException
 import java.util.UUID
@@ -104,6 +105,8 @@ data class RoomState(
     val forwarding: Boolean = false,
     /** Where rooms are passed on to now, like "192.168.1.20:8790", or null when nobody is hosting. */
     val passingTo: String? = null,
+    /** A device that isn't connected to this PC says it hosts, so friends can't be passed on to it. */
+    val forwardStranger: Boolean = false,
     /** Why rooms can't be passed on, when they can't. */
     val forwardProblem: String? = null,
     /** Hosting: the people the Plex server is shared with, who can be invited; null until known. */
@@ -309,7 +312,10 @@ class Together(
       }
       relay = started
       announcer = runCatching {
-        model.deviceToken()?.let { Announcer(started.port, machine, adapter?.address, RoomAnnounce.key(it)) }
+        model.deviceToken()?.let { token ->
+          // The PC this device is connected to knows it by their shared key; a PC knows its own rooms by the sign-in.
+          Announcer(started.port, machine, adapter?.address) { HouseSender.roomKey(store) ?: RoomAnnounce.key(token) }
+        }
       }.getOrNull()
       shareJob = scope.launch {
         while (true) {
@@ -588,8 +594,12 @@ class Together(
 
   // ---- Passing rooms on (PC) ----
 
+  /** The keys of the devices connected to this PC ([app.stormlight.discord.HouseReceiver.roomKeys]). */
+  private var roomKeys: () -> List<ByteArray> = { emptyList() }
+
   /** Lets this device pass rooms on from others in the house; called by the PC app at start. */
-  fun offerForwarding() {
+  fun offerForwarding(roomKeys: () -> List<ByteArray>) {
+    this.roomKeys = roomKeys
     val on = store.get(KEY_FORWARD) != "off"
     _state.update { it.copy(canForward = true, forwarding = on) }
     if (on) startForwarding()
@@ -612,7 +622,7 @@ class Together(
               try {
                 RoomForwarder(
                     Relay.DEFAULT_PORT, { model.serverId ?: store.get(KEY_SERVER) }, adapter?.address,
-                    key = { model.deviceToken()?.let(RoomAnnounce::key) },
+                    keys = { model.deviceToken()?.let { listOf(RoomAnnounce.key(it)) + roomKeys() }.orEmpty() },
                 )
               } catch (e: IOException) {
                 null
@@ -622,7 +632,10 @@ class Together(
           if (problem != _state.value.forwardProblem) _state.update { it.copy(forwardProblem = problem) }
         }
         val to = forwarder?.passingTo
-        if (to != _state.value.passingTo) _state.update { it.copy(passingTo = to) }
+        val stranger = forwarder?.stranger == true
+        if (to != _state.value.passingTo || stranger != _state.value.forwardStranger) {
+          _state.update { it.copy(passingTo = to, forwardStranger = stranger) }
+        }
         // Something else has the port: try again now and then, in case it lets go.
         delay(if (forwarder == null) 10_000 else 1_000)
       }
@@ -634,7 +647,7 @@ class Together(
     forwardWatch = null
     forwarder?.close()
     forwarder = null
-    _state.update { it.copy(passingTo = null, forwardProblem = null) }
+    _state.update { it.copy(passingTo = null, forwardStranger = false, forwardProblem = null) }
   }
 
   /** Looks again for network adapters, for the hosting choices. */
@@ -1134,7 +1147,7 @@ class Together(
     val out = ArrayList<Figure>()
     val smooth = 1f - exp(-seconds * 14f)
     val now = System.currentTimeMillis()
-    val showsEmotes = !model.reps.hidden.value
+    val showsEmotes = !model.reps.silent
     people.hides = model.reps.hidden.value
     val others = bodies.entries.filter { it.value.body.environment == settings.environment }.sortedBy { it.key }
     for (entry in others) {
@@ -1240,7 +1253,7 @@ class Together(
     if (at.length() > FriendGestures.NEAR) return
     send(Wire.write(Wire.EMOTE) {
       writeByte(Wire.EMOTE_GESTURE)
-      writeByte(move.gesture.ordinal)
+      writeByte(move.gesture.number)
       writeByte((move.strength.coerceIn(0f, 1f) * 100).roundToInt())
       v3(at)
       v3(local(move.way, facing))

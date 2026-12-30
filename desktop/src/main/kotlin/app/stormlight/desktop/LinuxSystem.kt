@@ -63,8 +63,10 @@ internal object LinuxSystem : PcSystem {
   }
 
   // Else a new Chromium profile waits for a first-run screen that a page drawn into a panel has no place for, and
-  // Chromium gives up (its exit code 28). Only on Linux, since Chromium 151.
-  override val chromiumSwitches = listOf("--no-first-run")
+  // Chromium gives up (its exit code 28). Only on Linux, since Chromium 151. And no use of the desktop's password
+  // keyring: with that locked, a box asks for its password and no page opens until it's answered. It would only
+  // lock up cookies, and StormLight has Chromium keep none.
+  override val chromiumSwitches = listOf("--no-first-run", "--password-store=basic")
 
   override fun prepareWindow() {
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11)

@@ -16,12 +16,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Celebration
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flare
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.PanTool
-import androidx.compose.material.icons.filled.SportsBaseball
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -96,7 +95,11 @@ internal fun EmotesPage(model: AppModel, bareHands: Boolean, onBack: () -> Unit,
         val how = if (!bareHands) gesture.pads else if (gesture.hands == gesture.pads) gesture.hands else "Hands: ${gesture.hands}\nControllers: ${gesture.pads}"
         SettingRow(gesture.title, how, icon(gesture), state = if (on) "On" else "Off") { model.gestures.set(gesture, !on) }
       }
-      if (offered && !hidden) SettingRow("Rep counter", "Pump up and down, then stop for the finale", Icons.Default.FitnessCenter) { onOpen(SidePage.Reps) }
+      if (!hidden) {
+        val counts by model.reps.on.collectAsState()
+        SettingRow("Rep counter", "Pump up and down, then stop for the finale", Icons.Default.FitnessCenter, state = if (counts) "On" else "Off") { model.reps.set(!counts) }
+        if (offered && counts) SettingRow("Rep counter finale", "Choose how it ends, and when", Icons.Default.Tune) { onOpen(SidePage.Reps) }
+      }
       if (hidden) Label("Hide NSFW in Settings keeps the ruder ones out of this list.", size = 15, color = Palette.Muted, lines = 2)
     }
 
@@ -104,10 +107,8 @@ private fun icon(gesture: Gesture) =
     when (gesture) {
       Gesture.FingerGuns -> Icons.Default.Bolt
       Gesture.Clap -> Icons.Default.Celebration
-      Gesture.Throw -> Icons.Default.SportsBaseball
       Gesture.EnergyBall -> Icons.Default.Flare
       Gesture.Whip -> Icons.Default.Gesture
-      Gesture.Fart -> Icons.Default.Cloud
       Gesture.MiddleFinger -> Icons.Default.PanTool
     }
 

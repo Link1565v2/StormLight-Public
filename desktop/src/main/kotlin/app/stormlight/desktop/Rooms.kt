@@ -47,14 +47,16 @@ fun main(args: Array<String>) {
   Tray(options).run()
 }
 
-private class Tray(private val options: Options) {
+internal class Tray(private val options: Options) {
   @Volatile private var forwarder: RoomForwarder? = null
   @Volatile private var machine: String? = null
-  /** What announcements in the house must be signed with, from the cinema's Plex sign-in. */
+  /** What a room on this PC is signed with, from the cinema's Plex sign-in. Other devices have keys of their own. */
   @Volatile private var announceKey: ByteArray? = null
   @Volatile private var cinema: Process? = null
   private val status = MenuItem("Starting…").apply { isEnabled = false }
   private var icon: TrayIcon? = null
+  /** What headsets and phones in the house play, on this PC's Discord. */
+  private val devices by lazy { DevicesDiscord(options) }
 
   /**
    * Off to watch on the monitor with the mouse and keyboard. Then the cinema never looks for a
@@ -69,8 +71,11 @@ private class Tray(private val options: Options) {
   fun run() {
     if (SystemTray.isSupported()) {
       val menu = PopupMenu()
+      // As other programs' menus there. Java's own choice also draws "…" as an empty box, so no item has one.
+      val font = if (PcSystem.current === WindowsSystem) "Segoe UI" else Font.DIALOG
+      menu.font = Font(font, Font.PLAIN, 12)
       menu.add(MenuItem("Open ${TestBuild.appName}").apply {
-        font = Font(Font.DIALOG, Font.BOLD, 12)
+        this.font = Font(font, Font.BOLD, 12)
         addActionListener { open() }
       })
       menu.addSeparator()
@@ -80,6 +85,7 @@ private class Tray(private val options: Options) {
         addItemListener { useHeadset = state }
       })
       menu.add(CheckboxMenuItem(PcSystem.current.startupLabel, PcSystem.current.startup.on).apply { addItemListener { PcSystem.current.startup.set(state) } })
+      menu.add(MenuItem("Connect a headset or phone").apply { addActionListener { devices.connect() } })
       menu.add(MenuItem("Quit ${TestBuild.appName}").apply { addActionListener { quit() } })
       val traySize = SystemTray.getSystemTray().trayIconSize.width
       icon = TrayIcon(Brand.trayIcon(traySize) ?: drawIcon(), TestBuild.appName, menu).apply {
@@ -93,6 +99,7 @@ private class Tray(private val options: Options) {
     listen()
     if (options.window) openCinema(headset = false) else if (options.open) open()
     while (true) {
+      devices.start() // (again, should something else have had its port)
       // The Plex server is whatever the cinema last connected to.
       val settings = runCatching { FileStore(options) }.getOrNull()
       machine = runCatching { settings?.get(Together.KEY_SERVER) }.getOrNull()
@@ -101,8 +108,7 @@ private class Tray(private val options: Options) {
       if (forwarder == null && !TestBuild.on) {
         forwarder =
             try {
-              // Announcements are signed by this Plex account's devices; the cinema's settings have the key's source.
-              RoomForwarder(Relay.DEFAULT_PORT, { machine }, key = { announceKey })
+              RoomForwarder(Relay.DEFAULT_PORT, { machine }, keys = { announceKey?.let { listOf(it) + devices.roomKeys() }.orEmpty() })
             } catch (e: IOException) {
               null
             }
@@ -112,7 +118,9 @@ private class Tray(private val options: Options) {
             TestBuild.on -> "A test build: friends are passed on by the real StormLight"
             forwarder == null -> "Rooms: port ${Relay.DEFAULT_PORT} is in use by another program"
             machine == null -> "Rooms: open StormLight once and sign in to Plex"
-            else -> forwarder?.passingTo?.let { "Rooms: passing friends on to $it" } ?: "Rooms: nobody is hosting"
+            else ->
+                forwarder?.passingTo?.let { "Rooms: passing friends on to $it" }
+                    ?: if (forwarder?.stranger == true) "Rooms: a device is hosting, but isn't connected to this PC" else "Rooms: nobody is hosting"
           })
       Thread.sleep(2_000)
       // With no icon to quit from, this ends with the cinema, unless it was started to stay (at sign-in).
@@ -139,6 +147,7 @@ private class Tray(private val options: Options) {
                 "open" -> open()
                 "window" -> openCinema(headset = false)
                 "quit" -> quit()
+                "pair" -> devices.connect()
                 "play" -> {
                   // Started as a game: with the headset, and answered once the cinema closes.
                   val playing = openCinema(headset = true)
@@ -212,6 +221,7 @@ private class Tray(private val options: Options) {
 
   private fun quit() {
     forwarder?.close()
+    devices.close()
     cinema?.destroy()
     icon?.let { SystemTray.getSystemTray().remove(it) }
     exitProcess(0)

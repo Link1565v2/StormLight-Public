@@ -28,8 +28,6 @@ class FriendGestures {
   /** One this version doesn't know, that comes from nowhere near, or that is one too many, is left out. */
   fun heard(from: Int, number: Int, strength: Float, at: V3, way: V3, now: Long) {
     val gesture = Gesture.of(number) ?: return
-    // (What is thrown comes as that.)
-    if (gesture == Gesture.Throw) return
     fun fine(v: V3, most: Float) = v.x.isFinite() && v.y.isFinite() && v.z.isFinite() && v.length() <= most
     if (!fine(at, NEAR) || !fine(way, 1.5f) || way.length() < 0.5f) return
     val share = shares.getOrPut(from) { Share(BURST, now) }

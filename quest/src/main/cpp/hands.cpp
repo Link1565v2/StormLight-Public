@@ -25,6 +25,8 @@ struct {
   PFN_xrLocateHandJointsEXT locate = nullptr;
   PFN_xrLocateSpace place = nullptr;
   XrResult told = XR_SUCCESS;
+  // It has said at least once that it really sees a hand, so that its not saying so means something.
+  bool tracks = false;
 } hands;
 
 int64_t now() {
@@ -79,7 +81,7 @@ void begin(XrInstance instance, XrSession session, PFN_xrGetInstanceProcAddr fin
 }  // namespace
 
 // Fills [out] with the distances of the index, middle, ring and little fingertips from the thumb's, in metres,
-// and what the headset itself says of the hand (XrHandTrackingAimFlagsFB). [jointsOut] gets every joint's place and
+// and what the headset itself says of the hand (XrHandTrackingAimFlagsFB, and 0x10000 for one it only guesses). [jointsOut] gets every joint's place and
 // radius, and [headOut] the head's place, whether that is known, the way it looks and its top. False while the hand can't be seen.
 extern "C" JNIEXPORT jboolean JNICALL Java_app_stormlight_quest_HandReader_read(
     JNIEnv* env, jobject, jlong instance, jlong session, jlong find, jint hand, jfloatArray out, jfloatArray jointsOut,
@@ -114,7 +116,11 @@ extern "C" JNIEXPORT jboolean JNICALL Java_app_stormlight_quest_HandReader_read(
                 z = tip.pose.position.z - thumb.pose.position.z;
     values[i] = std::sqrt(x * x + y * y + z * z);
   }
-  values[4] = static_cast<float>(aim.status);
+  // Out of its cameras' sight the headset goes on with a guess, whose places are valid but not tracked.
+  const XrSpaceLocationFlags tracked = thumb.locationFlags & joints[XR_HAND_JOINT_MIDDLE_TIP_EXT].locationFlags &
+                                       joints[XR_HAND_JOINT_PALM_EXT].locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+  if (tracked) hands.tracks = true;
+  values[4] = static_cast<float>((aim.status & 0xffff) | (hands.tracks && !tracked ? 0x10000 : 0));
   env->SetFloatArrayRegion(out, 0, 5, values);
   jfloat places[XR_HAND_JOINT_COUNT_EXT * 4];
   for (int j = 0; j < XR_HAND_JOINT_COUNT_EXT; j++) {

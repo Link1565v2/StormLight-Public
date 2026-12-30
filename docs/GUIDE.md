@@ -68,7 +68,7 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
 - Watch together: friends sit in the same cinema, see and hear each other, throw things at each other, and the film
   plays at the same moment for everyone. See [Watch together](#watch-together).
 - Tomatoes and popcorn beside your seat: grab them with the grip button and throw. Tomatoes splat on the screen and walls, popcorn bounces and settles. Can be turned off.
-- **Items**, in the menu and on the player bar: pick something to hold, then throw it. There is a tomato, popcorn, a foam ball, a paper plane that glides, a beach ball, a rubber duck, a cushion, a cream pie, a water balloon, confetti, a glow stick, an empty cup, a bra and panties. Pies and balloons leave a mess that goes away by itself. The bra and panties are real cloth: they dangle from your hand, fold in the air and drape over what they land on. Hit what is in the air with your hand, or with what you hold, and it flies off again: a beach ball is good for that. You can catch things too, also what a friend threw. A new one comes after each throw, until you put it away or switch that off in the picker. It works in every place, the voids and your own room too, but not during a 180° or 360° film or with just the film on a monitor. In a room your friends see what you throw; someone with an older StormLight sees only the tomatoes and popcorn.
+- **Items**, in the menu and on the player bar: pick something to hold, then throw it. There is a tomato, popcorn, a foam ball, a paper plane that glides, a beach ball, a rubber duck, a cushion, a cream pie, a water balloon, confetti, a glow stick, an empty cup, and with **Hide NSFW** off in Settings a bra and panties too. Pies and balloons leave a mess that goes away by itself. The bra and panties are real cloth: they dangle from your hand, fold in the air and drape over what they land on. Hit what is in the air with your hand, or with what you hold, and it flies off again: a beach ball is good for that. You can catch things too, also what a friend threw. A new one comes after each throw, until you put it away or switch that off in the picker. It works in every place, the voids and your own room too, but not during a 180° or 360° film or with just the film on a monitor. In a room your friends see what you throw; someone with an older StormLight sees only the tomatoes and popcorn.
 - The film lights the cinema in its own colours, spills onto the curtains and reflects in shiny surfaces. The house lights go down when it starts.
 - Change the screen's size and curve.
 - Type in the headset: **Search** and joining a room by its code show keys to point at under the page, on Quest and in PC VR.
@@ -81,8 +81,8 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
   account needed. See [Play your own files](#play-your-own-files).
 - **Incognito** for your own files, and clearing what StormLight remembers of them. See
   [File history and incognito](#file-history-and-incognito).
-- **Show on Discord**, on PC: your Discord profile can say what you play from Plex and StormAmp, never your own files. Off until you
-  switch it on. See [Show on Discord](#show-on-discord).
+- **Show on Discord**: your Discord profile can say what you play from Plex and StormAmp, never your own files. Headsets and phones
+  show through StormLight on your PC. Off until you switch it on. See [Show on Discord](#show-on-discord).
 - Volume boost for quiet films. On Quest, surround sound is mixed to stereo with clear voices.
 - Plays the original file when it can. Otherwise your Plex server converts only what it must.
 
@@ -148,8 +148,9 @@ copy and its settings over by itself.
 
 ## Install on PC
 
-1. Run `StormLight-Setup-0.4.0.exe`. It installs for your Windows user only (no administrator needed), into
-   `%LOCALAPPDATA%\Programs\StormLight` unless you choose somewhere else. Windows may say it "protected your PC"
+1. Run `StormLight-Setup-0.4.0.exe`. It installs for your Windows user only, into
+   `%LOCALAPPDATA%\Programs\StormLight` unless you choose somewhere else. Windows asks for an administrator once, only to let
+   headsets, phones and friends in through its firewall; untick that, or say no, and the rest installs all the same. Windows may say it "protected your PC"
    because the setup isn't signed: choose **More info**, then **Run anyway**.
 2. For the Index, start SteamVR and make it the active OpenXR runtime (SteamVR settings > OpenXR).
 3. Open **StormLight** from the Start menu or the desktop.
@@ -317,7 +318,7 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 | Action | Quest and Index controllers | PC keyboard and mouse |
 | --- | --- | --- |
 | Select | Trigger. Bare hands: pinch, or in the main menu tap your thumb on the side of your index finger | Left click |
-| Show the player bar | A or X (hand tracking: pinch with the middle finger, again to hide it) | Middle click (again to hide it) |
+| Show the player bar | A or X (hand tracking: with a hand raised to where you are looking, a short pinch with the middle finger, the index finger clear of the thumb; again to hide it) | Middle click (again to hide it) |
 | Lock bare hands, so gestures do nothing | Raise a hand to where you are looking, keep it still, and hold a middle-finger pinch with the index finger clear of the thumb for 1 second, while a ring fills round a padlock, and for 2 seconds to unlock. Or Hand gestures in the settings. Nothing on the menus is pressed while locked; snacks can still be picked up and thrown | |
 | Sit higher or lower | **Settings › Head height** (also under the player bar's cinema settings): Higher, Lower, or **Measure me again** once you sit the way you'll watch | |
 | Watch lying down | **Settings › Lying down**: lie back and look where you want the screen. After 3 seconds it goes there. **Aim again** (under Head height), or Face the screen again, moves it to where you look now. Quest (Meta) version: only a floating screen goes overhead, as in Black void or Passthrough; cinema rooms stay level | |
@@ -347,8 +348,8 @@ The player bar hides by itself after 6 seconds; **Settings › Player bar** chan
 
 ## Hidden extras
 
-- **Motion emotes** set something off when you move a certain way in a headset, with controllers or bare hands: finger guns, a clap, an overarm throw, an energy ball, a whip crack, and a squat you may regret. **Settings > Motion emotes** says how each is done and switches it on or off. Friends in a [room](#watch-together) see yours. They make no sound.
-- In a headset, pump a controller up and down, quickly. With bare hands (Meta and OpenXR), make a fist and do the same. Somebody is counting. Then take a break. **Settings > Motion emotes > Rep counter** chooses how it ends. **Hide NSFW** in Settings is on to begin with, and hides the counting, and adult humour, until you switch it off. In a [room](#watch-together), anyone who has switched it off, on a PC without a headset too, also sees their friends' counts, and the popcorn and champagne finales. The others see nothing of it.
+- **Motion emotes** set something off when you move a certain way in a headset, with controllers or bare hands: finger guns, a clap, an energy ball that grows over your raised hand until you throw it, and a whip crack. **Settings > Motion emotes** says how each is done and switches it on or off. Friends in a [room](#watch-together) see yours. They make no sound, and rest while you hold something to throw.
+- In a headset, pump a controller up and down, quickly. With bare hands (Meta and OpenXR), make a fist and do the same. Somebody is counting. Then take a break. **Settings > Motion emotes** switches it on or off, and **Rep counter finale** there chooses how it ends. **Hide NSFW** in Settings is on to begin with, and hides the counting, the bra and panties in **Items**, and adult humour, until you switch it off. In a [room](#watch-together), anyone who has switched it off, on a PC without a headset too, also sees their friends' counts, and the popcorn and champagne finales. The others see nothing of it.
 
 ## Play your own files
 
@@ -452,14 +453,25 @@ each person in a Plex Home has their own switch. The row says whether Discord ha
 
 - **Only what you play from Plex and StormAmp is shown.** Your own files never are, from this device, a network share or a media
   server: not their names, and not that you're playing something. Photos aren't either, nor the videos in a Plex photo library.
-- **Incognito** (under **File history and incognito**) takes it off your profile at once and keeps it off.
+- **Incognito** (under **File history and incognito**) takes it off your profile at once and keeps it off. You can still connect a headset or phone meanwhile.
 - Discord is given the title, the year or the episode, the artist and album, and the times. It's never given an address, a sign-in or
   a poster: the picture is always StormLight's own.
 - It comes off a few seconds after you pause or stop, because Discord can't show a stopped clock, and when you close StormLight.
 - It needs the Discord app running on the same computer. Discord can be started before or after StormLight; the website isn't enough.
 
-The headset and phone versions don't have it, because the way StormLight tells Discord only works beside Discord's app on a computer.
-Playing to a headset from the PC version does show.
+### From a headset or phone
+
+A headset or phone has no Discord app beside it that StormLight can tell, so it tells StormLight on your PC, and your PC tells Discord.
+Playing to a headset from the PC version needs none of this. To connect one, once:
+
+1. On the PC, right-click StormLight's icon by the clock and choose **Connect a headset or phone**. It's in **Settings** too.
+2. On the headset or phone, open **Settings** and switch on **Show on Discord**.
+3. Both show the same six digits. Say yes on the PC, and press **Show on Discord** on the headset or phone. If they differ, say no.
+
+- The PC must be on, on the same home network, with Discord and StormLight's icon by the clock running. The cinema needn't be open.
+- The two talk over UDP port 8795, encrypted with a key only they have. The PC takes nothing from a device you haven't connected.
+- If the headset goes to sleep or leaves the network, its status comes off within about 20 seconds.
+- **Disconnect all**, in the PC's window for connecting, forgets every headset and phone.
 
 ## Watch together
 
@@ -511,8 +523,7 @@ send to that adapter's address. If the chosen adapter isn't connected when you h
 An address with a port connects directly. A name without a port connects securely on port 443, which is what
 nginx and Cloudflare expect.
 
-On PC, Windows asks the first time whether Java may accept connections. Allow it on private networks, or friends
-can't get in.
+On PC, Windows Firewall has to let friends in: the setup offers it, and so does **Settings > Let other devices in**.
 
 ### Inviting friends
 
@@ -535,8 +546,11 @@ reaches the person it's for.
 
 A PC can stand in front of every room in the house, so nginx or your router only ever points at that PC:
 
-- When a headset (or another PC) hosts, it announces itself on your home network every couple of seconds
+- When a headset or phone hosts, it announces itself on your home network every couple of seconds
   (UDP broadcast on port 8791).
+- **Connect the headset or phone to the PC once**, as under [Show on Discord](#from-a-headset-or-phone): that is how the PC knows
+  it's yours. You can switch Show on Discord off again afterwards; the two stay connected. Until then the PC's icon says that a
+  device is hosting but isn't connected. A room hosted on *another PC* can't be passed on: point nginx or the router at that PC.
 - The PC hears it and passes friends who reach it on port 8790 on to that room, wherever it is. The headset's
   address can change freely.
 - Only rooms that watch from the PC's own Plex server are passed on, so a visitor's headset hosting its own room
@@ -547,8 +561,11 @@ This runs whenever StormLight is by the clock on the PC, even with the cinema cl
 it's always there. Open the cinema once and sign in first, so it knows your Plex server. If the PC hosts a room
 itself, the room uses port 8792 and the tray passes friends on to it.
 
-The first time, Windows Firewall asks whether "OpenJDK Platform binary" (StormLight's Java) may use the network.
-Allow it, or the PC can't hear the headset and friends can't get in. Private networks are enough.
+**Windows Firewall** has to let StormLight's Java in, or the PC can't hear the headset and friends can't get in. The setup does
+this with **Let headsets, phones and friends in through Windows Firewall**; say yes when Windows asks. To change it later, use
+**Settings > Let other devices in** on the PC, which also undoes a "no" given to Windows earlier. It covers private networks
+only, so check that Windows has your home network as private. If you run StormLight from the zip, use the row in Settings.
+Uninstalling asks Windows once more, to take the exception away.
 
 ### nginx and Cloudflare
 

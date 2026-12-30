@@ -149,7 +149,7 @@ private fun PassingOn(state: RoomState, together: Together) {
   Label("Rooms from your other devices", size = 20, weight = FontWeight.SemiBold)
   Label(
       "When your Quest hosts, it tells this PC, and friends who reach this PC on port ${state.port} " +
-          "are passed on to it. Point nginx or your router at this PC only. StormLight has to be open here.",
+          "are passed on to it, once the two are connected. Point nginx or your router at this PC only. StormLight has to be open here.",
       Modifier.widthIn(max = 760.dp),
       color = Palette.Muted,
       lines = 3,
@@ -163,6 +163,7 @@ private fun PassingOn(state: RoomState, together: Together) {
         !state.forwarding -> null
         state.forwardProblem != null -> state.forwardProblem
         state.passingTo != null -> "Passing friends on to the room at ${state.passingTo}."
+        state.forwardStranger -> "A device is hosting, but isn't connected to this PC. Connect it from StormLight's icon by the clock."
         else -> "Waiting: no other device is hosting a room."
       }
   status?.let { Label(it, Modifier.widthIn(max = 760.dp), color = Palette.Muted, size = 16, lines = 2) }

@@ -55,6 +55,19 @@ public final class PixelBrowser extends CefBrowser_N implements CefRenderHandler
     createBrowser(getClient(), 0, getUrl(), true, false, null, getRequestContext());
   }
 
+  private boolean focused;
+
+  /**
+   * Only when it changes. JCEF answers "the page has the focus" by giving it the focus, and on Linux
+   * Chromium answers that with "the page has the focus" at once, round and round until the stack is full.
+   */
+  @Override
+  public void setFocus(boolean enable) {
+    if (focused == enable) return;
+    focused = enable;
+    super.setFocus(enable);
+  }
+
   @Override
   public Component getUIComponent() {
     return source;

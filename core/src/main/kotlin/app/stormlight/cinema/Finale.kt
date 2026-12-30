@@ -65,6 +65,14 @@ class RepSettings(saved: String? = null, private val save: (String) -> Unit = {}
   /** Hide NSFW, which is on until the viewer switches it off: then nothing is counted, and no finale comes. */
   val hidden: StateFlow<Boolean> = _hidden.asStateFlow()
 
+  private val _on = MutableStateFlow(parts.getOrNull(4) != OFF)
+  /** Whether the viewer wants the counter at all, their own and those of friends, as for any other motion emote. */
+  val on: StateFlow<Boolean> = _on.asStateFlow()
+
+  /** Nothing is counted, and no finale comes. */
+  val silent: Boolean
+    get() = _hidden.value || !_on.value
+
   /** Only where there is a headset to move about in: it switches this on. */
   val offered = MutableStateFlow(false)
 
@@ -86,13 +94,18 @@ class RepSettings(saved: String? = null, private val save: (String) -> Unit = {}
     keep()
   }
 
+  fun set(on: Boolean) {
+    _on.value = on
+    keep()
+  }
+
   fun find() {
     if (_found.value) return
     _found.value = true
     keep()
   }
 
-  private fun keep() = save("${_finale.value.id} ${_seconds.value} ${if (_found.value) FOUND else "-"} ${if (_hidden.value) "-" else SHOWN}")
+  private fun keep() = save("${_finale.value.id} ${_seconds.value} ${if (_found.value) FOUND else "-"} ${if (_hidden.value) "-" else SHOWN} ${if (_on.value) "-" else OFF}")
 
   companion object {
     /** (Any sooner, and it would come between two slow reps.) */
@@ -101,6 +114,7 @@ class RepSettings(saved: String? = null, private val save: (String) -> Unit = {}
     const val USUAL = 2
     private const val FOUND = "found"
     private const val SHOWN = "shown"
+    private const val OFF = "off"
   }
 }
 
@@ -113,12 +127,12 @@ class ChosenFinale(private val settings: RepSettings) {
 
   fun start(eye: V3, look: V3, beside: Shown?, collider: Collider?) {
     clear()
-    if (settings.hidden.value) return
+    if (settings.silent) return
     now = settings.finale.value.make?.invoke()?.also { it.start(eye, look, beside, collider) }
   }
 
   fun step(seconds: Float, collider: Collider?) {
-    if (settings.hidden.value) return clear()
+    if (settings.silent) return clear()
     now?.step(seconds, collider)
   }
 

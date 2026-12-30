@@ -111,6 +111,8 @@ class FingerHold(private val holdMs: () -> Long) {
   private var last = 0L
   private var openFor = 0L
   private var lostFor = 0L
+  /** The hand was out of sight at some time in this pinch. */
+  private var lost = false
 
   /** How much of the hold is done, from 0 to 1, or null while there is none to show: a tap shows nothing. */
   val progress: Float?
@@ -118,7 +120,8 @@ class FingerHold(private val holdMs: () -> Long) {
 
   /**
    * Every frame. [pinched] is null while the hand can't be seen. [now] is in milliseconds. [meant]: the hand looks as if it
-   * means to hold (see [LockPose]). Without that a pinch can still be a tap, but the hold starts again.
+   * means it (see [LockPose]). Without that the hold starts again, and a pinch that mostly lacked it is no tap either: hands at
+   * rest close by themselves. Nor is one in which the hand went out of sight.
    */
   fun update(pinched: Boolean?, now: Long, meant: Boolean = true): Result {
     // (A frame that took long says little about what the hand did meanwhile.)
@@ -145,13 +148,14 @@ class FingerHold(private val holdMs: () -> Long) {
     }
     if (!active) return Result.None
     if (pinched == null) {
+      lost = true
       lostFor += step
       if (lostFor >= LOST) reset()
       return Result.None
     }
     openFor += step
     if (openFor < OPEN) return Result.None
-    val tap = !spent && pinchedFor < TAP
+    val tap = !spent && !lost && pinchedFor < TAP && heldFor >= SURE && heldFor * 2 >= pinchedFor
     reset()
     return if (tap) Result.Tap else Result.None
   }
@@ -170,6 +174,7 @@ class FingerHold(private val holdMs: () -> Long) {
     unmeantFor = 0L
     openFor = 0L
     lostFor = 0L
+    lost = false
   }
 
   companion object {
@@ -180,6 +185,8 @@ class FingerHold(private val holdMs: () -> Long) {
     fun lockMs(locked: Boolean) = if (locked) UNLOCK_MS else LOCK_MS
 
     private const val TAP = 700L
+    /** The shortest tap: a finger that only seems to touch for a frame or two is none. */
+    private const val SURE = 40L
     private const val SHOW_AFTER = 350L
     /** How long a pinch must look open before it is taken as let go. */
     private const val OPEN = 100L

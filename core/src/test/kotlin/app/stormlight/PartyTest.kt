@@ -212,18 +212,19 @@ class PartyTest {
 
   @Test
   fun aPcPassesFriendsOnToTheDeviceThatSaysItIsHosting() {
-    val forwarder = app.stormlight.party.RoomForwarder(0, { "server-1" }, key = { key })
+    val forwarder = app.stormlight.party.RoomForwarder(0, { "server-1" }, keys = { listOf(key) })
     // Before anyone hosts, friends are told so.
     val early = join("Early", url = "ws://127.0.0.1:${forwarder.listening}/stormlight")
     assertEquals(
         app.stormlight.party.RoomForwarder.NOBODY_HOSTING, Wire.read(need(early.next(Wire.REJECT))).readUTF())
-    val stranger = app.stormlight.party.Announcer(relay.port, "someone-elses-server", key = key)
+    val stranger = app.stormlight.party.Announcer(relay.port, "someone-elses-server") { key }
     // Something else in the house that knows the server's id, but isn't signed in to the account.
     val pretender =
-        app.stormlight.party.Announcer(relay.port + 1, "server-1", key = app.stormlight.party.RoomAnnounce.key("not the token"))
+        app.stormlight.party.Announcer(relay.port + 1, "server-1") { app.stormlight.party.RoomAnnounce.key("not the token") }
     Thread.sleep(2_500)
     assertNull(forwarder.passingTo)
-    val announcer = app.stormlight.party.Announcer(relay.port, "server-1", key = key)
+    assertTrue("told of, but not believed", forwarder.stranger)
+    val announcer = app.stormlight.party.Announcer(relay.port, "server-1") { key }
     try {
       val until = System.currentTimeMillis() + 6_000
       while (forwarder.passingTo == null && System.currentTimeMillis() < until) Thread.sleep(100)

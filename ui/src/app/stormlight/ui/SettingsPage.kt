@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.EmojiPeople
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Folder
@@ -50,8 +51,18 @@ import app.stormlight.BrowseState
 import app.stormlight.SidePage
 import app.stormlight.update.Updates
 
-/** Settings that depend on the PC's system: [switches], how the Steam row is put, and [discord], which only a PC can have. */
-class PcSettings(val switches: List<PcSwitch> = emptyList(), val steamTitle: String = "Add to Steam again", val discord: PcRow? = null)
+/**
+ * Settings that depend on what this runs on: [switches], how the Steam row is put, [discord], and on a PC [devices],
+ * which connects a headset or phone to the Discord there.
+ */
+class PcSettings(
+    val switches: List<PcSwitch> = emptyList(),
+    val steamTitle: String = "Add to Steam again",
+    val discord: PcRow? = null,
+    val devices: (() -> Unit)? = null,
+    /** Whether the PC's firewall lets others reach it. */
+    val firewall: PcRow? = null,
+)
 
 /** An on/off row that changes by itself as well: [about] says how things stand. */
 class PcRow(val title: String, val icon: ImageVector, val about: @Composable () -> String, val on: @Composable () -> Boolean, val flip: () -> Unit)
@@ -131,7 +142,9 @@ internal fun SettingsPage(
         if (incognito) Icons.Default.VisibilityOff else Icons.Default.History) {
           onOpen(SidePage.History)
         }
-    pc.discord?.let { SettingRow(it.title, it.about(), it.icon, state = if (it.on()) "On" else "Off", onClick = it.flip) }
+    pc.discord?.let { SettingRow(it.title, it.about(), it.icon, state = if (it.on()) "On" else "Off", lines = 2, onClick = it.flip) }
+    pc.devices?.let { SettingRow("Connect a headset or phone", "To pass friends on to its rooms, and to show what it plays on Discord", Icons.Default.Devices, onClick = it) }
+    pc.firewall?.let { SettingRow(it.title, it.about(), it.icon, state = if (it.on()) "On" else "Off", lines = 2, onClick = it.flip) }
     SettingRow("Player bar", "When it puts itself away during a film", Icons.Default.Timer) { onOpen(SidePage.PlayerBar) }
     val sized by model.panelSizes.offered.collectAsState()
     if (sized) {
@@ -158,7 +171,7 @@ internal fun SettingsPage(
     if (counts || sees) {
       SettingRow(
           "Hide NSFW",
-          if (hidden) "The rep counter and adult humour are hidden, friends' too" else "The rep counter and adult humour can show, friends' too",
+          if (hidden) "The rep counter, underwear and adult humour are hidden, friends' too" else "The rep counter, underwear and adult humour can show, friends' too",
           if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
           state = if (hidden) "On" else "Off",
       ) {
@@ -214,7 +227,7 @@ internal fun SettingsPage(
 }
 
 @Composable
-internal fun SettingRow(title: String, about: String, icon: ImageVector, state: String? = null, onClick: () -> Unit) {
+internal fun SettingRow(title: String, about: String, icon: ImageVector, state: String? = null, lines: Int = 1, onClick: () -> Unit) {
   Row(
       Modifier.widthIn(max = 620.dp)
           .fillMaxWidth()
@@ -229,7 +242,7 @@ internal fun SettingRow(title: String, about: String, icon: ImageVector, state: 
     Icon(icon, null, Modifier.size(26.dp), tint = Palette.Bulb)
     Column(Modifier.weight(1f)) {
       Label(title, size = 18, weight = FontWeight.Medium)
-      Label(about, size = 14, color = Palette.Muted)
+      Label(about, size = 14, color = Palette.Muted, lines = lines)
     }
     // A switch says which way it is.
     if (state != null) Label(state, size = 18, weight = FontWeight.Bold, color = if (state == "On") Palette.Bulb else Palette.Muted)

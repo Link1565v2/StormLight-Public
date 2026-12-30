@@ -15,6 +15,9 @@ class HandInput(private val hand: Int) {
   /** Its palm is turned to the face, for the headset's own menu. */
   var calls = false
 
+  /** It is out of the cameras' sight and only guessed, so that nothing its fingers seem to tap counts. */
+  var guessed = false
+
   /** Where a bare hand's fingertips meet, which is where it picks things up. */
   var fingers: Vector3f? = null
 

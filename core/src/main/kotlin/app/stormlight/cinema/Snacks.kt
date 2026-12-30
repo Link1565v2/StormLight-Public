@@ -657,15 +657,6 @@ class Snacks(private val random: Random = Random(11)) {
     }
   }
 
-  /** Throws a [kind] that comes from nowhere, for a hand that only made the move. False where nothing can fly. */
-  fun toss(kind: Snack, at: V3, velocity: V3): Boolean {
-    if (!ready || cinema?.snacks == false) return false
-    val thrown = listOf(Thrown(kind, at, velocity))
-    launch(thrown)
-    onThrow?.invoke(thrown)
-    return true
-  }
-
   // ---- Hitting what is in the air ----
 
   /** Something that lies or flies goes off again from [at] at [velocity]. */
@@ -838,6 +829,10 @@ class Snacks(private val random: Random = Random(11)) {
 
   /** Whether hand [id] has something from the menu that it hasn't closed on yet. */
   fun waits(id: Int) = given.containsKey(id)
+
+  /** Whether any hand of the viewer's has something, or is about to: also one that is out of sight now. */
+  val carries
+    get() = given.isNotEmpty() || pieces.any { it.hand != null }
 
   /** What hand [id] holds is gone, unthrown. */
   fun takeAway(id: Int) {

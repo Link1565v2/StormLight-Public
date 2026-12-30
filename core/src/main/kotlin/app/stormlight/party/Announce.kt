@@ -23,9 +23,10 @@ import kotlin.concurrent.thread
  * How a device hosting a room tells the rest of the house: a small UDP broadcast every couple of
  * seconds. A PC that passes rooms on (a [RoomForwarder]) hears it and knows where to send friends.
  *
- * Anything in the house could send such a broadcast, so each one is signed with a key only this
- * Plex account's own devices have ([key]). The PC passes friends on only to a device that shows it
- * is signed in to the same Plex account.
+ * Anything in the house could send such a broadcast, so each one is signed ([key]). Plex gives every
+ * device a token of its own, so a headset or phone signs with the key it and the PC agreed on when they
+ * were connected ([app.stormlight.discord.HouseSender.roomKey]). Only a room on the PC itself, which has
+ * the same sign-in, is known by the token.
  */
 object RoomAnnounce {
   const val PORT = 8791
@@ -42,9 +43,9 @@ object RoomAnnounce {
       val from: String = "", val sent: Long = 0,
   )
 
-  /** The key for signing announcements, from the Plex account's own token: never the token itself. */
-  fun key(accountToken: String): ByteArray =
-      java.security.MessageDigest.getInstance("SHA-256").digest(("StormLight announcements\n" + accountToken).toByteArray())
+  /** The key for signing announcements, from a [secret] both sides have: never the secret itself. */
+  fun key(secret: String): ByteArray =
+      java.security.MessageDigest.getInstance("SHA-256").digest(("StormLight announcements\n" + secret).toByteArray())
 
   private fun sign(key: ByteArray, data: ByteArray, length: Int): ByteArray {
     val mac = javax.crypto.Mac.getInstance("HmacSHA256")
@@ -73,10 +74,17 @@ object RoomAnnounce {
   }
 
   /** What a broadcast says, or null when it isn't one of ours or isn't signed with [key]. */
-  fun decode(key: ByteArray, data: ByteArray, length: Int = data.size): Heard? =
+  fun decode(key: ByteArray, data: ByteArray, length: Int = data.size): Heard? {
+    val body = length - SIGNATURE
+    if (body <= 0 || !java.security.MessageDigest.isEqual(sign(key, data, body), data.copyOfRange(body, length))) return null
+    return unproven(data, length)
+  }
+
+  /** What a broadcast claims, whoever signed it. Never to be acted on, only told of. */
+  internal fun unproven(data: ByteArray, length: Int = data.size): Heard? =
       try {
         val body = length - SIGNATURE
-        if (body <= 0 || !java.security.MessageDigest.isEqual(sign(key, data, body), data.copyOfRange(body, length))) return null
+        if (body <= 0) return null
         DataInputStream(ByteArrayInputStream(data, 0, body)).run {
           if (readInt() != MAGIC || readUnsignedByte() != Wire.VERSION) return null
           val port = readUnsignedShort()
@@ -109,12 +117,12 @@ object RoomAnnounce {
           .getOrDefault(emptySet())
 }
 
-/** Tells the house that a room is open on [port] here, until closed. Signed with [key] ([RoomAnnounce.key]). */
+/** Tells the house that a room is open on [port] here, until closed. Signed with [key] ([RoomAnnounce.key]), asked for each time. */
 class Announcer(
     private val port: Int,
     private val machine: String,
     private val address: String? = null,
-    private val key: ByteArray,
+    private val key: () -> ByteArray,
 ) : Closeable {
   @Volatile private var open = true
   private val socket = DatagramSocket().apply { broadcast = true }
@@ -134,6 +142,7 @@ class Announcer(
 
   private fun send(hosting: Boolean) {
     val sent = System.currentTimeMillis()
+    val key = key()
     val networks = RoomAnnounce.broadcasts()
     // Each network hears this machine's address on it; the catch-all goes out as the first.
     val targets = networks + listOfNotNull(networks.firstOrNull()?.first?.let { it to InetAddress.getByName("255.255.255.255") })
@@ -173,10 +182,10 @@ class RoomForwarder(
     bindAddress: String? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     /**
-     * The key announcements must be signed with ([RoomAnnounce.key]), or null while this PC isn't
-     * signed in to Plex, when nothing is passed on.
+     * The keys an announcement may be signed with ([RoomAnnounce.key]): this PC's own and those of the
+     * devices connected to it. None while this PC isn't signed in to Plex, when nothing is passed on.
      */
-    private val key: () -> ByteArray?,
+    private val keys: () -> List<ByteArray>,
 ) : Closeable {
   private class Target(val address: InetSocketAddress, val seen: Long)
 
@@ -207,6 +216,15 @@ class RoomForwarder(
   val passingTo: String?
     get() = fresh()?.address?.let { "${it.address.hostAddress}:${it.port}" }
 
+  @Volatile private var strangerAt: Long? = null
+
+  /**
+   * Something in the house says it hosts a room from this PC's Plex server, but isn't connected to this PC,
+   * so no friends go there. Anything could say so: it's only for telling the viewer what to do.
+   */
+  val stranger: Boolean
+    get() = strangerAt?.let { clock() - it < 7_000 } == true
+
   init {
     thread(name = "StormLight announcements", isDaemon = true) { listen() }
     thread(name = "StormLight forwarder", isDaemon = true) { accept() }
@@ -223,11 +241,17 @@ class RoomForwarder(
       } catch (_: IOException) {
         break
       }
-      // Only this Plex account's own devices can sign one, so nothing else in the house can send
-      // friends somewhere.
-      val heard = RoomAnnounce.decode(key() ?: continue, packet.data, packet.length) ?: continue
       val from = packet.address
       if (!from.isSiteLocalAddress && !from.isLoopbackAddress) continue
+      // Only this PC and the devices connected to it can sign one, so nothing else in the house can
+      // send friends somewhere.
+      val known = keys()
+      val heard = known.firstNotNullOfOrNull { RoomAnnounce.decode(it, packet.data, packet.length) }
+      if (heard == null) {
+        val claim = RoomAnnounce.unproven(packet.data, packet.length)
+        if (known.isNotEmpty() && claim != null && claim.hosting && claim.machine == machine()) strangerAt = clock()
+        continue
+      }
       // This PC's own room on the port we listen on would be a loop.
       val own = from.isLoopbackAddress || from in RoomAnnounce.own()
       if (own && heard.port == port) continue

@@ -64,6 +64,7 @@ import java.util.concurrent.Executors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.ViewInAr
 import app.stormlight.ui.PcRow
 import app.stormlight.ui.PcSettings
@@ -127,7 +128,7 @@ class App(private val options: Options, quit: () -> Unit) {
 
   /** On Linux, where the tray's icon may have no place to show, its two switches are in Settings as well. */
   private val pcSettings by lazy {
-      if (PcSystem.current !== LinuxSystem) PcSettings(discord = discordRow)
+      if (PcSystem.current !== LinuxSystem) PcSettings(discord = discordRow, devices = connectDevice, firewall = firewallRow)
       else {
         val headset = HeadsetSwitch(options.data)
         val startup = PcSystem.current.startup
@@ -139,21 +140,45 @@ class App(private val options: Options, quit: () -> Unit) {
                     Icons.Default.PowerSettingsNew, { startup.on }, startup::set),
             ),
             steamTitle = "Add to Steam",
-            discord = discordRow)
+            discord = discordRow,
+            devices = connectDevice)
       }
   }
 
   /** What plays, on the viewer's Discord profile. */
   private val discordLink =
       DiscordLink(if (options.discord != null) "1" else DISCORD_APP_ID, { if (options.discordOff) emptySequence() else PcSystem.current.discord(options.discord) })
-  private lateinit var discord: DiscordStatus
+  private lateinit var discord: app.stormlight.discord.DiscordStatus
   private val discordRow = PcRow("Show on Discord", Icons.Default.Forum, { discordAbout() }, { discord.on.collectAsState().value }) { discord.set(!discord.on.value) }
+
+  /** The tray hears headsets and phones, so it connects them too. */
+  private val connectDevice = if (options.tray) ({ kotlin.concurrent.thread(isDaemon = true) { Tray.ask("pair") }; Unit }) else null
+
+  private val firewallRow =
+      Firewall.offered()?.let { firewall ->
+        PcRow(
+            "Let other devices in", Icons.Default.Security,
+            about = {
+              androidx.compose.runtime.LaunchedEffect(Unit) { firewall.look() }
+              when (firewall.state.collectAsState().value) {
+                Firewall.State.Unknown -> "Looking at Windows Firewall…"
+                Firewall.State.Asking -> "Windows is asking on the PC's monitor: say yes there"
+                Firewall.State.On -> "On: headsets, phones and friends can reach this PC through Windows Firewall"
+                Firewall.State.Off -> "Off: Windows Firewall may keep headsets, phones and friends out. Windows asks before it changes"
+                Firewall.State.Blocked -> "Windows Firewall keeps headsets, phones and friends out. Press to let them in"
+                Firewall.State.Declined -> "Windows wasn't told yes, so nothing changed. Press to try again"
+                Firewall.State.Failed -> "Windows Firewall couldn't be read or changed. Someone else may manage it on this PC"
+              }
+            },
+            on = { firewall.state.collectAsState().value == Firewall.State.On },
+            flip = firewall::flip)
+      }
 
   @Composable
   private fun discordAbout(): String {
     val on by discord.on.collectAsState()
     val incognito by model.incognito.collectAsState()
-    val state by discord.state.collectAsState()
+    val state by discordLink.state.collectAsState()
     return when {
       DISCORD_APP_ID.isEmpty() && options.discord == null -> "Not ready yet: StormLight has no Discord application"
       !on -> "Off: can show what you play from Plex and StormAmp, never your files"
@@ -462,7 +487,7 @@ class App(private val options: Options, quit: () -> Unit) {
           voice = DesktopVoice(together)
           sound = DesktopSound(store, player, voice)
           // From the tray, the tray passes rooms on; otherwise this window does.
-          if (!options.tray) together.offerForwarding()
+          if (!options.tray) together.offerForwarding { DevicesDiscord.roomKeys(options) }
           stormAmp =
               StormAmpLink(
                   scope,
@@ -474,7 +499,7 @@ class App(private val options: Options, quit: () -> Unit) {
               )
           music = Music(scope, model, stormAmp)
           files = app.stormlight.files.Files(scope, model, store, PcFiles)
-          discord = DiscordStatus(scope, model, music, discordLink)
+          discord = app.stormlight.discord.DiscordStatus(scope, model, music, discordLink)
           updates =
               Updates(
                   scope, store, VERSION, PcSystem.current.updateKind, PcSystem.current.updater(options, quit),
@@ -767,8 +792,8 @@ class App(private val options: Options, quit: () -> Unit) {
     val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
     val head = viewer
     model.motions.update(
-        System.nanoTime() / 1_000_000, seconds, shows && (headsetOn.value || scripted), cinema.environment, head?.at, head?.forward ?: V3(0f, 0f, 1f), head?.up ?: V3(0f, 1f, 0f), hands,
-        busy = { exercisesOrPoints(it.id) }, snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
+        System.nanoTime() / 1_000_000, seconds, shows && (headsetOn.value || scripted), cinema.environment, head?.at, head?.forward ?: V3(0f, 0f, 1f), hands,
+        aims = { pointsAtMenu(it.id) }, busy = { exercises(it.id) }, snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
     val more = finale.figures() + model.motions.figures() + if (flat) together.figures(cinema, seconds, collider, stage.screenPlacement) else emptyList()
     val things = snacks.figures()
     stage.snacks = if (more.isEmpty()) things else things + more
@@ -790,11 +815,13 @@ class App(private val options: Options, quit: () -> Unit) {
     scripted = true
   }
 
-  /** Whether hand [i] is doing something else than a motion emote: counting reps, or using a menu or the screen. */
-  private fun exercisesOrPoints(i: Int): Boolean {
+  /** Whether hand [i] is doing something else than a motion emote: counting reps, or holding a menu or the screen. */
+  private fun exercises(i: Int): Boolean {
     val hand = input.getOrNull(i) ?: return false
-    return reps.owns(i, System.nanoTime() / 1_000_000) || hand === holdingHand || bars.owns(hand) || hand.ray?.let { ray -> pointable.any { it.board?.hit(ray)?.inside == true } } == true
+    return reps.owns(i, System.nanoTime() / 1_000_000) || hand === holdingHand || bars.owns(hand)
   }
+
+  private fun pointsAtMenu(i: Int) = input.getOrNull(i)?.ray?.let { ray -> pointable.any { it.board?.hit(ray)?.inside == true } } == true
 
   /** Follows both controllers, whose buttons go on doing what they do. */
   private fun countReps(headset: Headset, now: Long) {

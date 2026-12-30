@@ -5,6 +5,8 @@ import app.stormlight.Player
 import app.stormlight.PlayingState
 import app.stormlight.Store
 import app.stormlight.VolumeBoost
+import app.stormlight.discord.DiscordShown
+import app.stormlight.discord.DiscordStatus
 import app.stormlight.playback.PlaybackPlan
 import app.stormlight.plex.MediaItem
 import app.stormlight.stormamp.BookItem
@@ -268,9 +270,18 @@ class DiscordTest {
     open += AutoCloseable { scope.cancel(); executor.shutdown() }
     fun <T> onUi(action: () -> T): T = executor.submit(Callable { action() }).get()
     val model = onUi { AppModel(scope, store, DesktopCapabilities, "Windows", "PC", "1", player) }
+    // What a headset would be told, which connects to the PC only while it's allowed.
+    val told = java.util.concurrent.CopyOnWriteArrayList<Pair<Boolean, app.stormlight.discord.DiscordShown?>>()
     val status = onUi {
       val music = Music(scope, model, StormAmpLink(scope, store, { null }, { null }, { null }, "Test"))
-      DiscordStatus(scope, model, music, link()).also { it.start() }
+      val link = link()
+      val both = object : app.stormlight.discord.DiscordSink {
+        override fun show(allowed: Boolean, shown: app.stormlight.discord.DiscordShown?) {
+          told += allowed to shown
+          link.show(allowed, shown)
+        }
+      }
+      DiscordStatus(scope, model, music, both).also { it.start() }
     }
     fun watch(key: String, title: String) = onUi {
       model.playOutside(MediaItem(ratingKey = key, type = "movie", title = title), "http://127.0.0.1:1/v", emptyMap())
@@ -292,6 +303,7 @@ class DiscordTest {
     watch(Music.VIDEO + "1/4", "Unseen")
     Thread.sleep(300)
     assertEquals(4, discord.statuses.size)
+    assertEquals("still allowed, with nothing to show", true to null, told.last())
     onUi { model.setIncognito(false) }
     until("shown again") { discord.statuses.size == 5 }
     assertFalse("Holiday" in discord.said.toString() || "127.0.0.1" in discord.said.toString())

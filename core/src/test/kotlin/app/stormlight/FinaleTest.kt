@@ -43,6 +43,28 @@ class FinaleTest {
     assertTrue(again.hidden.value)
   }
 
+  @Test fun itHasASwitchOfItsOwn() {
+    var kept: String? = null
+    val it = RepSettings("none 9 found shown") { kept = it }
+    assertTrue("on for whoever had it", it.on.value && !it.silent)
+    it.set(false)
+    val again = RepSettings(kept) { kept = it }
+    assertTrue(!again.on.value && again.silent && !again.hidden.value && again.seconds.value == 9)
+    val reps = RepCounter(again)
+    var now = 1_000L
+    fun pump() = repeat(600) { i ->
+      now += 10
+      reps.hand(1, now, true, false, 0.2f, 1f + 0.1f * cos(2 * PI * i / 60).toFloat(), 0.4f, 0f, 1.5f, 0f)
+      reps.step(now)
+    }
+    pump()
+    assertTrue(reps.shown == 0 && !reps.owns(1, now) && !reps.takeFinale())
+    again.set(true)
+    assertFalse(RepSettings(kept).silent)
+    pump()
+    assertTrue(reps.shown > 0)
+  }
+
   @Test fun hiddenCountsNothingAndPlaysNothing() {
     val settings = RepSettings()
     val reps = RepCounter(settings)

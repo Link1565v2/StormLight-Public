@@ -6,9 +6,10 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** What comes of [GestureMove]s, to look at only. (A [Gesture.Throw] is one of the [Snacks] instead.) */
+/** What comes of [GestureMove]s, to look at only. */
 class GestureShow(private val random: Random = Random(17)) {
   private abstract class Effect(val kind: Gesture) {
     var age = 0f
@@ -28,6 +29,8 @@ class GestureShow(private val random: Random = Random(17)) {
 
   private val effects = ArrayList<Effect>()
   private val bits = ArrayList<Bit>()
+  /** Where energy balls just burst, and how large they were. */
+  private val waves = ArrayList<Pair<V3, Float>>()
 
   val running
     get() = effects.isNotEmpty() || bits.isNotEmpty()
@@ -37,16 +40,17 @@ class GestureShow(private val random: Random = Random(17)) {
     // (Each piece is drawn by itself on a Quest.)
     if (effects.size >= MOST) effects.removeAt(0)
     when (move.gesture) {
-      Gesture.FingerGuns -> effects += Shot(move, Models.bolt, 12f, 1.3f)
-      Gesture.EnergyBall -> effects += Shot(move, Models.energy, 6.5f, size(move.strength))
+      Gesture.FingerGuns -> {
+        effects += Shot(move, Models.bolt, 11f, 2.6f)
+        burst(move.at + move.way * 0.06f, 9, 0.8f, Models.gold, move.way * 1.2f, 1.3f)
+      }
+      Gesture.EnergyBall -> effects += Shot(move, Models.energy, 6f, size(move.strength))
       Gesture.Clap -> {
         burst(move.at, 5 + (5 * move.strength).toInt(), 0.9f, Models.gold)
         confetti(move.at, 4 + (18 * move.strength).toInt())
       }
       Gesture.Whip -> effects += Lash(move)
-      Gesture.Fart -> effects += Cloud(move)
       Gesture.MiddleFinger -> effects += Sign(move, own)
-      Gesture.Throw -> {}
     }
   }
 
@@ -58,6 +62,8 @@ class GestureShow(private val random: Random = Random(17)) {
       effect.step(dt, around)
     }
     effects.removeAll { it.over }
+    for ((at, size) in waves) effects += Wave(at, size)
+    waves.clear()
     bits.removeAll { bit ->
       bit.age += dt
       bit.velocity = (bit.velocity + V3(0f, -bit.falls * dt, 0f)) * (1 - min(1.6f * dt, 1f))
@@ -119,8 +125,10 @@ class GestureShow(private val random: Random = Random(17)) {
         // (Sparks far away would be too small to see.)
         val far = 1 + 0.45f * (point - from).length()
         if (large) {
-          burst(point + normal * 0.03f, 26, 2.4f, Models.blue, normal * 0.5f, 1.8f * far)
-          burst(point + normal * 0.03f, 8, 1.2f, Models.violet, normal * 0.5f, 2.4f * far)
+          val much = 0.8f + 0.25f * size
+          burst(point + normal * 0.03f, 26, 2.4f * much, Models.blue, normal * 0.5f, 1.8f * far * much)
+          burst(point + normal * 0.03f, 10, 1.2f * much, Models.violet, normal * 0.5f, 2.4f * far * much)
+          waves += point + normal * 0.05f to size
         } else burst(point + normal * 0.02f, 14, 1.6f, Models.gold, normal * 0.6f, 1.6f * far)
         over = true
       }
@@ -174,26 +182,16 @@ class GestureShow(private val random: Random = Random(17)) {
     }
   }
 
-  /** Green puffs that drift to the next seat. */
-  private inner class Cloud(private val move: GestureMove) : Effect(move.gesture) {
-    private inner class Puff(val after: Float, val aside: V3, val size: Float, val turn: Float)
-
-    private val puffs = List(PUFFS) { Puff(it * 0.07f, stray() * 0.17f, 0.6f + random.nextFloat() * 0.6f, random.nextFloat() * 360) }
-
+  /** Rings that open round where an energy ball burst. */
+  private inner class Wave(private val at: V3, private val size: Float) : Effect(Gesture.EnergyBall) {
     override fun step(dt: Float, around: Around) {
-      if (age > DRIFTS) over = true
+      if (age > WAVES) over = true
     }
 
     override fun draw(out: MutableList<Figure>) {
-      for (puff in puffs) {
-        val t = age - puff.after
-        if (t <= 0f) continue
-        // Out at once, then slower and slower, and up to where the neighbour can enjoy it.
-        val gone = 1 - 1 / (1 + t * 0.9f)
-        val sway = V3(sin(t * 1.7f + puff.turn), cos(t * 1.3f + puff.turn), sin(t * 1.1f + puff.turn * 2)) * 0.03f
-        val at = move.at + move.way * (gone * 1.6f) + V3(0f, gone * 0.75f, 0f) + puff.aside * (0.3f + 0.9f * gone) + sway
-        out += Figure(Models.puff.name, Models.puff.mesh, at, puff.turn + t * 20, 0f, 0f, puff.size * (0.35f + 0.65f * ease(0f, 1.2f, t)) * fade(age, DRIFTS, 1.2f))
-      }
+      val open = ease(0f, WAVES, age)
+      val scale = (size * (1 + 2.2f * open) * fade(age, WAVES, 0.2f)).coerceAtLeast(0.02f)
+      for (i in 0..1) out += Figure(Models.ring.name, Models.ring.mesh, at, age * 200 + i * 45, i * 70f + age * 90, 0f, scale)
     }
   }
 
@@ -231,22 +229,15 @@ class GestureShow(private val random: Random = Random(17)) {
       ball(V3(0f, 0f, 0f), V3(0.014f, 0.014f, 0.11f), Surface.BlueLight, 6, glow = 1f)
       ball(V3(0f, 0f, 0.06f), V3(0.02f, 0.02f, 0.04f), Surface.WarmLight, 5, glow = 1f)
     }
-    val energy = model("gesture-energy") { ball(V3(0f, 0f, 0f), V3(0.09f, 0.09f, 0.09f), Surface.BlueLight, 9, glow = 1f) }
+    val energy = model("gesture-energy") { ball(V3(0f, 0f, 0f), V3(BALL, BALL, BALL), Surface.BlueLight, 22, glow = 1f) }
     val ring = model("gesture-ring") {
-      for (tilt in listOf(0f, 60f, 120f)) tube(20, 0.004f, Surface.VioletLight, 5, glow = 1f) {
+      for (tilt in listOf(0f, 36f, 72f, 108f, 144f)) tube(44, 0.0013f, Surface.VioletLight, 4, glow = 1f) {
         val a = it * 2 * PI.toFloat()
         CinemaLayout.turn(V3(cos(a), 0f, sin(a)) * 0.115f, tilt, tilt)
       }
     }
     /** Along z. */
     val link = model("gesture-link") { ball(V3(0f, 0f, 0f), V3(0.014f, 0.014f, LENGTH / LINKS * 0.72f), Surface.Leather, 5, glow = 0.25f) }
-    /** A round little cloud of sickly yellow and green. */
-    val puff = model("gesture-puff") {
-      ball(V3(0f, 0f, 0f), V3(0.08f, 0.075f, 0.08f), Surface.ClothGreen, 8, glow = 0.25f)
-      ball(V3(0.065f, 0.015f, 0.02f), V3(0.052f, 0.05f, 0.052f), Surface.ClothYellow, 7, glow = 0.3f)
-      ball(V3(-0.055f, 0.025f, -0.03f), V3(0.056f, 0.054f, 0.056f), Surface.ClothGreen, 7, glow = 0.3f)
-      ball(V3(0.01f, 0.06f, 0.02f), V3(0.05f, 0.048f, 0.05f), Surface.ClothYellow, 7, glow = 0.35f)
-    }
     /** On y = 0, about 1 tall, to be seen from both sides. */
     val sign = model("gesture-sign") {
       fun line(surface: Surface, vararg at: Pair<Float, Float>) {
@@ -279,11 +270,13 @@ class GestureShow(private val random: Random = Random(17)) {
     private const val LENGTH = 1.7f
     private const val CRACKS = 0.32f
     private const val LASHES = 0.85f
-    private const val PUFFS = 12
-    private const val DRIFTS = 5.5f
+    private const val WAVES = 0.6f
+    private const val BALL = 0.09f
+    private const val MOTES = 14
     private const val SHINES = 3.2f
 
-    internal fun size(charge: Float) = 0.35f + 0.9f * charge
+    /** From an orange to more than a metre across. */
+    internal fun size(charge: Float) = 0.5f + 5.7f * charge
 
     private fun yaw(way: V3) = atan2(way.x, way.z) * DEGREES
 
@@ -296,13 +289,31 @@ class GestureShow(private val random: Random = Random(17)) {
       return (point - (from + way * along)).length()
     }
 
-    /** The ball between the viewer's hands, while it grows. */
-    fun growing(ball: Pair<V3, Float>, time: Float): List<Figure> {
-      val size = size(ball.second) * (0.85f + 0.06f * sin(time * 14))
-      return listOf(
-          Figure(Models.energy.name, Models.energy.mesh, ball.first, 0f, 0f, 0f, size * 0.8f),
-          Figure(Models.ring.name, Models.ring.mesh, ball.first, time * 200 % 360, time * 140 % 360, 0f, size * 0.8f),
+    /** Where a ball of [charge] hangs over hands [at], by someone who faces [ahead]: under the ceiling, if there is one. */
+    fun over(at: V3, charge: Float, ahead: V3, collider: Collider?): V3 {
+      val radius = BALL * size(charge)
+      val way = V3(ahead.x * radius * 0.8f, radius + 0.1f, ahead.z * radius * 0.8f)
+      val top = collider?.hit(at, at + way + V3(0f, radius, 0f)) ?: return at + way
+      return V3(at.x + way.x, (top.point.y - radius).coerceIn(at.y - 0.1f, at.y + way.y), at.z + way.z)
+    }
+
+    /** The ball over the viewer's head, while it grows, and what it gathers from all round. */
+    fun growing(at: V3, charge: Float, time: Float): List<Figure> {
+      val size = size(charge) * (0.95f + 0.04f * sin(time * 14))
+      val out = arrayListOf(
+          Figure(Models.energy.name, Models.energy.mesh, at, 0f, 0f, 0f, size),
+          Figure(Models.ring.name, Models.ring.mesh, at, time * 200 % 360, time * 140 % 360, 0f, size),
       )
+      val radius = BALL * size
+      for (i in 0 until MOTES) {
+        val gone = (time * 0.8f + i * 0.618f) % 1f
+        val y = 1 - 2 * (i + 0.5f) / MOTES
+        val flat = sqrt(1 - y * y)
+        val turn = i * 2.4f + gone * 1.5f
+        val spark = if (i % 3 == 0) Models.violet else Models.blue
+        out += Figure(spark.name, spark.mesh, at + V3(flat * cos(turn), y, flat * sin(turn)) * (radius * 0.9f + (1 - gone) * (0.5f + radius)), 0f, 0f, 0f, 0.4f + 1.6f * gone)
+      }
+      return out
     }
   }
 }
@@ -316,6 +327,8 @@ class MotionGestures(private val settings: GestureSettings, private val reps: Re
   private var shown: List<Figure> = emptyList()
 
   private var asked: Gesture? = null
+  /** When the viewer last had something to throw, in milliseconds. */
+  private var carriedAt = -THROWS
 
   /** Does [gesture] in the next frame, as if the viewer had made the move. For test scripts. */
   fun pretend(gesture: Gesture) {
@@ -326,13 +339,17 @@ class MotionGestures(private val settings: GestureSettings, private val reps: Re
 
   fun wants(gesture: Gesture) = gesture !in settings.off.value && !(gesture.adult && reps.hidden.value)
 
+  /** Hears what is seen of the hands, a few times a second, and what comes of it: to find out why a move is missed. */
+  var trace: ((String) -> Unit)? = null
+  private var tracedAt = 0L
+
   /**
-   * One frame, after [snacks] knows the place. [shows]: the place is seen, rather than a film all round the viewer. [heads]:
-   * the others in the room. [tell]: for each move, to let them see it.
+   * One frame, after [snacks] knows the place. [shows]: the place is seen, rather than a film all round the viewer. [aims]: a
+   * hand that points at a menu. [heads]: the others in the room. [tell]: for each move, to let them see it.
    */
   fun update(
-      now: Long, seconds: Float, shows: Boolean, environment: Environment, eye: V3?, look: V3, up: V3, hands: List<Hand>,
-      busy: (Hand) -> Boolean, snacks: Snacks, around: GestureShow.Around, tell: (GestureMove) -> Unit,
+      now: Long, seconds: Float, shows: Boolean, environment: Environment, eye: V3?, look: V3, hands: List<Hand>,
+      aims: (Hand) -> Boolean, busy: (Hand) -> Boolean, snacks: Snacks, around: GestureShow.Around, tell: (GestureMove) -> Unit,
   ) {
     if (!shows || place != environment || eye == null) {
       place = environment
@@ -342,35 +359,52 @@ class MotionGestures(private val settings: GestureSettings, private val reps: Re
       return
     }
     time += seconds
-    val moves = reader.read(now, eye, look, up, hands, ::wants) { hand ->
-      snacks.holding(hand.id) != null || snacks.waits(hand.id) || busy(hand)
-    } + listOfNotNull(asked?.takeIf(::wants)?.let { pretended(it, eye, look) })
+    // With something to throw, moves are for that, and so is the swing that has just let go of it.
+    if (snacks.carries) carriedAt = now
+    val made = if (now - carriedAt < THROWS) emptyList<GestureMove>().also { reader.forget() } else reader.read(now, eye, look, hands, ::wants, aims, busy)
+    val moves = made + listOfNotNull(asked?.takeIf(::wants)?.let { pretended(it, eye, look) })
     asked = null
-    for (move in moves) {
-      if (move.gesture == Gesture.Throw) {
-        // (The room hears of it as of anything else that is thrown.)
-        snacks.toss(Snack.Tomato, move.at, move.way * (6 + 8 * move.strength))
-        continue
-      }
+    val level = V3(look.x, 0f, look.z).normalized()
+    for (one in moves) {
+      val move = if (one.gesture == Gesture.EnergyBall) aimed(one, eye, level, around.collider) else one
       show.play(move, own = true)
       tell(move)
+      trace?.invoke("made ${move.gesture.id} ${(move.strength * 100).toInt()}")
     }
+    trace?.let { if (now - tracedAt >= 200L) reader.describe(now, eye)?.let { line -> it(line); tracedAt = now } }
     show.stop { !wants(it) }
     show.step(seconds, around)
-    val ball = reader.ball
-    shown = if (ball == null) show.figures() else show.figures() + GestureShow.growing(ball, time)
+    val ball = reader.ball ?: growing?.let { (since, at) -> at to ((time - since) / 3.5f).coerceAtMost(1f) }
+    shown = if (ball == null) show.figures() else show.figures() + GestureShow.growing(GestureShow.over(ball.first, ball.second, level, around.collider), ball.second, time)
+  }
+
+  /** For test scripts: when a ball began to grow, and over which hand. */
+  private var growing: Pair<Float, V3>? = null
+
+  fun pretendHolding(at: V3?) {
+    growing = at?.let { time to it }
+  }
+
+  /** From where it hangs to what the viewer looks at. */
+  private fun aimed(move: GestureMove, eye: V3, level: V3, collider: Collider?): GestureMove {
+    val from = GestureShow.over(move.at, move.strength, level, collider)
+    return GestureMove(move.gesture, from, (eye + move.way.normalized() * 7f - from).normalized(), move.strength)
   }
 
   private fun pretended(gesture: Gesture, eye: V3, look: V3): GestureMove {
     val hand = eye + look * 0.5f + V3(0f, -0.15f, 0f)
     return when (gesture) {
-      Gesture.Fart -> GestureMove(gesture, eye + V3(0f, -0.7f, 0f), V3(look.z + look.x * 1.2f, 0f, look.z * 1.2f - look.x).normalized())
       Gesture.MiddleFinger -> GestureMove(gesture, eye, look)
-      Gesture.Throw -> GestureMove(gesture, hand, (look + V3(0f, 0.12f, 0f)).normalized())
       Gesture.Whip -> GestureMove(gesture, hand + V3(0f, 0.2f, 0f), look)
+      Gesture.EnergyBall -> GestureMove(gesture, eye + V3(0f, 0.4f, 0f), look)
       else -> GestureMove(gesture, hand, look)
     }
   }
 
   fun figures(): List<Figure> = shown
+
+  private companion object {
+    /** How long after something was thrown the hand may still be swinging. */
+    const val THROWS = 800L
+  }
 }

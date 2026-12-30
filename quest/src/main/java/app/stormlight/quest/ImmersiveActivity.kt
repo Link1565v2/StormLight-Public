@@ -134,6 +134,10 @@ class ImmersiveActivity : AppSystemActivity() {
   private val files by lazy {
     app.stormlight.files.Files(scope, model, PreferenceStore(applicationContext), DeviceFiles(this, "This headset"))
   }
+  // What plays, on the Discord of a PC in the house.
+  private val house by lazy { app.stormlight.discord.HouseSender(PreferenceStore(applicationContext), android.os.Build.MODEL) }
+  private val discord by lazy { app.stormlight.discord.DiscordStatus(scope, model, music, house) }
+  private val discordSettings by lazy { app.stormlight.ui.houseDiscord(model, discord, house) }
   private val updates by lazy {
     Updates(
         scope, PreferenceStore(applicationContext), BuildConfig.VERSION_NAME, UpdateKind.Quest, AppInstaller(this),
@@ -246,6 +250,7 @@ class ImmersiveActivity : AppSystemActivity() {
     // StormAmp goes on as whoever is picked.
     model.onPersonChange { stormAmp.follow(model.linked) }
     model.start()
+    discord.start()
     updates.start()
   }
 
@@ -451,11 +456,18 @@ class ImmersiveActivity : AppSystemActivity() {
   private fun showGestures(stage: CinemaStage, cinema: CinemaSettings, now: Long, seconds: Float) {
     val pose = scene.getViewerPose()
     val look = pose.forward()
-    val up = pose.q * Vector3(0f, 1f, 0f)
     val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
+    // (Hands that touch, or are high up, often have no pointer any more, but their fingers are still seen.)
+    val known = hands.filter { !it.tracked || it.pose?.let { pose -> HandReader.seen[if (pose.right) 1 else 0] } == true }
+    val hidden = (0..1).filter { side -> known.none { it.pose?.right == (side == 1) } }.mapNotNull { side ->
+      val eyes = HandPose.Eyes(V3(pose.t.x, pose.t.y, pose.t.z), V3(look.x, look.y, look.z), (pose.q * Vector3(0f, 1f, 0f)).let { V3(it.x, it.y, it.z) })
+      HandReader.look(scene, side, eyes)?.let { Hand(-1 - side, it.at, false, bare = true, tracked = true, pose = it) }
+    }
+    // (Only StormLight Test, in the headset's own log: numbers of the hands that say why a move is missed.)
+    if (TestBuild.on && model.motions.trace == null) model.motions.trace = { android.util.Log.i("StormLightMoves", it) }
     model.motions.update(
-        now, seconds, stage.showsPlace, cinema.environment, V3(pose.t.x, pose.t.y, pose.t.z), V3(look.x, look.y, look.z), V3(up.x, up.y, up.z), hands,
-        busy = { hand -> hand.pose?.let { reps.owns(if (it.right) 1 else 0, now) } == true || grip?.hand?.id?.toInt() == hand.id || pointsAtMenu(hand.id) },
+        now, seconds, stage.showsPlace, cinema.environment, V3(pose.t.x, pose.t.y, pose.t.z), V3(look.x, look.y, look.z), known + hidden, aims = { pointsAtMenu(it.id) },
+        busy = { hand -> hand.pose?.let { reps.owns(if (it.right) 1 else 0, now) } == true || grip?.hand?.id?.toInt() == hand.id },
         snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
     stage.showFigures("gestures", model.motions.figures())
   }
@@ -1148,6 +1160,7 @@ class ImmersiveActivity : AppSystemActivity() {
     together.leave()
     model.closePlayer()
     files.close()
+    house.close()
     player.release()
     super.onSpatialShutdown()
   }
@@ -1164,7 +1177,7 @@ class ImmersiveActivity : AppSystemActivity() {
           panel(R.id.browse_panel, CinemaStage.MENU_WIDTH, CinemaStage.MENU_HEIGHT, 656f) {
             val view = LocalView.current
             SideEffect { menuView = view }
-            Box { BrowsePanel(model, together = together, keyboard = true, stormAmp = stormAmp, music = music, files = files, updates = updates, onClose = music::closeMenu)
+            Box { BrowsePanel(model, together = together, keyboard = true, stormAmp = stormAmp, music = music, files = files, pc = discordSettings, updates = updates, onClose = music::closeMenu)
             }
           },
           // 16:10, the song that plays; only looked at, and scaled to the screen's size (CinemaStage).
@@ -1494,13 +1507,14 @@ private class RemoteSystem(
   }
 
   /**
-   * Follows the left (0) or right (1) hand's middle-finger pinch, null while it isn't seen: a short one [taps],
-   * one held in view and still locks (see [LockPose]). [spent]: the hand is busy with something else.
+   * Follows the left (0) or right (1) hand's middle-finger pinch, null while it isn't seen: a short one [taps]
+   * and one that is held locks, both only in view and still (see [LockPose]). [spent]: the hand is busy with something else.
    */
   private fun follow(side: Int?, pinched: Boolean?, taps: Boolean, spent: Boolean = false) {
     val hold = middles[side ?: return]
     val now = SystemClock.uptimeMillis()
-    val result = hold.update(pinched, now, pinched != null && HandReader.meansLock(side, now))
+    val means = pinched != null && HandReader.meansLock(side, now)
+    val result = hold.update(pinched.takeIf { !HandReader.guessed[side] }, now, means)
     if (spent) return hold.spend()
     if (result == FingerHold.Result.Held) {
       // Both hands held together are one hold, not a lock and an unlock.

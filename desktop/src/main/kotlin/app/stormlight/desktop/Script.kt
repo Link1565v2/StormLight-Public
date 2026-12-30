@@ -80,6 +80,7 @@ class Script(file: File, private val window: MainWindow) {
       // To the others in the room, as if done in a headset: "emote 12", or the id of a finale.
       "emote" -> window.together { if (numbers.isEmpty()) it.showFinale(app.stormlight.cinema.Finales.of(rest)) else it.showReps(numbers[0].toInt()) }
       // One of the headsets' motion emotes, by its id: "gesture clap".
+      "ball" -> window.growBall(rest == "on")
       "gesture" -> window.gesture(app.stormlight.cinema.Gesture.entries.first { it.id == rest })
       "finale" -> window.finale()
       "finalekind" -> window.change { it.reps.choose(app.stormlight.cinema.Finales.of(rest)) }

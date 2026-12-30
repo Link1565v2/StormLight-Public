@@ -47,7 +47,7 @@ static class AppVersion {
 $exe = Join-Path $(if ($Test) { $work } else { $App }) "$name.exe"
 Write-Host "Building $name.exe"
 & $csc -nologo -nowarn:162,429 -target:winexe -optimize "-win32icon:$icon" "-out:$exe" $art `
-    -r:System.Windows.Forms.dll $versionFile (Join-Path $PSScriptRoot 'Launcher.cs') (Join-Path $PSScriptRoot 'SteamLibrary.cs') (Join-Path $PSScriptRoot 'Previous.cs')
+    -r:System.Windows.Forms.dll -r:Microsoft.CSharp.dll -r:System.Core.dll $versionFile (Join-Path $PSScriptRoot 'Launcher.cs') (Join-Path $PSScriptRoot 'Firewall.cs') (Join-Path $PSScriptRoot 'SteamLibrary.cs') (Join-Path $PSScriptRoot 'Previous.cs')
 if ($LASTEXITCODE -ne 0) { throw "$name.exe could not be built." }
 
 Write-Host 'Packing the app'
@@ -68,8 +68,8 @@ Write-Host 'Building the setup'
 $setup = Join-Path $dist "$(if ($Test) { 'StormLight-Test-Setup' } else { 'StormLight-Setup' })-$version.exe"
 & $csc -nologo -nowarn:162,429 -target:winexe -optimize "-win32icon:$icon" "-out:$setup" "-resource:$zip,app.zip" `
     "-resource:$icon,stormlight.ico" "-resource:$PSScriptRoot\setup-name.png,setup-name.png" $art `
-    -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll `
-    $versionFile (Join-Path $PSScriptRoot 'Setup.cs') (Join-Path $PSScriptRoot 'SteamLibrary.cs') (Join-Path $PSScriptRoot 'Previous.cs')
+    -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -r:Microsoft.CSharp.dll -r:System.Core.dll `
+    $versionFile (Join-Path $PSScriptRoot 'Setup.cs') (Join-Path $PSScriptRoot 'Firewall.cs') (Join-Path $PSScriptRoot 'SteamLibrary.cs') (Join-Path $PSScriptRoot 'Previous.cs')
 if ($LASTEXITCODE -ne 0) { throw 'The setup could not be built.' }
 
 if ($Test) { Get-Item $setup | Select-Object Name; return }

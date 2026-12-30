@@ -100,7 +100,7 @@ class FingerHoldTest {
   }
 
   @Test
-  fun `a pinch that doesn't look meant never holds, but still taps`() {
+  fun `a pinch that doesn't look meant neither holds nor taps`() {
     fun run(ms: Long, meant: Boolean) =
         (0 until ms step 14).map { now += 14; hold.update(true, now, meant) }.filter { it != Result.None }
     assertEquals(emptyList<Result>(), run(10_000, false))
@@ -115,7 +115,19 @@ class FingerHoldTest {
     assertEquals(listOf(Result.Held), run(200, true))
     hold.reset()
     assertEquals(emptyList<Result>(), run(200, false))
+    assertEquals(emptyList<Result>(), run(false, 200))
+    // Meant for most of it is enough.
+    run(150, true)
+    run(50, false)
     assertEquals(listOf(Result.Tap), run(false, 200))
+  }
+
+  @Test
+  fun `a flicker, or a hand that goes out of sight, is no tap`() {
+    assertEquals(emptyList<Result>(), run(true, 28) + run(false, 300))
+    assertEquals(emptyList<Result>(), run(true, 150) + run(null, 50) + run(true, 50) + run(false, 300))
+    assertEquals(emptyList<Result>(), run(true, 150) + run(null, 50) + run(false, 300))
+    assertEquals(listOf(Result.Tap), run(true, 100) + run(false, 300))
   }
 
   /** A hand [down] and [ahead] of the head, its index and middle fingertips this far from the thumb's. */

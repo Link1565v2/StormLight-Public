@@ -808,6 +808,12 @@ class MainWindow(private val options: Options) {
     app.model.motions.pretend(gesture)
   }
 
+  /** Begins to grow an energy ball over a hand held up, or ends that, for a test script. */
+  fun growBall(on: Boolean) {
+    app.pretend(windowHead())
+    app.model.motions.pretendHolding(if (on) nearEye(0.15f, 0.4f, 0.15f) else null)
+  }
+
   /** Shows the headsets' rep counter, for a test script. */
   fun showReps(numbers: List<Float>) {
     stage.reps = numbers.getOrElse(0) { 0f }.toInt()

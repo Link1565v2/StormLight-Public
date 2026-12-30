@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.stormlight.AppModel
 import app.stormlight.BuildConfig
+import app.stormlight.TestBuild
 import app.stormlight.cinema.PadAction
 import app.stormlight.cinema.PanelMove
 import app.stormlight.cinema.SeatPick
@@ -131,6 +132,10 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   /** The viewer's own files, in the menu. */
   private val files =
       app.stormlight.files.Files(scope, model, PreferenceStore(activity.applicationContext), DeviceFiles(activity, "This headset"))
+  /** What plays, on the Discord of a PC in the house. */
+  private val house = app.stormlight.discord.HouseSender(PreferenceStore(activity.applicationContext), android.os.Build.MODEL)
+  private val discord = app.stormlight.discord.DiscordStatus(scope, model, music, house)
+  private val discordSettings = app.stormlight.ui.houseDiscord(model, discord, house)
   private val updates =
       Updates(
           scope, PreferenceStore(activity.applicationContext), BuildConfig.VERSION_NAME, UpdateKind.OpenXr, AppInstaller(activity),
@@ -180,6 +185,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     }
     scope.launch { together.state.collect { updateVoice() } }
     model.start()
+    discord.start()
     updates.start()
   }
 
@@ -217,6 +223,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     together.leave()
     model.closePlayer()
     files.close()
+    house.close()
     panels.forEach(PanelDisplay::close)
     scope.cancel()
   }
@@ -227,7 +234,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
   private fun Browse() =
       QuestUi(model) {
         val places by environments.collectAsState()
-        BrowsePanel(model, places, together, keyboard = true, stormAmp = stormAmp, music = music, files = files, updates = updates, onClose = music::closeMenu)
+        BrowsePanel(model, places, together, keyboard = true, stormAmp = stormAmp, music = music, files = files, pc = discordSettings, updates = updates, onClose = music::closeMenu)
       }
 
   @Composable
@@ -358,19 +365,23 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
     showFinale(stage, cinema, flat, seconds)
     val collider = stage.collider.takeIf { Venue.of(cinema.environment) != null }
     val head = viewer
+    // (Only StormLight Test, in the headset's own log: numbers of the hands that say why a move is missed.)
+    if (TestBuild.on && model.motions.trace == null) model.motions.trace = { android.util.Log.i("StormLightMoves", it) }
     model.motions.update(
-        System.nanoTime() / 1_000_000, seconds, flat, cinema.environment, head?.at, head?.forward ?: V3(0f, 0f, 1f), head?.up ?: V3(0f, 1f, 0f), hands,
-        busy = { exercisesOrPoints(it.id) }, snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
+        System.nanoTime() / 1_000_000, seconds, flat, cinema.environment, head?.at, head?.forward ?: V3(0f, 0f, 1f), hands,
+        aims = { pointsAtMenu(it.id) }, busy = { exercises(it.id) }, snacks, GestureShow.Around(collider, stage.screenPlacement, together.heads), together::showGesture)
     val more = finale.figures() + model.motions.figures() + if (flat) together.figures(cinema, seconds, collider, stage.screenPlacement) else emptyList()
     val things = snacks.figures()
     stage.snacks = if (more.isEmpty()) things else things + more
   }
 
-  /** Whether hand [i] is doing something else than a motion emote: counting reps, or using a menu or the screen. */
-  private fun exercisesOrPoints(i: Int): Boolean {
+  /** Whether hand [i] is doing something else than a motion emote: counting reps, or holding a menu or the screen. */
+  private fun exercises(i: Int): Boolean {
     val hand = input.getOrNull(i) ?: return false
-    return reps.owns(i, System.nanoTime() / 1_000_000) || hand === holdingHand || bars.owns(hand) || spread != null || hand.ray?.let { panelsAt(it).isNotEmpty() } == true
+    return reps.owns(i, System.nanoTime() / 1_000_000) || hand === holdingHand || bars.owns(hand) || spread != null
   }
+
+  private fun pointsAtMenu(i: Int) = input.getOrNull(i)?.ray?.let { panelsAt(it).isNotEmpty() } == true
 
   /** What was picked from the Items menu goes from the hand, unless a menu is open over it. True if there was anything. */
   private fun putAway(): Boolean {
@@ -867,7 +878,7 @@ class XrApp(activity: ComponentActivity, copy: () -> ExternalCopy) {
    */
   private fun followMiddle(i: Int, hand: HandInput, now: Long) {
     // (A hand that isn't there may only be hidden for a moment.)
-    when (middles[i].update(if (hand.bare) hand.back else null, now / 1_000_000, meansLock(i, hand, now))) {
+    when (middles[i].update(if (hand.bare && !hand.guessed) hand.back else null, now / 1_000_000, meansLock(i, hand, now))) {
       FingerHold.Result.Held -> {
         // Both hands held together are one hold, not a lock and an unlock.
         middles.forEach { it.spend() }

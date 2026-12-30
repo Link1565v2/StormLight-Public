@@ -235,6 +235,7 @@ class SetupForm : Form {
   readonly TextBox folder = new TextBox();
   readonly CheckBox desktop = new CheckBox();
   readonly CheckBox startup = new CheckBox();
+  readonly CheckBox letIn = new CheckBox();
   readonly CheckBox open = new CheckBox();
   readonly CheckBox steam = new CheckBox();
   readonly CheckBox vrLibrary = new CheckBox();
@@ -260,7 +261,7 @@ class SetupForm : Form {
     ForeColor = Color.White;
     Font = new Font("Segoe UI", 10f);
     AutoScaleMode = AutoScaleMode.Dpi;
-    int extra = SteamLibrary.Installed ? 60 : 0;
+    int extra = SteamLibrary.Installed ? 90 : 30;
     ClientSize = new Size(560, 400 + extra);
 
     PictureBox logo = new PictureBox();
@@ -302,10 +303,11 @@ class SetupForm : Form {
 
     Option(desktop, "Put a shortcut on the desktop", true, 180);
     Option(startup, AppVersion.Test ? "Start with Windows, by the clock" : "Start with Windows, by the clock (passes friends on to your Quest's rooms)", !AppVersion.Test, 210);
-    Option(open, "Open " + AppVersion.Name + " when setup finishes", true, 240);
-    if (extra > 0) {
-      Option(steam, "Add it to Steam, with its artwork", !AppVersion.Test, 270);
-      Option(vrLibrary, "Also list it in SteamVR's library (Steam then tags it as VR)", true, 300);
+    Option(letIn, "Let headsets, phones and friends in through Windows Firewall", true, 240);
+    Option(open, "Open " + AppVersion.Name + " when setup finishes", true, 270);
+    if (SteamLibrary.Installed) {
+      Option(steam, "Add it to Steam, with its artwork", !AppVersion.Test, 300);
+      Option(vrLibrary, "Also list it in SteamVR's library (Steam then tags it as VR)", true, 330);
       vrLibrary.Left = 52;
       vrLibrary.Width = 480;
       steam.CheckedChanged += delegate { vrLibrary.Enabled = steam.Checked; };
@@ -316,8 +318,8 @@ class SetupForm : Form {
     progress.Visible = false;
     Controls.Add(progress);
     status = Setup.Text(SteamLibrary.Installed
-        ? "About 300 MB. Besides this folder, only your Start menu and, if you choose, Steam's library are changed."
-        : "About 300 MB. Nothing outside this folder and your Start menu is changed.", 9.5f, Setup.Muted, false);
+        ? "About 300 MB. Besides this folder, only your Start menu and, if you choose, the firewall and Steam's library are changed."
+        : "About 300 MB. Besides this folder, only your Start menu and, if you choose, the firewall are changed.", 9.5f, Setup.Muted, false);
     status.SetBounds(28, 306 + extra, 504, 40);
     Controls.Add(status);
 
@@ -377,7 +379,7 @@ class SetupForm : Form {
         return;
       }
     }
-    bool desktopLink = desktop.Checked, atStartup = startup.Checked, openAfter = open.Checked;
+    bool desktopLink = desktop.Checked, atStartup = startup.Checked, openAfter = open.Checked, throughFirewall = letIn.Checked;
     bool toSteam = steam.Checked && SteamLibrary.Installed;
     bool inVrLibrary = vrLibrary.Checked;
     steamVr = inVrLibrary;
@@ -390,6 +392,12 @@ class SetupForm : Form {
         Copy(target);
         Finish(target, desktopLink, atStartup);
         Replace(previous, target, toSteam);
+        // Before it first opens, or Windows would ask by itself, and take a closed window for a no.
+        bool closed = false;
+        if (throughFirewall) {
+          BeginInvoke((MethodInvoker) delegate { status.Text = "Windows may ask whether " + AppVersion.Name + " can make changes. Say yes to let others in through the firewall."; });
+          closed = Firewall.Set(Path.Combine(target, Setup.Exe), true) != Firewall.On;
+        }
         string steamProblem = null;
         if (toSteam) {
           try {
@@ -398,7 +406,7 @@ class SetupForm : Form {
             steamProblem = e.Message;
           }
         }
-        BeginInvoke((MethodInvoker) delegate { Done(target, openAfter, toSteam, steamProblem); });
+        BeginInvoke((MethodInvoker) delegate { Done(target, openAfter && !closed, toSteam, steamProblem, closed); });
       } catch (Exception e) {
         BeginInvoke((MethodInvoker) delegate { Failed(e); });
       }
@@ -500,9 +508,12 @@ class SetupForm : Form {
     }
   }
 
-  void Done(string target, bool openAfter, bool toSteam, string steamProblem) {
+  void Done(string target, bool openAfter, bool toSteam, string steamProblem, bool closed) {
     progress.Value = 100;
-    status.Text = AppVersion.Name + " is installed. It's in your Start menu, and lives by the clock while it runs.";
+    // (it doesn't open by itself then, so that this is seen)
+    status.Text = closed
+        ? AppVersion.Name + " is installed, but the firewall wasn't changed. To let headsets, phones and friends in later, use Settings › Let other devices in."
+        : AppVersion.Name + " is installed. It's in your Start menu, and lives by the clock while it runs.";
     install.Text = "Close";
     install.Enabled = true;
     finished = true;
@@ -794,6 +805,9 @@ static class Uninstaller {
         Environment.CurrentDirectory = Path.GetTempPath();
         Setup.StopRunning(folder);
         Thread.Sleep(500);
+        // While its own program is still there to ask Windows. A no leaves the rules, for a program that's gone.
+        string exe = Path.Combine(folder, Setup.Exe);
+        if (File.Exists(exe) && Firewall.State(folder) != Firewall.Off) Firewall.Set(exe, false);
         RemoveFiles(folder);
       }
       if (File.Exists(Setup.StartMenuShortcut())) File.Delete(Setup.StartMenuShortcut());
