@@ -106,3 +106,8 @@ The phone app has no cinemas, seats, snacks or StormAmp.
 - [Build it yourself](docs/GUIDE.md#build-it-yourself)
 - [Licence](LICENSE): StormLight is free software under the AGPL-3.0
 - [Credits](docs/GUIDE.md#other-peoples-work) for the other projects it uses
+
+## NSFW content
+
+StormLight has some optional adult (NSFW) content: a few throwable items, a motion emote and some rude humour. **It's disabled by
+default.** You won't see any of it, not even from friends in a room, unless you switch off **Hide NSFW** in Settings.

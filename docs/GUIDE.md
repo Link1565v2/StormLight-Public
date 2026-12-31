@@ -91,12 +91,12 @@ StormLight is free software under the [AGPL-3.0](../LICENSE): if you run a chang
 1. Turn on developer mode for the headset in the Meta Horizon phone app.
 2. Install [SideQuest](https://sidequestvr.com/setup-howto) on your computer and connect the headset by USB. Put the
    headset on and allow USB debugging.
-3. In SideQuest, choose **Install APK file from folder** and pick `StormLight-Quest-0.5.0.apk`.
+3. In SideQuest, choose **Install APK file from folder** and pick `StormLight-Quest-0.5.1.apk`.
 4. On the headset, open the app library, filter by **Unknown sources**, and start **StormLight**.
 
 ### Other standalone headsets (early)
 
-`StormLight-OpenXR-0.5.0.apk` is a second Android version that uses standard OpenXR instead of Meta's SDK, so it can run
+`StormLight-OpenXR-0.5.1.apk` is a second Android version that uses standard OpenXR instead of Meta's SDK, so it can run
 on other standalone headsets with an OpenXR runtime, such as Pico or Android XR headsets. It draws the same cinemas as
 the PC version and installs beside the Meta version as **StormLight (OpenXR)**. It's early: it plays films on a Quest 2 at full frame
 rate, but hasn't been tried on another headset. On a Quest, use the Meta version. Bare hands work where the headset
@@ -108,7 +108,7 @@ ones do. The PC version does the same with SteamVR, which knows the Index, Vive,
 
 ### Phones and tablets (early)
 
-`StormLight-Phone-0.5.0.apk` is for someone with no headset and no PC: an Android phone or tablet (Android 10 or newer).
+`StormLight-Phone-0.5.1.apk` is for someone with no headset and no PC: an Android phone or tablet (Android 10 or newer).
 It installs as **StormLight**, beside the headset versions. There is no cinema in it: the menus are the same ones, laid out
 for a small screen, and a film fills the screen, turned sideways. Tap the film to show or hide the player bar, which has
 seeking, skipping, quality, and the audio and subtitle choices; the back button stops the film. Sign in with the code
@@ -148,7 +148,7 @@ copy and its settings over by itself.
 
 ## Install on PC
 
-1. Run `StormLight-Setup-0.5.0.exe`. It installs for your Windows user only, into
+1. Run `StormLight-Setup-0.5.1.exe`. It installs for your Windows user only, into
    `%LOCALAPPDATA%\Programs\StormLight` unless you choose somewhere else. Windows asks for an administrator once, only to let
    headsets, phones and friends in through its firewall; untick that, or say no, and the rest installs all the same. Windows may say it "protected your PC"
    because the setup isn't signed: choose **More info**, then **Run anyway**.
@@ -212,7 +212,7 @@ headset, with F or in Settings, brings the picture out to the monitor.
 The microphone and speakers are Windows' default ones.
 
 To remove it, use **Installed apps** in Windows Settings. Your Plex sign-in and settings stay in
-`%APPDATA%\StormLight` in case you install it again. `StormLight-PC-0.5.0.zip` is the same app without an installer:
+`%APPDATA%\StormLight` in case you install it again. `StormLight-PC-0.5.1.zip` is the same app without an installer:
 unzip it and run `StormLight.exe`.
 
 ### From Steam or Virtual Desktop
@@ -713,7 +713,7 @@ start the PC app with `--updates http://127.0.0.1:8798`.
 ### The Windows setup
 
 After `.\gradlew :desktop:packageApp`, run `desktop\installer\make-setup.ps1`. It builds `StormLight.exe` and
-`dist\StormLight-Setup-0.5.0.exe` with the C# compiler that comes with Windows, so nothing else is needed.
+`dist\StormLight-Setup-0.5.1.exe` with the C# compiler that comes with Windows, so nothing else is needed.
 
 ### The Linux packages
 
