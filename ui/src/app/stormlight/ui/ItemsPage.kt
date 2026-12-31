@@ -75,13 +75,21 @@ internal fun ItemPicker(model: AppModel, mouse: Boolean, tile: Dp, about: Boolea
       else "Pick one, then take hold (grip button, pinch or fist), swing and let go. A bare hand can just swing. Look where you want it to land.",
       color = Palette.Muted, lines = 3)
   FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    for (item in Items.all) if (!item.adult || !hidden) Tile(item, tile, about, chosen = item.kind == held) { pick(item.kind) }
-  }
-  FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val before = Items.of(last)?.takeIf { !it.adult || !hidden }
     if (held != null) Pill("Put it away") { items.putAway() }
     else if (before != null) Pill("Another ${before.name.lowercase()}", selected = true) { pick(before.kind) }
     Pill(if (again) "A new one after each throw: on" else "A new one after each throw: off") { items.setAgain(!again) }
+  }
+  val (adult, others) = Items.all.partition { it.adult }
+  @Composable
+  fun tiles(list: List<Item>) =
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (item in list) Tile(item, tile, about, chosen = item.kind == held) { pick(item.kind) }
+      }
+  tiles(others)
+  if (!hidden) {
+    Label("NSFW", Modifier.padding(start = 4.dp, top = 6.dp), size = 18, weight = FontWeight.Medium)
+    tiles(adult)
   }
 }
 
